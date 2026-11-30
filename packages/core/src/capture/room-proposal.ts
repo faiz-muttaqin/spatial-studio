@@ -69,7 +69,15 @@ export type RoomProposalEdge = {
 }
 
 export type RoomProposal = {
-  method: 'planes' | 'depth' | 'planes+depth' | 'marks' | 'carved' | 'manual-measurements' | 'none'
+  method:
+    | 'planes'
+    | 'depth'
+    | 'planes+depth'
+    | 'marks'
+    | 'marks+depth'
+    | 'carved'
+    | 'manual-measurements'
+    | 'none'
   /** Corners in level coordinates, `[x, z]` in metres, ordered so the shoelace area in (x, z) is positive, which is clockwise seen from above (+Y). Null when no outline could be made. */
   polygon: Vec2[] | null
   height: {
@@ -449,12 +457,11 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
           edge.evidenceIds.some((id) => ['door', 'opening'].includes(marks.kinds.get(id) ?? '')),
         )
         .map((edge) => edge.index)
-      const through =
-        doorways.length === 0
-          ? ''
-          : ` Edge${doorways.length === 1 ? '' : 's'} ${doorways.join(', ')} ${doorways.length === 1 ? 'is' : 'are'} marked as a door or opening; if the phone went through it, that explains points outside.`
+      const left = `The outline leaves ${outside} of ${total} walked-path points outside it.`
       unknowns.push(
-        `The outline leaves ${outside} of ${total} walked-path points outside it. The phone cannot have walked through a wall, so at least one edge is wrong or a side is missing; do not build on it until it is checked.${through}`,
+        doorways.length === 0
+          ? `${left} The phone cannot have walked through a wall, so at least one edge is wrong or a side is missing; do not build on it until it is checked.`
+          : `${left} Edge${doorways.length === 1 ? '' : 's'} ${doorways.join(', ')} ${doorways.length === 1 ? 'is' : 'are'} marked as a door or opening: check whether the phone went through ${doorways.length === 1 ? 'it' : 'one'}. If it did not, at least one edge is wrong or a side is missing.`,
       )
     }
   }
@@ -474,7 +481,11 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
     )
   }
   if (proposal.height === null) {
-    const fromMarks = markHeight(marked, transform.scale)
+    const used = new Set(proposal.marksUsed)
+    const fromMarks = markHeight(
+      marked.filter((mark) => used.has(mark.id)),
+      transform.scale,
+    )
     if (fromMarks) {
       proposal = { ...proposal, height: fromMarks.height }
       unknowns.push(fromMarks.note)
@@ -499,7 +510,7 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
 }
 
 /**
- * The room height from heights given with marked walls, when nothing else gave one. Typed heights are
+ * The room height from heights given with the marked walls the outline uses, when nothing else gave one. Typed heights are
  * real metres and win; heights read from a ceiling plane are capture metres, scaled like the planes.
  */
 function markHeight(
@@ -968,8 +979,8 @@ function fromAnalysis(
     suggestedScanTransform: null,
     needsVerification: true as const,
   }
-  const hasPlaneLine = (indexes: Iterable<number>) =>
-    [...indexes].some((index) => lines[index]!.basis === 'plane-estimate')
+  const hasLine = (indexes: readonly number[], basis: LineBasis) =>
+    indexes.some((index) => lines[index]!.basis === basis)
   const finish = (
     partial: Omit<RoomProposal, keyof typeof base | 'depth' | 'marksUsed'>,
     usedLines: number[],
@@ -978,9 +989,11 @@ function fromAnalysis(
     const depthUsed = usedIds.filter((id) => isDepthId(sources, id))
     const method =
       depthUsed.length > 0
-        ? hasPlaneLine(usedLines)
+        ? hasLine(usedLines, 'plane-estimate')
           ? 'planes+depth'
-          : 'depth'
+          : hasLine(usedLines, 'marked')
+            ? 'marks+depth'
+            : 'depth'
         : usedLines.every((index) => lines[index]!.basis === 'marked')
           ? 'marks'
           : 'planes'
@@ -1191,9 +1204,15 @@ function mergeWalls(
   return [...groups.values()].map((group) => {
     const reference = direction(group[0]!)
     const marked = group.filter((wall) => markKinds.has(wall.planeId))
-    // A mark says where the boundary stands, so the line passes through the marks; every member
-    // still steers its direction, which two taps alone give less reliably than a long plane.
-    const anchors = marked.length > 0 ? marked : group
+    // A wall, glass or mirror mark is the base of the surface itself, so the line passes through it.
+    // A door or opening is tapped at its threshold, which may sit inside the wall's thickness, so it
+    // places the line only when nothing else does. Every member still steers the direction, which
+    // two taps alone give less reliably than a long plane.
+    const surfaces = marked.filter(
+      (wall) => !['door', 'opening'].includes(markKinds.get(wall.planeId)!),
+    )
+    const unmarked = group.filter((wall) => !markKinds.has(wall.planeId))
+    const anchors = surfaces.length > 0 ? surfaces : unmarked.length > 0 ? unmarked : group
     let dx = 0
     let dz = 0
     for (const wall of group) {

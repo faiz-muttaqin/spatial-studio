@@ -782,6 +782,24 @@ describe('wall planes that cover only part of the wall height', () => {
     }
   })
 
+  test('marks with depth for the side nobody marked are labelled marks+depth', () => {
+    const { frames, path } = walk(world, loop(0.9, 0.9, 4.1, 3.1))
+    const proposal = proposeRoom({
+      planes: null,
+      measurements: null,
+      depthFrames: frames,
+      walkedPath: dense(path),
+      marks: [
+        mark('south', 'wall', [1.5, 0], [3.5, 0]),
+        mark('east', 'wall', [5, 1], [5, 3]),
+        mark('west', 'wall', [0, 3], [0, 1]),
+      ],
+    })
+    expect(proposal.method).toBe('marks+depth')
+    expect(proposal.marksUsed.toSorted()).toEqual(['east', 'south', 'west'])
+    expect(proposal.edges.some((edge) => edge.basis === 'depth-fit')).toBe(true)
+  })
+
   test('a free-standing cabinet in the middle of the room is furniture', () => {
     const scene: World = { ...world, boxes: [{ min: [2, 1.8], max: [3.6, 2.4], top: 0.9 }] }
     const { frames, path } = walk(scene, loop(0.8, 0.8, 4.2, 3.2))
@@ -928,31 +946,32 @@ describe('wall planes that cover only part of the wall height', () => {
   })
 })
 
+/** A boundary mark as the phone records it: two floor taps at y 0, checked against the contract. */
+function mark(
+  id: string,
+  kind: BoundaryKind,
+  a: [number, number],
+  b: [number, number],
+  height: BoundaryMark['height'] = { metres: null, source: 'unknown', ceilingPlaneId: null },
+): BoundaryMark {
+  const base = ([x, z]: [number, number]) => ({
+    point: [x, 0, z] as [number, number, number],
+    pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1],
+    planeId: 'floor',
+    timestamp: 0,
+  })
+  return BoundaryMarkSchema.parse({
+    id,
+    kind,
+    base: [base(a), base(b)],
+    height,
+    source: 'manual-ar-marking',
+    createdAt: 0,
+    notes: null,
+  })
+}
+
 describe('boundary marks', () => {
-  /** A mark as the phone records it: two floor taps at `y`, checked against the contract. */
-  function mark(
-    id: string,
-    kind: BoundaryKind,
-    a: [number, number],
-    b: [number, number],
-    height: BoundaryMark['height'] = { metres: null, source: 'unknown', ceilingPlaneId: null },
-  ): BoundaryMark {
-    const base = ([x, z]: [number, number]) => ({
-      point: [x, 0, z] as [number, number, number],
-      pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1],
-      planeId: 'floor',
-      timestamp: 0,
-    })
-    return BoundaryMarkSchema.parse({
-      id,
-      kind,
-      base: [base(a), base(b)],
-      height,
-      source: 'manual-ar-marking',
-      createdAt: 0,
-      notes: null,
-    })
-  }
   const box = (): BoundaryMark[] => [
     mark('south', 'wall', [1.25, 0], [2.75, 0]),
     mark('east', 'wall', [4, 0.75], [4, 2.25]),
@@ -1005,7 +1024,7 @@ describe('boundary marks', () => {
     )
   })
 
-  test('a door mark beside a wall plane keeps the plane direction and moves the line to the mark', () => {
+  test('a door mark beside a wall plane joins it without moving the wall', () => {
     const planes = [
       ...room([
         [0, 0],
@@ -1024,6 +1043,27 @@ describe('boundary marks', () => {
     expect(south.evidenceIds).toContain('w0')
     expect(south.basis).toBe('marked')
     expect(south.reason).toContain('as door')
+    // The threshold may sit inside the wall's thickness, so the plane places the line.
+    expect(south.from[1]).toBeCloseTo(0, 2)
+    expect(south.to[1]).toBeCloseTo(0, 2)
+  })
+
+  test('a glass mark beside a wall plane moves the line to the mark', () => {
+    const planes = [
+      ...room([
+        [0, 0],
+        [4, 0],
+        [4, 3],
+        [0, 3],
+      ]),
+      ...roomFlats,
+    ]
+    const proposal = proposeRoom({
+      planes,
+      measurements: null,
+      marks: [mark('pane', 'glass', [1.5, 0.08], [2.4, 0.08])],
+    })
+    const south = proposal.edges.find((edge) => edge.evidenceIds.includes('mark:pane'))!
     expect(south.from[1]).toBeCloseTo(0.08, 2)
     expect(south.to[1]).toBeCloseTo(0.08, 2)
   })
@@ -1043,9 +1083,12 @@ describe('boundary marks', () => {
   test('heights typed on marked walls give the height when no ceiling was seen', () => {
     const typed = { metres: 2.6, source: 'typed' as const, ceilingPlaneId: null }
     const marks = box().map((item) => (item.kind === 'wall' ? { ...item, height: typed } : item))
-    const proposal = proposeRoom({ planes: null, measurements: null, marks })
+    // A wall marked in the next room joins no outline edge, so its height is not used.
+    const elsewhere = mark('next-room', 'wall', [8, 1], [8, 2], { ...typed, metres: 3.9 })
+    const proposal = proposeRoom({ planes: null, measurements: null, marks: [...marks, elsewhere] })
+    expect(proposal.marksUsed).not.toContain('next-room')
     expect(proposal.height).toEqual({ value: 2.6, basis: 'manual-measurement' })
-    expect(proposal.unknowns.join(' ')).toContain('heights typed with marked walls')
+    expect(proposal.unknowns.join(' ')).toContain('median of 3 heights typed with marked walls')
     expect(proposal.unknowns.join(' ')).not.toContain('No ceiling height is known')
   })
 

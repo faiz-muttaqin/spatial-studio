@@ -481,7 +481,7 @@ function marksSummary(marks: BoundaryMark[], transform: ScanTransform) {
       notes: bounded(mark.notes, MAX_TEXT),
     })),
     ...(marks.length > MAX_MARKS ? { truncated: true } : {}),
-    note: 'Boundaries the person marked on site by tapping the floor at both ends of the base: statements of where a wall, glass, mirror, opening or door stands, not measured surfaces. propose_room_from_scan uses them before planes and depth (edge basis "marked", ids mark:<id>). A typed height is real metres; a ceiling-plane height is read from the ceiling plane the phone saw.',
+    note: 'Boundaries the person marked on site by tapping the floor at both ends of the base: statements of where a wall, glass, mirror, opening or door stands, not measured surfaces. propose_room_from_scan uses them before planes and depth (edge basis "marked", ids mark:<id>); marks under 0.4 m give no reliable direction and are not used. A wall, glass or mirror mark places its wall line; a door or opening mark places it only where nothing else does, because a threshold may sit inside the wall. A typed height is real metres; a ceiling-plane height is read from the ceiling plane the phone saw.',
   }
 }
 
