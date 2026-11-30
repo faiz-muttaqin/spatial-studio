@@ -214,7 +214,15 @@ export function analysePlanes(
       floors
         .filter((candidate) => Math.abs(candidate.y - wallFloorY) <= FLOOR_WALL_TOLERANCE)
         .sort((left, right) => right.area - left.area)[0] ?? null
-    if (!floor) {
+    const below = floor ? null : floorBelowTallWalls(floors, walls, tall, wallFloorY)
+    if (below) {
+      floor = below.floor
+      const [planesWord, standWord] =
+        below.standing.length === 1 ? ['plane', 'stands'] : ['planes', 'stand']
+      notes.push(
+        `The tall wall planes start at y ${wallFloorY} m, where no upward plane sits. The shorter vertical ${planesWord} ${below.standing.join(', ')} ${standWord} on the upward plane at y ${below.floor.y} m, so that is taken as the floor, and the tall planes are treated as floating above it (seen only above furniture, or a mirror or ghost). Check on site.`,
+      )
+    } else if (!floor) {
       notes.push(
         floors.length
           ? `No upward plane sits at the foot of the walls (walls stand at y ${wallFloorY} m; upward planes at ${floors.map((candidate) => candidate.y).join(', ')} m), so the floor level is unknown.`
@@ -289,6 +297,39 @@ export function analysePlanes(
   }
 }
 
+/**
+ * ARCore can see a wall only above the furniture in front of it, so tall planes may start well above
+ * the floor. When no upward plane sits at their feet, the floor is an upward plane below them that
+ * shorter vertical planes stand on, once those cover more length than the tall planes do: a floor
+ * that furniture and wall bottoms agree on outweighs one high plane, while a lone panel on a lower
+ * level seen through an opening does not outweigh the walls.
+ */
+function floorBelowTallWalls(
+  floors: readonly HorizontalPlaneSummary[],
+  walls: readonly WallSegment[],
+  tall: readonly WallSegment[],
+  wallFloorY: number,
+): { floor: HorizontalPlaneSummary; standing: string[] } | null {
+  const lengthOf = (list: readonly WallSegment[]) =>
+    list.reduce((sum, wall) => sum + wall.length, 0)
+  const tallLength = lengthOf(
+    tall.filter((wall) => Math.abs(wall.bottom - wallFloorY) <= FLOOR_WALL_TOLERANCE),
+  )
+  const supported = floors
+    .filter((candidate) => candidate.y < wallFloorY - FLOOR_WALL_TOLERANCE)
+    .map((candidate) => {
+      const standing = walls.filter(
+        (wall) => Math.abs(wall.bottom - candidate.y) <= FLOOR_WALL_TOLERANCE,
+      )
+      return { floor: candidate, standing, length: lengthOf(standing) }
+    })
+    .filter((candidate) => candidate.length > tallLength)
+    .sort((left, right) => right.length - left.length || right.floor.area - left.floor.area)[0]
+  return supported
+    ? { floor: supported.floor, standing: supported.standing.map((wall) => wall.planeId) }
+    : null
+}
+
 function median(values: number[]): number {
   const sorted = [...values].sort((left, right) => left - right)
   const middle = Math.floor(sorted.length / 2)
@@ -336,7 +377,9 @@ export function selectRoomWalls(analysis: PlaneAnalysis): {
     const reject = (reason: string) => rejected.push({ planeId: wall.planeId, reason })
     if (!anchored && floating) {
       reject(
-        `a vertical plane ${round(aboveFloor, 2)} m above the floor that does not reach the ceiling: a mirror, shelf or ghost`,
+        ceiling === null
+          ? `a vertical plane ${round(aboveFloor, 2)} m above the floor, with no ceiling seen to check whether it reaches it: a mirror, shelf or ghost, or a wall seen only above furniture`
+          : `a vertical plane ${round(aboveFloor, 2)} m above the floor that does not reach the ceiling: a mirror, shelf or ghost`,
       )
     } else if (!anchored) {
       reject(

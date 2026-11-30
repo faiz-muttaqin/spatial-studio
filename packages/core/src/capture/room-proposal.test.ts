@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { analysePlanes, type Vec2 } from './plane-analysis'
+import { analysePlanes, selectRoomWalls, type Vec2 } from './plane-analysis'
 import { proposeRoom, proposeRoomFromPlanes } from './room-proposal'
 import type { CapturePlane, ManualMeasurements } from './streams'
 import { loop, polygonWalls, type World, walk } from './synthetic-depth.test-helpers'
@@ -495,6 +495,44 @@ describe('floor and ceiling choice', () => {
     expect(proposal.floorY).toBeNull()
     expect(proposal.height).toBeNull()
     expect(proposal.unknowns.join(' ')).toContain('No upward plane sits at the foot of the walls')
+  })
+
+  test('a tall plane seen only above furniture does not set the floor', () => {
+    // Shaped like a real scan: one tall plane starting 1.44 m up, shorter planes standing on the floor.
+    const planes = [
+      panel('high', [0.5, 5], [1.4, 5], 1.44, 2.69),
+      panel('cabinet', [0, 1], [0, 3], -0.04, 0.67),
+      panel('side', [4, 1], [4, 2], -0.13, 0.72),
+      panel('box', [1, 0], [1.8, 0], 0, 0.46),
+      floorUp(0, [2, 2.5]),
+      horizontal('table', 'horizontal-up', 0.63, [0.5, 0.5], [2, 2]),
+    ]
+    const analysis = analysePlanes(planes)
+    expect(analysis.wallFloorY).toBe(1.44)
+    expect(analysis.floor?.planeId).toBe('floor')
+    expect(analysis.notes.join(' ')).toContain(
+      'cabinet, side, box stand on the upward plane at y 0',
+    )
+    expect(analysis.notes.join(' ')).not.toContain('No upward plane sits at the foot')
+
+    const selected = selectRoomWalls(analysis)
+    expect(selected.walls).toHaveLength(0)
+    expect(selected.partial.map((wall) => wall.planeId).toSorted()).toEqual(['cabinet', 'side'])
+    expect(selected.rejected.find((item) => item.planeId === 'high')?.reason).toContain(
+      'no ceiling seen',
+    )
+    expect(proposeRoom({ planes, measurements: null }).floorY).toBe(0)
+  })
+
+  test('a lone panel on a lower level does not outweigh the walls', () => {
+    const planes = [
+      ...walls(),
+      horizontal('lower', 'horizontal-up', -2, [1, 1], [6, 2]),
+      panel('railing', [6, 1], [6, 3], -2, -1.1),
+    ]
+    const analysis = analysePlanes(planes)
+    expect(analysis.floor).toBeNull()
+    expect(analysis.notes.join(' ')).toContain('No upward plane sits at the foot of the walls')
   })
 
   test('a cabinet underside is not a ceiling', () => {
