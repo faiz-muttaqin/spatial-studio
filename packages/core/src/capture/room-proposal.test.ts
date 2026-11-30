@@ -535,6 +535,22 @@ describe('floor and ceiling choice', () => {
     expect(analysis.notes.join(' ')).toContain('No upward plane sits at the foot of the walls')
   })
 
+  test('planes on a lower floor must cover twice the tall planes to overrule them', () => {
+    const base = [
+      panel('tall', [0, 0], [0.9, 0], 0, 2.4),
+      horizontal('lower', 'horizontal-up', -0.7, [1, 1], [2, 2]),
+    ]
+    const weak = analysePlanes([
+      ...base,
+      panel('a', [1, 1], [1.6, 1], -0.7, 0),
+      panel('b', [1, 2], [1.8, 2], -0.7, 0),
+    ])
+    expect(weak.floor).toBeNull()
+    const strong = analysePlanes([...base, panel('wide', [1, 1], [2.9, 1], -0.7, 0)])
+    expect(strong.floor?.planeId).toBe('lower')
+    expect(strong.notes.join(' ')).toContain('The shorter vertical plane wide stands on')
+  })
+
   test('a cabinet underside is not a ceiling', () => {
     const planes = [
       ...walls(),

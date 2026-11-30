@@ -82,6 +82,8 @@ const MIN_PARTIAL_WALL_HEIGHT = 0.5
 const MIN_PARTIAL_WALL_WIDTH = 0.6
 /** A floor plane must sit this close to where the walls stand. */
 const FLOOR_WALL_TOLERANCE = 0.25
+/** How many times the tall planes' length the planes standing on a lower floor must cover to overrule them. */
+const FLOOR_BELOW_SUPPORT = 2
 const SMALL_FLOOR_AREA = 2
 const MAX_TILT = 0.2
 
@@ -300,9 +302,10 @@ export function analysePlanes(
 /**
  * ARCore can see a wall only above the furniture in front of it, so tall planes may start well above
  * the floor. When no upward plane sits at their feet, the floor is an upward plane below them that
- * shorter vertical planes stand on, once those cover more length than the tall planes do: a floor
- * that furniture and wall bottoms agree on outweighs one high plane, while a lone panel on a lower
- * level seen through an opening does not outweigh the walls.
+ * shorter vertical planes stand on, once those cover at least `FLOOR_BELOW_SUPPORT` times the
+ * length of all the tall planes (each of which then floats above it): a floor that furniture and wall
+ * bottoms agree on outweighs one high plane, while a few pieces of furniture on a lower level seen
+ * through an opening do not outweigh the walls.
  */
 function floorBelowTallWalls(
   floors: readonly HorizontalPlaneSummary[],
@@ -312,18 +315,17 @@ function floorBelowTallWalls(
 ): { floor: HorizontalPlaneSummary; standing: string[] } | null {
   const lengthOf = (list: readonly WallSegment[]) =>
     list.reduce((sum, wall) => sum + wall.length, 0)
-  const tallLength = lengthOf(
-    tall.filter((wall) => Math.abs(wall.bottom - wallFloorY) <= FLOOR_WALL_TOLERANCE),
-  )
+  const tallLength = lengthOf(tall)
+  const shorter = walls.filter((wall) => !tall.includes(wall))
   const supported = floors
     .filter((candidate) => candidate.y < wallFloorY - FLOOR_WALL_TOLERANCE)
     .map((candidate) => {
-      const standing = walls.filter(
+      const standing = shorter.filter(
         (wall) => Math.abs(wall.bottom - candidate.y) <= FLOOR_WALL_TOLERANCE,
       )
       return { floor: candidate, standing, length: lengthOf(standing) }
     })
-    .filter((candidate) => candidate.length > tallLength)
+    .filter((candidate) => candidate.length >= FLOOR_BELOW_SUPPORT * tallLength)
     .sort((left, right) => right.length - left.length || right.floor.area - left.floor.area)[0]
   return supported
     ? { floor: supported.floor, standing: supported.standing.map((wall) => wall.planeId) }
