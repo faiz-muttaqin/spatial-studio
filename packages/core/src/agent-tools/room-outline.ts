@@ -31,6 +31,7 @@ export const solveRoomOutlineTool = {
               'depth-fit',
               'floor-boundary',
               'carved',
+              'marked',
               'manual-measurement',
               'assumed',
             ])

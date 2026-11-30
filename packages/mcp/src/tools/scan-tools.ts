@@ -10,6 +10,8 @@ import {
 } from '@pascal-app/core/agent-tools'
 import {
   analysePlanes,
+  type BoundaryMark,
+  BoundaryMarksPayloadSchema,
   CAPTURE_MAX_ARTIFACT_BYTES,
   type CapturePlane,
   CapturePlaneSetSchema,
@@ -26,6 +28,8 @@ import {
   IDENTITY_SCAN_TRANSFORM,
   type ManualMeasurements,
   ManualMeasurementsSchema,
+  markedBoundaries,
+  marksInFrame,
   multiplyMatrix4,
   normalizeCaptureSessionManifest,
   type PathSummary,
@@ -77,6 +81,8 @@ export type ScanBundle = {
   /** Frame transforms applied or left unresolved, for the person to read. */
   frameNotes: string[]
   measurements: ManualMeasurements | null
+  /** Boundaries the person marked, in the capture world (the stream's frame applied). */
+  marks: BoundaryMark[] | null
   info: z.infer<typeof ScanBundleMetadataSchema> | null
   transform: ScanTransform
 }
@@ -227,12 +233,20 @@ type Want = {
   cloud?: boolean
   /** The device-motion trajectory (the walked path). Loaded with `cloud` as well. */
   motion?: boolean
+  marks?: boolean
 }
 
 export async function loadBundle(
   host: CaptureArtifactHost,
   node: ScanNode,
-  want: Want = { rgb: true, depth: true, planes: true, measurements: true, cloud: true },
+  want: Want = {
+    rgb: true,
+    depth: true,
+    planes: true,
+    measurements: true,
+    cloud: true,
+    marks: true,
+  },
 ): Promise<ScanBundle> {
   const manifest = await loadManifest(host, node)
   const problems: string[] = []
@@ -250,7 +264,7 @@ export async function loadBundle(
     }
     return matrix
   }
-  const [rgb, depth, planes, measurements, cloud, motion] = await Promise.all([
+  const [rgb, depth, planes, measurements, cloud, motion, marks] = await Promise.all([
     want.rgb ? readStream(host, manifest, 'rgb-keyframes', RgbKeyframeIndexSchema, problems) : null,
     want.depth
       ? readStream(host, manifest, 'depth-keyframes', DepthKeyframeIndexSchema, problems)
@@ -264,6 +278,9 @@ export async function loadBundle(
       : null,
     want.cloud || want.motion
       ? readStream(host, manifest, 'device-motion', DeviceMotionTrajectorySchema, problems)
+      : null,
+    want.marks
+      ? readStream(host, manifest, 'boundary-marks', BoundaryMarksPayloadSchema, problems)
       : null,
   ])
   const planeFrame = planes ? frameOf('plane-set') : null
@@ -301,6 +318,7 @@ export async function loadBundle(
         : null,
     frameNotes,
     measurements,
+    marks: marks ? marksInFrame(marks.marks, frameOf('boundary-marks')) : null,
     info: parsedInfo.success ? parsedInfo.data : null,
     transform: nodeTransform(node),
   }
@@ -441,6 +459,32 @@ function planeSummary(planes: CapturePlane[], transform: ScanTransform) {
   }
 }
 
+/** Most boundary marks one read_scan lists. */
+const MAX_MARKS = 60
+
+function marksSummary(marks: BoundaryMark[], transform: ScanTransform) {
+  const capture = markedBoundaries(marks, IDENTITY_SCAN_TRANSFORM)
+  const level = markedBoundaries(marks, transform)
+  return {
+    count: marks.length,
+    items: capture.slice(0, MAX_MARKS).map((mark, index) => ({
+      id: bounded(mark.id, MAX_LABEL),
+      kind: mark.kind,
+      captureWorld: { a: mark.a, b: mark.b, length: mark.length, baseY: mark.baseY },
+      level: {
+        a: level[index]!.a,
+        b: level[index]!.b,
+        length: level[index]!.length,
+        baseY: level[index]!.baseY,
+      },
+      height: { metres: mark.height.metres, source: mark.height.source },
+      notes: bounded(mark.notes, MAX_TEXT),
+    })),
+    ...(marks.length > MAX_MARKS ? { truncated: true } : {}),
+    note: 'Boundaries the person marked on site by tapping the floor at both ends of the base: statements of where a wall, glass, mirror, opening or door stands, not measured surfaces. propose_room_from_scan uses them before planes and depth (edge basis "marked", ids mark:<id>). A typed height is real metres; a ceiling-plane height is read from the ceiling plane the phone saw.',
+  }
+}
+
 async function readScan(operations: SceneOperations, host: CaptureArtifactHost, scanId: string) {
   const node = findScan(operations, scanId)
   const bundle = await loadBundle(host, node)
@@ -493,6 +537,7 @@ async function readScan(operations: SceneOperations, host: CaptureArtifactHost, 
       ? { ...bundle.measurements, notes: bounded(bundle.measurements.notes, 500) ?? '' }
       : null,
     planes: bundle.planes ? planeSummary(bundle.planes, bundle.transform) : null,
+    boundaryMarks: bundle.marks ? marksSummary(bundle.marks, bundle.transform) : null,
     keyframes: {
       count: frames.length,
       ...(sampled.length < frames.length ? { sampledTo: sampled.length } : {}),
@@ -707,6 +752,7 @@ async function proposeRoomFromScan(
     planes: true,
     measurements: true,
     motion: true,
+    marks: true,
   })
   const depthFrames = await readDepthFrames(host, bundle, bundle.problems)
   const proposal = proposeRoom({
@@ -715,6 +761,7 @@ async function proposeRoomFromScan(
     transform: bundle.transform,
     depthFrames,
     walkedPath: bundle.walked,
+    marks: bundle.marks,
   })
   return {
     scanId: node.id,

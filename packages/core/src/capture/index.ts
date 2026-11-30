@@ -6,6 +6,9 @@ export {
   type BoundaryMarksPayload,
   BoundaryMarksPayloadSchema,
   CAPTURE_MAX_BOUNDARY_MARKS,
+  type MarkedBoundary,
+  markedBoundaries,
+  marksInFrame,
 } from './boundary-marks'
 export {
   BRUSH_ACCEPTED_CAMERA_MODELS,

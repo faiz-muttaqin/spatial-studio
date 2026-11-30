@@ -3,6 +3,8 @@ import {
   BoundaryMarkSchema,
   BoundaryMarksPayloadSchema,
   CAPTURE_MAX_BOUNDARY_MARKS,
+  markedBoundaries,
+  marksInFrame,
 } from './boundary-marks'
 
 function pose(x: number, y: number, z: number) {
@@ -121,5 +123,34 @@ describe('boundary-marks payload', () => {
     )
     expect(BoundaryMarksPayloadSchema.safeParse({ marks }).success).toBe(false)
     expect(BoundaryMarksPayloadSchema.safeParse({ marks: marks.slice(1) }).success).toBe(true)
+  })
+})
+
+describe('marks in level coordinates', () => {
+  test('a stream frame moves points and poses together, so the mark stays valid', () => {
+    // Frame: a quarter turn about +Y, then 1 m up.
+    const frame = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1]
+    const [moved] = marksInFrame([BoundaryMarkSchema.parse(mark())], frame)
+    expect(BoundaryMarkSchema.safeParse(moved).success).toBe(true)
+    expect(moved!.base[1].point.map((value) => Math.round(value * 1000) / 1000)).toEqual([
+      0, 1.02, -3,
+    ])
+  })
+
+  test('the scan node transform places the base, and the height is kept', () => {
+    const [placed] = markedBoundaries([BoundaryMarkSchema.parse(mark())], {
+      position: [10, 0, 5],
+      rotation: [0, 0, 0],
+      scale: 2,
+    })
+    expect(placed).toMatchObject({
+      id: 'mark-001',
+      kind: 'glass',
+      a: [10, 5],
+      b: [16, 5],
+      length: 6,
+      baseY: 0.02,
+      height: { metres: 2.6, source: 'ceiling-plane' },
+    })
   })
 })

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { type BoundaryKind, type BoundaryMark, BoundaryMarkSchema } from './boundary-marks'
 import { analysePlanes, selectRoomWalls, type Vec2 } from './plane-analysis'
 import { proposeRoom, proposeRoomFromPlanes } from './room-proposal'
 import type { CapturePlane, ManualMeasurements } from './streams'
@@ -924,5 +925,146 @@ describe('wall planes that cover only part of the wall height', () => {
     expect(sorted(proposal.polygon!)).toEqual(sorted(corners))
     expect(proposal.edges.every((edge) => edge.confidence === 'low')).toBe(true)
     expect(proposal.edges[0]!.reason).toContain('outside the walked area')
+  })
+})
+
+describe('boundary marks', () => {
+  /** A mark as the phone records it: two floor taps at `y`, checked against the contract. */
+  function mark(
+    id: string,
+    kind: BoundaryKind,
+    a: [number, number],
+    b: [number, number],
+    height: BoundaryMark['height'] = { metres: null, source: 'unknown', ceilingPlaneId: null },
+  ): BoundaryMark {
+    const base = ([x, z]: [number, number]) => ({
+      point: [x, 0, z] as [number, number, number],
+      pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, z, 1],
+      planeId: 'floor',
+      timestamp: 0,
+    })
+    return BoundaryMarkSchema.parse({
+      id,
+      kind,
+      base: [base(a), base(b)],
+      height,
+      source: 'manual-ar-marking',
+      createdAt: 0,
+      notes: null,
+    })
+  }
+  const box = (): BoundaryMark[] => [
+    mark('south', 'wall', [1.25, 0], [2.75, 0]),
+    mark('east', 'wall', [4, 0.75], [4, 2.25]),
+    mark('north', 'glass', [2.75, 3], [1.25, 3]),
+    mark('west', 'wall', [0, 2.25], [0, 0.75]),
+  ]
+
+  test('marks alone outline a room, and each edge says it was marked', () => {
+    const proposal = proposeRoom({ planes: null, measurements: null, marks: box() })
+    expect(proposal.method).toBe('marks')
+    expect(sorted(proposal.polygon!)).toEqual([
+      [0, 0],
+      [0, 3],
+      [4, 0],
+      [4, 3],
+    ])
+    expect(proposal.edges.every((edge) => edge.basis === 'marked')).toBe(true)
+    expect(proposal.marksUsed.toSorted()).toEqual(['east', 'north', 'south', 'west'])
+    const north = proposal.edges.find((edge) => edge.evidenceIds.includes('mark:north'))!
+    expect(north.reason).toContain('marked this boundary on site as glass')
+    expect(north.likelyGlass).toBe(false)
+  })
+
+  test('a marked wall beats a furniture plane standing in front of it', () => {
+    const planes = [
+      ...room([
+        [0, 0],
+        [4, 0],
+        [4, 5],
+        [0, 5],
+      ]).filter((plane) => plane.id !== 'w2'),
+      wall('wardrobe', [0.5, 4.6], [3.5, 4.6], 2.4),
+      ...roomFlats,
+    ]
+    const proposal = proposeRoom({
+      planes,
+      measurements: null,
+      marks: [mark('back', 'wall', [1, 5], [3, 5])],
+    })
+    expect(sorted(proposal.polygon!)).toEqual([
+      [0, 0],
+      [0, 5],
+      [4, 0],
+      [4, 5],
+    ])
+    expect(proposal.marksUsed).toEqual(['back'])
+    expect(proposal.method).toBe('planes')
+    expect(proposal.planesIgnored.find((item) => item.planeId === 'wardrobe')?.reason).toContain(
+      'a boundary the person marked',
+    )
+  })
+
+  test('a door mark beside a wall plane keeps the plane direction and moves the line to the mark', () => {
+    const planes = [
+      ...room([
+        [0, 0],
+        [4, 0],
+        [4, 3],
+        [0, 3],
+      ]),
+      ...roomFlats,
+    ]
+    const proposal = proposeRoom({
+      planes,
+      measurements: null,
+      marks: [mark('door', 'door', [1.5, 0.08], [2.4, 0.08])],
+    })
+    const south = proposal.edges.find((edge) => edge.evidenceIds.includes('mark:door'))!
+    expect(south.evidenceIds).toContain('w0')
+    expect(south.basis).toBe('marked')
+    expect(south.reason).toContain('as door')
+    expect(south.from[1]).toBeCloseTo(0.08, 2)
+    expect(south.to[1]).toBeCloseTo(0.08, 2)
+  })
+
+  test('a mark too short to give a direction is left out with the reason', () => {
+    const proposal = proposeRoom({
+      planes: null,
+      measurements: null,
+      marks: [...box(), mark('stub', 'wall', [1, 1], [1.2, 1])],
+    })
+    expect(proposal.planesIgnored.find((item) => item.planeId === 'mark:stub')?.reason).toContain(
+      'no reliable wall direction',
+    )
+    expect(proposal.marksUsed).not.toContain('stub')
+  })
+
+  test('heights typed on marked walls give the height when no ceiling was seen', () => {
+    const typed = { metres: 2.6, source: 'typed' as const, ceilingPlaneId: null }
+    const marks = box().map((item) => (item.kind === 'wall' ? { ...item, height: typed } : item))
+    const proposal = proposeRoom({ planes: null, measurements: null, marks })
+    expect(proposal.height).toEqual({ value: 2.6, basis: 'manual-measurement' })
+    expect(proposal.unknowns.join(' ')).toContain('heights typed with marked walls')
+    expect(proposal.unknowns.join(' ')).not.toContain('No ceiling height is known')
+  })
+
+  test('a walked path through a marked door is explained, not hidden', () => {
+    const marks = box().map((item) =>
+      item.id === 'north' ? mark('north', 'door', [2.75, 3], [1.25, 3]) : item,
+    )
+    const proposal = proposeRoom({
+      planes: null,
+      measurements: null,
+      marks,
+      walkedPath: [
+        [2, 1.4, 1.5],
+        [2, 1.4, 2.5],
+        [2, 1.4, 3.5],
+        [2, 1.4, 4],
+      ],
+    })
+    const note = proposal.unknowns.find((text) => text.includes('walked-path points outside'))
+    expect(note).toContain('marked as a door or opening')
   })
 })

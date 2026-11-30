@@ -1,4 +1,10 @@
 import {
+  type BoundaryKind,
+  type BoundaryMark,
+  type MarkedBoundary,
+  markedBoundaries,
+} from './boundary-marks'
+import {
   type BeyondEdge,
   type DepthFrameInput,
   type DepthWallEvidence,
@@ -16,6 +22,7 @@ import {
   analysePlanes,
   captureToLevel,
   IDENTITY_SCAN_TRANSFORM,
+  MIN_WALL_LENGTH,
   type PlaneAnalysis,
   type ScanTransform,
   selectRoomWalls,
@@ -35,6 +42,7 @@ export type EdgeBasis =
   | 'depth-fit'
   | 'floor-boundary'
   | 'carved'
+  | 'marked'
   | 'manual-measurement'
   | 'assumed'
 /** How well the evidence supports an edge. It is not an accuracy in metres. */
@@ -50,7 +58,7 @@ export type RoomProposalEdge = {
   confidence: EdgeConfidence
   /** Plane ids behind the edge; empty for an assumed or manual edge. */
   evidencePlaneIds: string[]
-  /** Every id behind the edge: plane ids, `depth-fit:N`, `floor-boundary:N` and `carved:N` candidates. */
+  /** Every id behind the edge: plane ids, `depth-fit:N`, `floor-boundary:N`, `carved:N` candidates and `mark:<id>` boundary marks. */
   evidenceIds: string[]
   /** Why the confidence is what it is. */
   reason: string
@@ -61,7 +69,7 @@ export type RoomProposalEdge = {
 }
 
 export type RoomProposal = {
-  method: 'planes' | 'depth' | 'planes+depth' | 'carved' | 'manual-measurements' | 'none'
+  method: 'planes' | 'depth' | 'planes+depth' | 'marks' | 'carved' | 'manual-measurements' | 'none'
   /** Corners in level coordinates, `[x, z]` in metres, ordered so the shoelace area in (x, z) is positive, which is clockwise seen from above (+Y). Null when no outline could be made. */
   polygon: Vec2[] | null
   height: {
@@ -73,7 +81,9 @@ export type RoomProposal = {
   unknowns: string[]
   floorY: number | null
   planesUsed: string[]
-  /** Ids left out with the reason; plane ids, and `depth-fit:N` or `floor-boundary:N` candidates. */
+  /** Ids of the boundary marks the outline rests on. */
+  marksUsed: string[]
+  /** Ids left out with the reason; plane ids, `depth-fit:N` or `floor-boundary:N` candidates and `mark:<id>` marks. */
   planesIgnored: Array<{ planeId: string; reason: string }>
   /** What the depth pass found, or null when no depth was read. Fitted lines are inferences, not measured walls. */
   depth: DepthSummary | null
@@ -138,6 +148,8 @@ export type RoomProposalInput = {
   depthFrames?: readonly DepthFrameInput[] | null
   /** The walked path in the capture world, `[x, y, z]` per sample. */
   walkedPath?: ReadonlyArray<readonly [number, number, number]> | null
+  /** Boundaries the person marked on site, in the capture world (after the stream's frame transform). */
+  marks?: readonly BoundaryMark[] | null
 }
 
 const MERGE_ANGLE = (5 * Math.PI) / 180
@@ -165,8 +177,10 @@ type Line = {
   length: number
   /** Ids of every segment merged into the line. */
   planeIds: string[]
-  /** The strongest basis among them: planes over depth fits over floor boundaries. */
+  /** The strongest basis among them: marks over planes over depth fits over floor boundaries. */
   basis: LineBasis
+  /** Kinds of the boundary marks merged into the line. */
+  markKinds: BoundaryKind[]
   /** The members that are real plane ids; the others are depth or floor-boundary candidates. */
   realPlaneIds: string[]
   /**
@@ -192,8 +206,9 @@ type ChosenWalls = {
 /** Planes must cover this much of a merged line before it counts as plane-based. */
 const PLANE_SHARE = 0.6
 
-type LineBasis = 'plane-estimate' | 'depth-fit' | 'floor-boundary'
+type LineBasis = 'marked' | 'plane-estimate' | 'depth-fit' | 'floor-boundary'
 const BASIS_RANK: Record<LineBasis, number> = {
+  marked: 4,
   'plane-estimate': 3,
   'depth-fit': 2,
   'floor-boundary': 1,
@@ -204,6 +219,45 @@ type SegmentSources = ReadonlyMap<string, LineBasis>
 
 const basisOfId = (sources: SegmentSources, id: string): LineBasis =>
   sources.get(id) ?? 'plane-estimate'
+
+const isDepthId = (sources: SegmentSources, id: string) =>
+  sources.get(id) === 'depth-fit' || sources.get(id) === 'floor-boundary'
+
+/** The person's marks as wall segments with `mark:` ids, the kind of each, and the marks left out. */
+type MarkLines = {
+  segments: WallSegment[]
+  kinds: ReadonlyMap<string, BoundaryKind>
+  ignored: Array<{ planeId: string; reason: string }>
+}
+
+const NO_MARKS: MarkLines = { segments: [], kinds: new Map(), ignored: [] }
+
+function markLines(marks: readonly MarkedBoundary[]): MarkLines {
+  const segments: WallSegment[] = []
+  const kinds = new Map<string, BoundaryKind>()
+  const ignored: MarkLines['ignored'] = []
+  for (const mark of marks) {
+    const id = `mark:${mark.id}`
+    // A tap is good to a few centimetres, so two taps close together give no reliable direction.
+    if (mark.length < MIN_WALL_LENGTH) {
+      ignored.push({
+        planeId: id,
+        reason: `a ${mark.kind} mark only ${mark.length} m long: two taps this close give no reliable wall direction`,
+      })
+      continue
+    }
+    kinds.set(id, mark.kind)
+    segments.push({
+      planeId: id,
+      a: mark.a,
+      b: mark.b,
+      length: mark.length,
+      bottom: mark.baseY,
+      top: mark.baseY,
+    })
+  }
+  return { segments, kinds, ignored }
+}
 
 export function proposeRoomFromPlanes(
   planes: readonly CapturePlane[],
@@ -220,6 +274,7 @@ export function proposeRoomFromPlanes(
         : [],
       path: new Float32Array(0),
     }),
+    NO_MARKS,
   )
 }
 
@@ -254,6 +309,8 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
   }
   const analysis = input.planes ? analysePlanes(input.planes, transform) : null
   const manual = input.measurements
+  const marked = markedBoundaries(input.marks ?? [], transform)
+  const marks = markLines(marked)
   const unknowns: string[] = []
   const path = walkedPathToLevel(input.walkedPath ?? null, transform)
   const floorPolygons =
@@ -261,13 +318,17 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
       ? floorPolygonsFromPlanes(input.planes, transform, analysis.floor.y)
       : []
 
-  // Planes alone first. Depth is read as well, for glass and path checks and to confirm planes that
-  // cover part of a wall's height, but it only supplies walls when the planes leave the outline open
-  // or missing.
+  // Planes and the person's marks first. Depth is read as well, for glass and path checks and to
+  // confirm planes that cover part of a wall's height, but it only supplies walls when the planes and
+  // marks leave the outline open or missing.
   const selected = analysis ? selectRoomWalls(analysis) : null
   const fullPlanes =
-    analysis && selected
-      ? fromAnalysis(analysis, { walls: selected.walls, partial: [], rejected: selected.rejected })
+    analysis || marks.segments.length > 0
+      ? fromAnalysis(
+          analysis,
+          { walls: selected?.walls ?? [], partial: [], rejected: selected?.rejected ?? [] },
+          marks,
+        )
       : null
   const depthFrames = input.depthFrames ?? []
   const evidence =
@@ -300,14 +361,19 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
     ? confirmWalls(selected, { depth: evidence, carved, floorPolygons, path })
     : null
   const planesOnly =
-    analysis && chosen && selected!.partial.length > 0 ? fromAnalysis(analysis, chosen) : fullPlanes
+    analysis && chosen && selected!.partial.length > 0
+      ? fromAnalysis(analysis, chosen, marks)
+      : fullPlanes
   // Planes on part of the wall height may be furniture fronts, so an outline that needs one of them
   // to close still lets depth lines in to contest those edges.
   const partialIds = new Set(chosen?.partial.map((wall) => wall.planeId))
   const planesClosed =
     closes(planesOnly) &&
-    planesOnly!.edges.every((edge) => !edge.evidencePlaneIds.every((id) => partialIds.has(id)))
-  const combined = evidence && !planesClosed ? fromAnalysis(analysis, chosen, evidence, path) : null
+    planesOnly!.edges.every(
+      (edge) => edge.basis === 'marked' || !edge.evidencePlaneIds.every((id) => partialIds.has(id)),
+    )
+  const combined =
+    evidence && !planesClosed ? fromAnalysis(analysis, chosen, marks, evidence, path) : null
   const fromLines =
     combined && (combined.polygon || !planesOnly?.polygon) ? combined : (planesOnly ?? null)
   const choice = chooseOutline(fromLines, carved, path)
@@ -378,8 +444,17 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
   if (path.length > 0 && proposal.polygon && proposal.method !== 'manual-measurements') {
     const { outside, total } = pathOutside(path, proposal.polygon)
     if (outside > 0) {
+      const doorways = proposal.edges
+        .filter((edge) =>
+          edge.evidenceIds.some((id) => ['door', 'opening'].includes(marks.kinds.get(id) ?? '')),
+        )
+        .map((edge) => edge.index)
+      const through =
+        doorways.length === 0
+          ? ''
+          : ` Edge${doorways.length === 1 ? '' : 's'} ${doorways.join(', ')} ${doorways.length === 1 ? 'is' : 'are'} marked as a door or opening; if the phone went through it, that explains points outside.`
       unknowns.push(
-        `The outline leaves ${outside} of ${total} walked-path points outside it. The phone cannot have walked through a wall, so at least one edge is wrong or a side is missing; do not build on it until it is checked.`,
+        `The outline leaves ${outside} of ${total} walked-path points outside it. The phone cannot have walked through a wall, so at least one edge is wrong or a side is missing; do not build on it until it is checked.${through}`,
       )
     }
   }
@@ -398,6 +473,13 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
       `Planes give a height of ${proposal.height.value} m but the manual measurement says ${manualHeight} m. Check on site.`,
     )
   }
+  if (proposal.height === null) {
+    const fromMarks = markHeight(marked, transform.scale)
+    if (fromMarks) {
+      proposal = { ...proposal, height: fromMarks.height }
+      unknowns.push(fromMarks.note)
+    }
+  }
   if (proposal.height === null) unknowns.push('No ceiling height is known: ask the person for it.')
 
   if (proposal.method === 'planes' && proposal.polygon && manual) {
@@ -414,6 +496,41 @@ export function proposeRoom(input: RoomProposalInput): RoomProposal {
     }),
     unknowns: [...proposal.unknowns, ...unknowns],
   }
+}
+
+/**
+ * The room height from heights given with marked walls, when nothing else gave one. Typed heights are
+ * real metres and win; heights read from a ceiling plane are capture metres, scaled like the planes.
+ */
+function markHeight(
+  marked: readonly MarkedBoundary[],
+  scale: number,
+): { height: NonNullable<RoomProposal['height']>; note: string } | null {
+  const walls = marked.filter((mark) => mark.kind === 'wall')
+  const heightsFrom = (source: 'typed' | 'ceiling-plane') =>
+    walls.flatMap((mark) =>
+      mark.height.source === source && mark.height.metres !== null ? [mark.height.metres] : [],
+    )
+  const middle = (values: number[]) => {
+    const sorted = [...values].sort((left, right) => left - right)
+    const half = Math.floor(sorted.length / 2)
+    return sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2
+  }
+  const typed = heightsFrom('typed')
+  if (typed.length > 0) {
+    return {
+      height: { value: round(middle(typed), 2), basis: 'manual-measurement' },
+      note: `The height is ${typed.length === 1 ? 'the height typed' : `the median of ${typed.length} heights typed`} with marked walls; no plane confirmed it.`,
+    }
+  }
+  const ceiling = heightsFrom('ceiling-plane').map((value) => value * scale)
+  if (ceiling.length > 0) {
+    return {
+      height: { value: round(middle(ceiling), 2), basis: 'plane-estimate' },
+      note: `The height is from the ceiling plane the phone saw while marking ${ceiling.length === 1 ? 'a wall' : `${ceiling.length} walls`}; the plane set at the end of the scan did not confirm it.`,
+    }
+  }
+  return null
 }
 
 /** Most walked-path points that may lie outside a carved outline before it is rejected. */
@@ -434,9 +551,10 @@ type OutlineChoice = { useCarved: boolean; agreement: number | null; decision: s
  * 1. A carved outline that crosses itself, leaves the walked path outside it, or is mostly
  *    glass-flagged is never used.
  * 2. With no outline from planes or fitted lines, the carved outline is used.
- * 3. With an outline whose every edge rests on a plane or a fitted line and is not rated low, that
+ * 3. An outline that rests on a boundary the person marked is kept: the carved one cannot follow it.
+ * 4. With an outline whose every edge rests on a plane or a fitted line and is not rated low, that
  *    outline is kept: carving only reports how much it overlaps.
- * 4. Otherwise the walls are sparse (an assumed, floor-boundary or low edge) and the carved outline
+ * 5. Otherwise the walls are sparse (an assumed, floor-boundary or low edge) and the carved outline
  *    is used, unless it is vetoed: a carved outline with over 12 corners and under half its edges
  *    rated medium is not used, and neither is one that, against a line outline of which at least
  *    half the edges are backed by a plane or fitted line, agrees under 70% or has under 80% of its
@@ -497,6 +615,13 @@ export function chooseOutline(
       useCarved: true,
       agreement,
       decision: 'Planes and fitted lines gave no outline, so the carved outline was used.',
+    }
+  }
+  if (lines.edges.some((edge) => edge.basis === 'marked')) {
+    return {
+      useCarved: false,
+      agreement,
+      decision: `The outline from planes and lines rests on boundaries the person marked, so it was kept.${overlap}`,
     }
   }
   const backed = lines.edges.every(
@@ -610,6 +735,7 @@ function proposalFromCarved(
     unknowns,
     floorY: lines?.floorY ?? floorY,
     planesUsed: [],
+    marksUsed: [],
     planesIgnored: lines?.planesIgnored ?? [],
     depth: lines?.depth ?? (evidence ? summariseDepth(evidence, [], path.length > 0) : null),
     suggestedScanTransform: null,
@@ -650,6 +776,7 @@ function emptyProposal(unknowns: string[]): RoomProposal {
     unknowns,
     floorY: null,
     planesUsed: [],
+    marksUsed: [],
     planesIgnored: [],
     depth: null,
     suggestedScanTransform: null,
@@ -735,6 +862,7 @@ function manualRectangle(
     ],
     floorY: null,
     planesUsed: [],
+    marksUsed: [],
     planesIgnored: [],
     depth: null,
     suggestedScanTransform: null,
@@ -783,11 +911,12 @@ function summariseDepth(
 function fromAnalysis(
   analysis: PlaneAnalysis | null,
   chosen: ChosenWalls | null,
+  marks: MarkLines,
   depth: DepthWallEvidence | null = null,
   path: Float32Array = new Float32Array(0),
 ): RoomProposal {
   const unknowns: string[] = []
-  const planesIgnored = analysis ? [...analysis.skipped] : []
+  const planesIgnored = [...(analysis?.skipped ?? []), ...marks.ignored]
   const planeHeight = analysis?.height ?? null
   const depthHeight =
     depth?.vertical.floorY !== null &&
@@ -807,6 +936,10 @@ function fromAnalysis(
   const sources = new Map<string, LineBasis>()
   const partialById = new Map(selected.partial.map((wall) => [wall.planeId, wall]))
   const segments: WallSegment[] = [...selected.walls, ...selected.partial]
+  for (const segment of marks.segments) {
+    sources.set(segment.planeId, 'marked')
+    segments.push(segment)
+  }
   if (depth) {
     const floorY = analysis?.floor?.y ?? depth.vertical.floorY ?? 0
     const top = depth.vertical.ceilingY ?? floorY + 2.4
@@ -825,7 +958,7 @@ function fromAnalysis(
       planesIgnored.push({ planeId: rejected.id, reason: rejected.reason })
     }
   }
-  const competing = dropCompetingLines(mergeWalls(segments, sources, partialById))
+  const competing = dropCompetingLines(mergeWalls(segments, sources, partialById, marks.kinds))
   const lines = competing.lines
   for (const dropped of competing.dropped) planesIgnored.push(...dropped)
   const base = {
@@ -838,22 +971,26 @@ function fromAnalysis(
   const hasPlaneLine = (indexes: Iterable<number>) =>
     [...indexes].some((index) => lines[index]!.basis === 'plane-estimate')
   const finish = (
-    partial: Omit<RoomProposal, keyof typeof base | 'depth'>,
+    partial: Omit<RoomProposal, keyof typeof base | 'depth' | 'marksUsed'>,
     usedLines: number[],
   ): RoomProposal => {
     const usedIds = [...new Set(usedLines.flatMap((index) => lines[index]!.planeIds))]
-    const depthUsed = usedIds.filter((id) => sources.has(id))
-    const method = depth
-      ? depthUsed.length === 0
-        ? 'planes'
-        : hasPlaneLine(usedLines)
+    const depthUsed = usedIds.filter((id) => isDepthId(sources, id))
+    const method =
+      depthUsed.length > 0
+        ? hasPlaneLine(usedLines)
           ? 'planes+depth'
           : 'depth'
-      : 'planes'
+        : usedLines.every((index) => lines[index]!.basis === 'marked')
+          ? 'marks'
+          : 'planes'
     return {
       ...base,
       ...partial,
       method: partial.polygon ? method : 'planes',
+      marksUsed: usedIds
+        .filter((id) => sources.get(id) === 'marked')
+        .map((id) => id.slice('mark:'.length)),
       depth: depth ? summariseDepth(depth, depthUsed, path.length > 0) : null,
     }
   }
@@ -897,13 +1034,17 @@ function fromAnalysis(
     unknowns.push('The outline crosses itself; treat it as a rough guide and check the corners.')
   }
   const usedIds = new Set(order.flatMap((index) => lines[index]!.planeIds))
-  const partialUsed = [...usedIds].filter((id) => partialById.has(id))
+  // Planes merged into a marked line follow the mark, so they do not cap its edge.
+  const partialUsed = order
+    .filter((index) => lines[index]!.basis !== 'marked')
+    .flatMap((index) => lines[index]!.planeIds)
+    .filter((id) => partialById.has(id))
   if (partialUsed.length > 0) {
     unknowns.push(
       `Wall plane${partialUsed.length === 1 ? '' : 's'} ${partialUsed.join(', ')} cover${partialUsed.length === 1 ? 's' : ''} only part of the wall height (ARCore often sees only the lower part of a plain wall). ${partialUsed.length === 1 ? 'It was' : 'They were'} used because another source agrees or ${partialUsed.length === 1 ? 'it is' : 'they are'} wide and outside the walked area, but a cabinet or bed front can look the same, so edges resting on them are rated medium at most. Check them on site.`,
     )
   }
-  if (depth && [...usedIds].some((id) => sources.has(id))) {
+  if ([...usedIds].some((id) => isDepthId(sources, id))) {
     unknowns.push(
       'Some edges are lines fitted to depth points or floor-plane edges. They are inferences from points the camera saw, not measured walls; check them on site.',
     )
@@ -972,7 +1113,12 @@ function dropCompetingLines(lines: Line[]): {
     dropped.push(
       line.planeIds.map((planeId) => ({
         planeId,
-        reason: `runs parallel to a longer wall ${round(gap, 2)} m away: furniture or a ghost plane`,
+        reason:
+          line.basis === 'marked'
+            ? `runs parallel to a longer marked boundary ${round(gap, 2)} m away; check which mark is right`
+            : lines[rival]!.basis === 'marked'
+              ? `runs parallel to a boundary the person marked ${round(gap, 2)} m away: furniture or a ghost plane`
+              : `runs parallel to a longer wall ${round(gap, 2)} m away: furniture or a ghost plane`,
       })),
     )
   }
@@ -1004,6 +1150,7 @@ function mergeWalls(
   walls: readonly WallSegment[],
   sources: SegmentSources,
   partialById: ReadonlyMap<string, PartialWall>,
+  markKinds: ReadonlyMap<string, BoundaryKind>,
 ): Line[] {
   const parent = walls.map((_, index) => index)
   const find = (index: number): number => {
@@ -1043,16 +1190,22 @@ function mergeWalls(
   })
   return [...groups.values()].map((group) => {
     const reference = direction(group[0]!)
+    const marked = group.filter((wall) => markKinds.has(wall.planeId))
+    // A mark says where the boundary stands, so the line passes through the marks; every member
+    // still steers its direction, which two taps alone give less reliably than a long plane.
+    const anchors = marked.length > 0 ? marked : group
     let dx = 0
     let dz = 0
-    let qx = 0
-    let qz = 0
-    let weight = 0
     for (const wall of group) {
       const [ux, uz] = direction(wall)
       const sign = ux * reference[0] + uz * reference[1] < 0 ? -1 : 1
       dx += ux * sign * wall.length
       dz += uz * sign * wall.length
+    }
+    let qx = 0
+    let qz = 0
+    let weight = 0
+    for (const wall of anchors) {
       qx += ((wall.a[0] + wall.b[0]) / 2) * wall.length
       qz += ((wall.a[1] + wall.b[1]) / 2) * wall.length
       weight += wall.length
@@ -1068,13 +1221,15 @@ function mergeWalls(
     const others = group.filter((wall) => !isPlane(wall))
     // Planes keep the line only when they cover most of it; otherwise its strongest other basis stands.
     const basis: LineBasis =
-      planeLength > 0 && (others.length === 0 || planeLength >= PLANE_SHARE * (tMax - tMin))
-        ? 'plane-estimate'
-        : others.some((wall) => basisOfId(sources, wall.planeId) === 'depth-fit')
-          ? 'depth-fit'
-          : others.length > 0
-            ? 'floor-boundary'
-            : 'plane-estimate'
+      marked.length > 0
+        ? 'marked'
+        : planeLength > 0 && (others.length === 0 || planeLength >= PLANE_SHARE * (tMax - tMin))
+          ? 'plane-estimate'
+          : others.some((wall) => basisOfId(sources, wall.planeId) === 'depth-fit')
+            ? 'depth-fit'
+            : others.length > 0
+              ? 'floor-boundary'
+              : 'plane-estimate'
     const realPlaneIds = group.filter(isPlane).map((wall) => wall.planeId)
     const partials = realPlaneIds.flatMap((id) => partialById.get(id) ?? [])
     return {
@@ -1085,9 +1240,11 @@ function mergeWalls(
       length: tMax - tMin,
       planeIds: group.map((wall) => wall.planeId),
       basis,
+      markKinds: [...new Set(marked.map((wall) => markKinds.get(wall.planeId)!))],
       realPlaneIds,
+      // A marked line is the person's statement, so planes on part of the height do not cap it.
       partial:
-        partials.length > 0 && partials.length === realPlaneIds.length
+        basis !== 'marked' && partials.length > 0 && partials.length === realPlaneIds.length
           ? {
               cap: partials.some((wall) => wall.cap === 'medium') ? 'medium' : 'low',
               ids: partials.map((wall) => wall.planeId),
@@ -1434,11 +1591,17 @@ function rateEdge(
 
 function rateBasis(
   edgeLength: number,
-  { basis, length: observedLength }: Line,
+  { basis, length: observedLength, markKinds }: Line,
   startGap: number | null,
   endGap: number | null,
 ): { confidence: EdgeConfidence; reason: string } {
   const rated = rateGeometry(edgeLength, observedLength, startGap, endGap)
+  if (basis === 'marked') {
+    return {
+      confidence: rated.confidence,
+      reason: `The person marked this boundary on site as ${markKinds.join(' and ')}: a statement of where it stands, not a measured surface. ${rated.reason}`,
+    }
+  }
   if (basis === 'floor-boundary') {
     return {
       confidence: 'low',

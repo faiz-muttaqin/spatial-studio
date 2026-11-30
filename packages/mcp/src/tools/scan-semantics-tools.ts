@@ -106,7 +106,14 @@ const scanKey = (node: ScanNode) =>
     node.scale,
   ])
 
-const SEMANTICS_WANT = { rgb: true, depth: true, planes: true, measurements: true, motion: true }
+const SEMANTICS_WANT = {
+  rgb: true,
+  depth: true,
+  planes: true,
+  measurements: true,
+  motion: true,
+  marks: true,
+}
 
 function loadSemanticsBundle(host: CaptureArtifactHost, node: ScanNode): Promise<ScanBundle> {
   return memoised(`bundle:${scanKey(node)}`, () => loadBundle(host, node, SEMANTICS_WANT))
@@ -120,6 +127,7 @@ function proposalFor(host: CaptureArtifactHost, bundle: ScanBundle, node: ScanNo
       transform: bundle.transform,
       depthFrames: await readDepthFrames(host, bundle, bundle.problems),
       walkedPath: bundle.walked,
+      marks: bundle.marks,
     }),
   )
 }
