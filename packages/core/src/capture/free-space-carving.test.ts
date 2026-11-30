@@ -342,7 +342,7 @@ describe('choosing between line and carved outlines', () => {
     [size, size],
     [0, size],
   ]
-  const lines = (size: number, bases: Array<'depth-fit' | 'assumed'>): RoomProposal =>
+  const lines = (size: number, bases: Array<'depth-fit' | 'marked' | 'assumed'>): RoomProposal =>
     ({
       polygon: square(size),
       edges: bases.map((basis, index) => ({ index, basis, confidence: 'medium' })),
@@ -367,6 +367,16 @@ describe('choosing between line and carved outlines', () => {
     )
     expect(choice.useCarved).toBe(false)
     expect(choice.decision).toContain('not used')
+  })
+
+  test('a line outline resting on a marked boundary is kept even where walls are sparse', () => {
+    const choice = chooseOutline(
+      lines(4, ['marked', 'assumed', 'assumed', 'assumed']),
+      carvedOutline(4),
+      new Float32Array(0),
+    )
+    expect(choice.useCarved).toBe(false)
+    expect(choice.decision).toContain('boundaries the person marked')
   })
 
   test('with no line outline the carved outline is used', () => {

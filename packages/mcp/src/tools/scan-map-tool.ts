@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import { refuse, surfaceDescription, viewScanMapTool } from '@pascal-app/core/agent-tools'
 import {
+  BoundaryMarksPayloadSchema,
   buildDenseCloud,
   buildOrthomap,
   CAPTURE_MAX_ARTIFACT_BYTES,
@@ -13,6 +14,7 @@ import {
   downscaleOrthomap,
   type ManualMeasurements,
   ManualMeasurementsSchema,
+  marksInFrame,
   multiplyMatrix4,
   normalizeCaptureSessionManifest,
   type Orthomap,
@@ -261,12 +263,13 @@ async function viewScanMap(
   const manifest = await loadManifest(host, scan)
   const problems: string[] = []
   const notes: string[] = []
-  const [rgbIndex, depthIndex, planeSet, measurements, motion] = await Promise.all([
+  const [rgbIndex, depthIndex, planeSet, measurements, motion, marks] = await Promise.all([
     readStream(host, manifest, 'rgb-keyframes', RgbKeyframeIndexSchema, problems),
     readStream(host, manifest, 'depth-keyframes', DepthKeyframeIndexSchema, problems),
     readStream(host, manifest, 'plane-set', CapturePlaneSetSchema, problems),
     readStream(host, manifest, 'manual-measurements', ManualMeasurementsSchema, problems),
     readStream(host, manifest, 'device-motion', DeviceMotionTrajectorySchema, problems),
+    readStream(host, manifest, 'boundary-marks', BoundaryMarksPayloadSchema, problems),
   ])
   if (!depthIndex?.frames.length || !rgbIndex?.frames.length) {
     refuse(
@@ -282,6 +285,7 @@ async function viewScanMap(
   const rgbFrame = frameOf(manifest, 'rgb-keyframes', notes)
   const planeFrame = planeSet ? frameOf(manifest, 'plane-set', notes) : null
   const motionFrame = motion ? frameOf(manifest, 'device-motion', notes) : null
+  const marksFrame = marks ? frameOf(manifest, 'boundary-marks', notes) : null
   const keyframes = new Map<string, RgbKeyframe>()
   for (const frame of rgbIndex.frames) {
     if (frame.trackingState !== 'tracking' || !frame.pose) continue
@@ -416,6 +420,7 @@ async function viewScanMap(
         transform,
         depthFrames: evenSample(loaded.frames, MAX_OUTLINE_FRAMES),
         walkedPath: walked as Array<readonly [number, number, number]> | null,
+        marks: marks ? marksInFrame(marks.marks, marksFrame) : null,
       })
     } catch {
       notes.push('The room outline could not be computed, so none is shown.')

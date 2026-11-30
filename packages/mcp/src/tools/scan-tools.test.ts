@@ -106,6 +106,7 @@ type BundleOptions = {
   frameSize?: number
   pointCloud?: unknown
   motion?: unknown
+  marks?: unknown
   coordinateFrames?: unknown[]
   /** Stream kinds that name this frame id. */
   frameId?: string
@@ -160,6 +161,15 @@ async function bundle(options: BundleOptions): Promise<string> {
       kind: 'device-motion',
       role: 'deviceMotion',
       inline: options.motion,
+    })
+  }
+  if (options.marks) {
+    streams.push({
+      id: 'marks',
+      kind: 'boundary-marks',
+      role: 'boundaryMarks',
+      artifact: reference(await put(options.marks), 'application/json'),
+      ...(options.frameId ? { frameId: options.frameId } : {}),
     })
   }
   if (options.measurements) {
@@ -395,6 +405,52 @@ describe('scan tools', () => {
     expect(proposal.height).toEqual({ value: 2.5, basis: 'plane-estimate' })
     expect(proposal.unknowns.join(' ')).toContain('manual measurement says 2.4 m')
     expect(proposal.next).toContain('create_room')
+  })
+
+  test('read_scan lists boundary marks and propose_room_from_scan builds on them', async () => {
+    const floorTap = (x: number, z: number) => ({
+      point: [x, 0, z],
+      pose: pose([1, 0, 0], [0, 1, 0], [0, 0, 1], [x, 0, z]),
+      planeId: 'floor',
+      timestamp: 1,
+    })
+    const marks = {
+      marks: [
+        {
+          id: 'north-glass',
+          kind: 'glass',
+          base: [floorTap(3, 3), floorTap(1, 3)],
+          height: { metres: 2.4, source: 'typed', ceilingPlaneId: null },
+          source: 'manual-ar-marking',
+          createdAt: 1,
+          notes: 'Sliding door to the balcony',
+        },
+      ],
+    }
+    const manifest = await bundle({
+      sessionId: 'm',
+      planes: { planes: rectanglePlanes.planes.filter((plane) => plane.id !== 'w2') },
+      marks,
+    })
+    const { client } = await connect([{ id: 'scan_mmmmmmmm', manifest }])
+    const summary = json((await call(client, 'read_scan', { scanId: 'scan_mmmmmmmm' })).content[0])
+    expect(summary.boundaryMarks.count).toBe(1)
+    expect(summary.boundaryMarks.items[0]).toMatchObject({
+      id: 'north-glass',
+      kind: 'glass',
+      captureWorld: { a: [3, 3], b: [1, 3], length: 2, baseY: 0 },
+      level: { a: [13, 23], b: [11, 23], length: 2 },
+      height: { metres: 2.4, source: 'typed' },
+      notes: 'Sliding door to the balcony',
+    })
+    const proposal = json(
+      (await call(client, 'propose_room_from_scan', { scanId: 'scan_mmmmmmmm' })).content[0],
+    )
+    expect(proposal.marksUsed).toEqual(['north-glass'])
+    expect(proposal.edges.some((edge: any) => edge.basis === 'assumed')).toBe(false)
+    const north = proposal.edges.find((edge: any) => edge.evidenceIds.includes('mark:north-glass'))
+    expect(north).toMatchObject({ basis: 'marked' })
+    expect(north.reason).toContain('glass')
   })
 
   test('propose_room_from_scan falls back to the measurements for a measurements-only bundle', async () => {

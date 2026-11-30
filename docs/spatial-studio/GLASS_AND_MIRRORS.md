@@ -20,7 +20,9 @@ Keep three things apart and never merge them silently: physical boundary (what y
 
 Hit-testing the middle of clear glass is not trusted: it returns whatever is behind it.
 
-## Assisted marking (planned)
+## Assisted marking
+
+Implemented: the Android scan screen records marks in the `boundary-marks` stream (contract v1.2), and since 2026-11-30 `read_scan` lists them and `propose_room_from_scan` builds edges on them before planes and depth (edge basis `marked`). The plan below is kept for reference.
 
 On the scan screen: "Mark boundary" with kind `glass`, `mirror`, `opening` or `door`. The user taps the floor at both ends of the glass base (floor hit-tests), then the height comes from the ceiling plane or a typed value. Recorded as a new `boundary-marks` stream (contract change first) with the hit-test poses, kind and source `manual-ar-marking`.
 

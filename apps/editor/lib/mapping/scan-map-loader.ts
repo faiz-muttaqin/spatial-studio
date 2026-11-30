@@ -1,4 +1,5 @@
 import {
+  BoundaryMarksPayloadSchema,
   buildDenseCloud,
   buildOrthomap,
   CAPTURE_MAX_ARTIFACT_BYTES,
@@ -15,6 +16,7 @@ import {
   type EdgeConfidence,
   type ManualMeasurements,
   ManualMeasurementsSchema,
+  marksInFrame,
   multiplyMatrix4,
   normalizeCaptureSessionManifest,
   type Orthomap,
@@ -309,12 +311,13 @@ export async function loadScanMap(
   }
 
   progress('streams', 0, 1)
-  const [rgbIndex, depthIndex, planeSet, measurements, motion] = await Promise.all([
+  const [rgbIndex, depthIndex, planeSet, measurements, motion, marks] = await Promise.all([
     readStream('rgb-keyframes', RgbKeyframeIndexSchema),
     readStream('depth-keyframes', DepthKeyframeIndexSchema),
     readStream('plane-set', CapturePlaneSetSchema),
     readStream('manual-measurements', ManualMeasurementsSchema),
     readStream('device-motion', DeviceMotionTrajectorySchema),
+    readStream('boundary-marks', BoundaryMarksPayloadSchema),
   ])
   check()
   if (!depthIndex?.frames.length || !rgbIndex?.frames.length) {
@@ -484,6 +487,7 @@ export async function loadScanMap(
         transform: request.transform,
         depthFrames: evenSample(frames, MAP_LIMITS.outlineFrames),
         walkedPath: walked as Array<readonly [number, number, number]> | null,
+        marks: marks ? marksInFrame(marks.marks, frameOf('boundary-marks')) : null,
       })
       floorY = proposal.floorY ?? null
       ceilingY =

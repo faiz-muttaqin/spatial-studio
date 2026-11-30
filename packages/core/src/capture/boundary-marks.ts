@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { transformPositions } from './cloud-summary'
+import { multiplyMatrix4 } from './frames'
+import { captureToLevel, type ScanTransform, type Vec2 } from './plane-analysis'
 import { CaptureMatrix4Schema } from './streams'
 
 /**
@@ -118,3 +121,59 @@ export type BoundaryBasePoint = z.infer<typeof BoundaryBasePointSchema>
 export type BoundaryHeight = z.infer<typeof BoundaryHeightSchema>
 export type BoundaryMark = z.infer<typeof BoundaryMarkSchema>
 export type BoundaryMarksPayload = z.infer<typeof BoundaryMarksPayloadSchema>
+
+/** A marked boundary's base seen from above, in the frame the scan transform maps to. */
+export type MarkedBoundary = {
+  id: string
+  kind: BoundaryKind
+  /** Base end points `[x, z]` in metres, in the order tapped. */
+  a: Vec2
+  b: Vec2
+  length: number
+  /** Mean height of the two base points. */
+  baseY: number
+  height: BoundaryHeight
+  notes: string | null
+}
+
+/** The marks with their base points and poses moved through the stream's frame transform. */
+export function marksInFrame(
+  marks: readonly BoundaryMark[],
+  frame: readonly number[] | null,
+): BoundaryMark[] {
+  if (!frame) return [...marks]
+  return marks.map((mark) => ({
+    ...mark,
+    base: mark.base.map((point) => {
+      const [x, y, z] = transformPositions(point.point, frame)
+      return { ...point, point: [x!, y!, z!], pose: multiplyMatrix4(frame, point.pose) }
+    }) as BoundaryMark['base'],
+  }))
+}
+
+/** The marks' bases in the frame the scan node's transform maps capture-world points to. */
+export function markedBoundaries(
+  marks: readonly BoundaryMark[],
+  transform: ScanTransform,
+): MarkedBoundary[] {
+  return marks.map((mark) => {
+    const [start, end] = mark.base.map(({ point }) => captureToLevel(transform, point)) as [
+      readonly [number, number, number],
+      readonly [number, number, number],
+    ]
+    return {
+      id: mark.id,
+      kind: mark.kind,
+      a: [round(start[0]), round(start[2])],
+      b: [round(end[0]), round(end[2])],
+      length: round(Math.hypot(end[0] - start[0], end[2] - start[2])),
+      baseY: round((start[1] + end[1]) / 2),
+      height: mark.height,
+      notes: mark.notes,
+    }
+  })
+}
+
+function round(value: number): number {
+  return Math.round(value * 1000) / 1000
+}
