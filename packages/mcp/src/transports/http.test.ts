@@ -223,30 +223,62 @@ test('connectHttp isolates simultaneous client sessions', async () => {
   }
 })
 
+test('connectHttp keeps a connected session past the idle time', async () => {
+  handle = await connectHttp(() => createPascalMcpServer({ bridge: createSessionBridge() }), 0, {
+    sessionIdleMs: 100,
+  })
+  const url = new URL(`http://127.0.0.1:${handle.port}/mcp`)
+  const client = new Client({ name: 'connected-client', version: '0.0.0' })
+
+  try {
+    // The client keeps its standing GET stream open: a request in progress, so the session is
+    // connected, not idle, however long it waits between calls.
+    await client.connect(new StreamableHTTPClientTransport(url))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const tools = await client.listTools()
+    expect(tools.tools.length).toBeGreaterThan(0)
+  } finally {
+    await client.close().catch(() => {})
+  }
+})
+
 test('connectHttp closes a session left idle, and its id then answers 404', async () => {
   handle = await connectHttp(() => createPascalMcpServer({ bridge: createSessionBridge() }), 0, {
     sessionIdleMs: 100,
   })
   const url = new URL(`http://127.0.0.1:${handle.port}/mcp`)
-  const transport = new StreamableHTTPClientTransport(url)
-  const client = new Client({ name: 'idle-client', version: '0.0.0' })
-
-  try {
-    await client.connect(transport)
-    const sessionId = transport.sessionId
-    expect(sessionId).toBeString()
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    const stale = await fetch(url, {
+  const post = (body: unknown, sessionId?: string) =>
+    fetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
-        'mcp-session-id': sessionId!,
+        'mcp-protocol-version': '2025-06-18',
+        ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
       },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      body: JSON.stringify(body),
     })
-    expect(stale.status).toBe(404)
-  } finally {
-    await client.close().catch(() => {})
-  }
+
+  // A scripted client: plain requests, no standing stream, and no DELETE when it is done.
+  const init = await post({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'scripted-client', version: '0.0.0' },
+    },
+  })
+  const sessionId = init.headers.get('mcp-session-id')
+  expect(sessionId).toBeString()
+  await init.text()
+  const listed = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, sessionId!)
+  expect(listed.status).toBe(200)
+  await listed.text()
+
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  const stale = await post({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, sessionId!)
+  expect(stale.status).toBe(404)
+  expect(await stale.json()).toEqual({ error: 'session_not_found' })
 })
