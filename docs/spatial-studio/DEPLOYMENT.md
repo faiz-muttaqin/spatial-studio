@@ -50,6 +50,8 @@ location = /mcp {
 
 Run `sudo nginx -t && sudo systemctl reload nginx`. Configure the client with `https://spatial-studio.faizmuttaqin.com/mcp` and send `Authorization: Bearer <token>` using `PASCAL_MCP_HTTP_TOKEN` from the root-only file `/etc/spatial-studio/mcp.env`. An unauthenticated `GET /mcp` should return HTTP `401`. The service restarts after editor deployments and builds a matching MCP image when needed.
 
+`mcp.env` also sets `PASCAL_SERVER_SCRIPT_COMPILE=1` (since 2026-12-01), which the launcher passes into the container with `--env-file`. Without it, `add_object` and every `code` in `author_scene` (furniture, wall and floor finishes) are refused and agents are limited to the built-in catalogue. With it, the MCP compiles agent-written three.js modules in a child process inside the MCP container. A child process is not an untrusted-code sandbox, so anyone holding the MCP token can run code there, within the container's limits (read-only root, no capabilities, non-root user, 2 GB, 128 processes) and with its access to the `spatial-studio-data` volume. Treat the token as an administrator credential. To turn it off, remove the line and run `sudo systemctl restart spatial-studio-mcp.service`.
+
 ### MCP through stdio
 
 The VM's `/usr/local/lib/spatial-studio/mcp-stdio` launcher starts the matching MCP image on demand. It uses the editor's `spatial-studio-data` volume, so `list_scenes` and `load_scene` see the same projects as the web editor. The container uses stdio, with no listener and no network. Use a VM account that already has Docker access.

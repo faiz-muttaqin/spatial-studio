@@ -18,6 +18,7 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 - [ALGORITHM_STUDY.md](ALGORITHM_STUDY.md): methods learned from reference scanners and the adoption plan.
 - [DEPLOYMENT.md](DEPLOYMENT.md): VM, HTTPS, CI/release safeguards.
 - [ROADMAP.md](ROADMAP.md): phases, tests and acceptance criteria.
+- [INTERIOR_REALISM.md](INTERIOR_REALISM.md): showcase room test, what breaks realism, and development opportunities.
 - [STATUS.md](STATUS.md): handoff and next task.
 
 Agents also read root AGENTS.md, DECISIONS.md and relevant wiki/architecture pages. Follow existing boundaries, do not invent APIs, keep a single canonical scene graph and record evidence/PR/checks in STATUS.md. Preserve original MIT copyright, upstream history, and independent asset/dependency notices. Use downstream PRs targeting this fork, never upstream by accident. No private room images, scans, tokens or real addresses in Git. Publishing to Pascal namespaces or registry is prohibited; do not activate upstream release automation. Do not claim untested features are complete.
