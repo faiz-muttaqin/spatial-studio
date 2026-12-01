@@ -1,0 +1,351 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { extname, join, normalize, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Browser, BrowserContext, Page, Route } from 'playwright-core'
+import {
+  type PageApi,
+  type PageCapture,
+  type RenderRequest,
+  type RenderResult,
+  RenderUnavailableError,
+  type SceneRenderer,
+} from './protocol'
+
+/**
+ * Where the page the driver opens is served from; nothing resolves it, the driver answers it. The
+ * page asks the same origin for catalogue models, textures and environments, and for compiled
+ * pieces under `/artifacts/`.
+ */
+const PAGE_ORIGIN = 'http://scene-view.localhost'
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.bin': 'application/octet-stream',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ktx2': 'image/ktx2',
+  '.hdr': 'application/octet-stream',
+  '.exr': 'application/octet-stream',
+  '.svg': 'image/svg+xml',
+}
+
+export type ChromiumSceneRendererOptions = {
+  /** The Chromium or Chrome binary; Playwright's own install when absent. */
+  executablePath?: string
+  /** The built page (`dist/page` of this package) when absent. */
+  pageDir?: string
+  /**
+   * A folder laid out like the editor's `public/` (`items/`, `material/`, `hdri/`) that catalogue
+   * models and textures are read from. Without it, or a URL, they are missing from the picture.
+   */
+  assetsDir?: string
+  /** The origin that serves the same files, when the folder is not at hand. */
+  assetsUrl?: string
+  /** Where compiled pieces (`artifact://<sha256>` in the scene) are read from. */
+  artifacts?: { read(sha256: string): Promise<Uint8Array | null> }
+  /** A render that takes longer than this is abandoned (default 120 s). */
+  timeoutMs?: number
+  /** How long a page stays open between pictures (default 5 minutes). */
+  idleMs?: number
+  /** Extra browser flags. */
+  args?: string[]
+  /**
+   * Chromium's own process model (a process each for the browser, the GPU and the page) peaks near
+   * 170 tasks; in one process it peaks near 75. By default one process is used only where the
+   * container's process limit is below 300 (cgroup `pids.max`); a crash then ends the browser,
+   * which the next picture starts again. Set it to force either model.
+   */
+  multiProcess?: boolean
+  /** Chromium's sandbox, off by default: a container without capabilities cannot start it. */
+  sandbox?: boolean
+}
+
+const DEFAULT_TIMEOUT_MS = 120_000
+/** A page left unused this long is closed, freeing its memory; the next picture opens a new one. */
+const DEFAULT_IDLE_MS = 5 * 60_000
+const LOADING_VIEWPORT = { width: 320, height: 200 }
+
+/** Whether this container's process limit is too low for Chromium's usual process model. */
+function processLimitIsLow(): boolean {
+  if (process.platform !== 'linux') return false
+  for (const file of ['/sys/fs/cgroup/pids.max', '/sys/fs/cgroup/pids/pids.max']) {
+    try {
+      const limit = Number.parseInt(readFileSync(file, 'utf8'), 10)
+      if (Number.isFinite(limit)) return limit < 300
+    } catch {
+      // Not this cgroup layout.
+    }
+  }
+  return false
+}
+
+/** The folder the built page lives in: beside this module's build, or this package's `dist` when run from source. */
+export function defaultPageDir(): string {
+  const beside = fileURLToPath(new URL('./page/', import.meta.url))
+  const built = fileURLToPath(new URL('../dist/page/', import.meta.url))
+  return existsSync(join(beside, 'render.js')) || !existsSync(join(built, 'render.js'))
+    ? beside
+    : built
+}
+
+/**
+ * The folder holding a Chromium the driver can start, or undefined: the one named, else the one
+ * the environment names. It does not search the system; a host that wants a browser names it.
+ */
+export function chromiumFromEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.PASCAL_VIEW_CHROMIUM?.trim() || undefined
+}
+
+/**
+ * Renders scenes in headless Chromium. One browser is kept for the process and started on the
+ * first picture, with one page that stays open between pictures (a software renderer spends most
+ * of a first picture compiling shaders) and closes when idle or after any failure. Pictures are
+ * taken one at a time: a software renderer holds a core and about a gigabyte.
+ * The page can reach nothing but its own files and the assets folder: every other request is
+ * refused.
+ */
+export function createChromiumSceneRenderer(
+  options: ChromiumSceneRendererOptions = {},
+): SceneRenderer {
+  const pageDir = resolve(options.pageDir ?? defaultPageDir())
+  const assetsDir = options.assetsDir ? resolve(options.assetsDir) : undefined
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const idleMs = options.idleMs ?? DEFAULT_IDLE_MS
+  let browser: Promise<Browser> | undefined
+  let tail: Promise<unknown> = Promise.resolve()
+
+  async function launch(): Promise<Browser> {
+    if (!existsSync(join(pageDir, 'index.html')))
+      throw new RenderUnavailableError(
+        'view_unavailable',
+        `The scene page is not built (no index.html in ${pageDir}): run the build of @spatial-studio/scene-view.`,
+      )
+    const { chromium } = await import('playwright-core')
+    try {
+      return await chromium.launch({
+        ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+        chromiumSandbox: options.sandbox === true,
+        args: [
+          '--use-angle=swiftshader',
+          '--enable-unsafe-swiftshader',
+          '--ignore-gpu-blocklist',
+          // A container's /dev/shm is 64 MB.
+          '--disable-dev-shm-usage',
+          // Chromium's usual processes and threads peak near 170 tasks; one process peaks near 75,
+          // inside a container limited to 128.
+          ...((options.multiProcess ?? !processLimitIsLow())
+            ? []
+            : ['--single-process', '--no-zygote', '--in-process-gpu']),
+          ...(options.args ?? []),
+        ],
+      })
+    } catch (error) {
+      throw new RenderUnavailableError(
+        'view_unavailable',
+        `Chromium could not start (${firstLine(error)}). Set PASCAL_VIEW_CHROMIUM to a Chromium binary.`,
+      )
+    }
+  }
+
+  async function browserForRender(): Promise<Browser> {
+    if (browser) {
+      const current = await browser.catch(() => undefined)
+      if (current?.isConnected()) return current
+      browser = undefined
+    }
+    browser = launch()
+    browser.catch(() => {
+      browser = undefined
+    })
+    return browser
+  }
+
+  async function serve(route: Route): Promise<void> {
+    const url = new URL(route.request().url())
+    if (url.origin === PAGE_ORIGIN) {
+      const file = contained(pageDir, url.pathname === '/' ? '/index.html' : url.pathname)
+      // The viewer resolves some asset paths against the page itself.
+      if (!file || !existsSync(file)) return serveAsset(route, url)
+      return fulfil(route, file)
+    }
+    // Draco and Basis decoders, fonts and everything else on the network stay out.
+    return route.abort('blockedbyclient')
+  }
+
+  async function serveAsset(route: Route, url: URL): Promise<void> {
+    const artifact = /^\/artifacts\/([0-9a-f]{64})$/.exec(url.pathname)?.[1]
+    if (artifact) {
+      const bytes = await options.artifacts?.read(artifact).catch(() => null)
+      if (!bytes) return route.fulfill({ status: 404, body: 'not found' })
+      return route.fulfill({
+        status: 200,
+        body: Buffer.from(bytes),
+        contentType: 'model/gltf-binary',
+      })
+    }
+    if (assetsDir) {
+      const file = contained(assetsDir, decodeURIComponent(url.pathname))
+      if (file) return fulfil(route, file)
+    } else if (options.assetsUrl) {
+      const target = new URL(url.pathname + url.search, options.assetsUrl)
+      const response = await route.fetch({ url: target.href, maxRedirects: 0 }).catch(() => null)
+      if (response?.ok()) return route.fulfill({ response })
+    }
+    return route.fulfill({ status: 404, body: 'not found' })
+  }
+
+  type Warm = { context: BrowserContext; page: Page; problems: string[] }
+  let warm: Warm | undefined
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+
+  async function dropWarm(): Promise<void> {
+    const current = warm
+    warm = undefined
+    if (idleTimer) clearTimeout(idleTimer)
+    await current?.context.close().catch(() => {})
+  }
+
+  /** The page that draws, kept between pictures: its shaders are compiled, which costs most of a first picture. */
+  async function warmPage(): Promise<Warm> {
+    if (warm && !warm.page.isClosed()) return warm
+    const instance = await browserForRender()
+    const context = await instance.newContext({
+      // The scene builds in a small window: a software renderer's frame costs its pixels.
+      viewport: LOADING_VIEWPORT,
+      deviceScaleFactor: 1,
+      serviceWorkers: 'block',
+    })
+    const problems: string[] = []
+    const debug = process.env.PASCAL_VIEW_DEBUG === '1'
+    try {
+      const page = await context.newPage()
+      page.on('pageerror', (error) => problems.push(error.message))
+      page.on('console', (message) => {
+        if (message.type() === 'error') problems.push(message.text())
+        else if (debug) console.error(message.text())
+      })
+      await context.route('**/*', serve)
+      await page.goto(`${PAGE_ORIGIN}/index.html${debug ? '?debug' : ''}`, { waitUntil: 'load' })
+      await page.waitForFunction(
+        () => (globalThis as unknown as { pascalRender?: PageApi }).pascalRender?.ready === true,
+      )
+      warm = { context, page, problems }
+      return warm
+    } catch (error) {
+      await context.close().catch(() => {})
+      throw error
+    }
+  }
+
+  async function renderOnce(request: RenderRequest, signal?: AbortSignal): Promise<RenderResult> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let problems: string[] = []
+    try {
+      const aborted = new Promise<never>((_, reject) => {
+        const stop = () =>
+          reject(new RenderUnavailableError('view_failed', 'The view was cancelled.'))
+        if (signal?.aborted) stop()
+        signal?.addEventListener('abort', stop, { once: true })
+        timer = setTimeout(
+          () =>
+            reject(
+              new RenderUnavailableError(
+                'view_timeout',
+                `The picture was not ready in ${Math.round(timeoutMs / 1000)} s: ask for a smaller one (maxPx) or a simpler view.`,
+              ),
+            ),
+          timeoutMs,
+        )
+      })
+      if (idleTimer) clearTimeout(idleTimer)
+      const work = (async () => {
+        const current = await warmPage()
+        problems = current.problems
+        problems.length = 0
+        const { page } = current
+        await page.setViewportSize(LOADING_VIEWPORT)
+        await page.evaluate(
+          (scene) => (globalThis as unknown as { pascalRender: PageApi }).pascalRender.load(scene),
+          request.scene,
+        )
+        await page.setViewportSize({ width: request.size.w, height: request.size.h })
+        const { scene: _scene, ...view } = request
+        const shot = await page.evaluate(
+          (input) =>
+            (globalThis as unknown as { pascalRender: PageApi }).pascalRender.capture(input),
+          view,
+        )
+        return shot as PageCapture
+      })()
+      work.catch(() => {})
+      const shot = await Promise.race([work, aborted])
+      return {
+        png: new Uint8Array(Buffer.from(shot.png, 'base64')),
+        width: shot.width,
+        height: shot.height,
+        ...(shot.presentation ? { presentation: shot.presentation } : {}),
+      }
+    } catch (error) {
+      // A page that failed or was abandoned may be mid-render: the next picture starts afresh.
+      await dropWarm()
+      if (error instanceof RenderUnavailableError) throw error
+      const detail = problems.length ? ` Page errors: ${problems.slice(0, 3).join(' | ')}` : ''
+      throw new RenderUnavailableError(
+        'view_failed',
+        `The picture could not be taken: ${firstLine(error)}.${detail}`,
+      )
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (warm) {
+        idleTimer = setTimeout(() => void dropWarm(), idleMs)
+        idleTimer.unref?.()
+      }
+    }
+  }
+
+  return {
+    render(request, signal) {
+      const run = tail.then(() => renderOnce(request, signal))
+      tail = run.catch(() => {})
+      return run
+    },
+    async close() {
+      await dropWarm()
+      const current = browser
+      browser = undefined
+      await (await current?.catch(() => undefined))?.close().catch(() => {})
+    },
+  }
+}
+
+/** `path` under `root`, or null when it leaves it. */
+function contained(root: string, path: string): string | null {
+  const file = normalize(join(root, path))
+  return file === root || file.startsWith(root + sep) ? file : null
+}
+
+async function fulfil(route: Route, file: string | null): Promise<void> {
+  if (!file) return route.fulfill({ status: 403, body: 'forbidden' })
+  try {
+    const body = await readFile(file)
+    return route.fulfill({
+      status: 200,
+      body,
+      contentType: TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    })
+  } catch {
+    return route.fulfill({ status: 404, body: 'not found' })
+  }
+}
+
+function firstLine(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  return (text.split('\n')[0] ?? text).slice(0, 300)
+}

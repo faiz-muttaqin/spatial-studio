@@ -35,6 +35,12 @@ export type SceneViewCapture = {
  * `editor_tab_required` when none answers.
  */
 export type SceneViewHost = {
+  /**
+   * The host draws the session's own scene, saved or not, so a view needs no project open: its
+   * `projectId` is then empty when the session has none. Without it the host draws the project
+   * as an editor tab shows it.
+   */
+  rendersSessionScene?: boolean
   capture(request: {
     projectId: string
     pose: SceneViewPose
@@ -72,7 +78,7 @@ export function registerViewScene(
             'This Pascal server has no editor to render with: take sizes and counts from the tools.',
           )
         const projectId = operations.getActiveScene()?.projectId
-        if (!projectId)
+        if (!projectId && !views!.rendersSessionScene)
           refuse('no_project', 'This session has no project open to look at: load or create one.')
         // No view of the person's here: core refuses camera 'current' without one.
         const { pose, size, crop, interior, presentation, lighting } = sceneViewPlan(
@@ -86,7 +92,7 @@ export function registerViewScene(
           )
         const [shot, cropped] = await Promise.all([
           views!.capture({
-            projectId: projectId!,
+            projectId: projectId ?? '',
             pose,
             size,
             ...(interior ? { interior } : {}),

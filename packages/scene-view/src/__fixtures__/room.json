@@ -1,0 +1,1214 @@
+{
+ "nodes": {
+  "site_2zejh7s3dro69c0d": {
+   "object": "node",
+   "id": "site_2zejh7s3dro69c0d",
+   "type": "site",
+   "parentId": null,
+   "visible": true,
+   "metadata": {},
+   "polygon": {
+    "type": "polygon",
+    "points": [
+     [
+      -15,
+      -15
+     ],
+     [
+      15,
+      -15
+     ],
+     [
+      15,
+      15
+     ],
+     [
+      -15,
+      15
+     ]
+    ]
+   },
+   "children": [
+    "building_ozes7fpozq8vedxo"
+   ]
+  },
+  "building_ozes7fpozq8vedxo": {
+   "object": "node",
+   "id": "building_ozes7fpozq8vedxo",
+   "type": "building",
+   "parentId": "site_2zejh7s3dro69c0d",
+   "visible": true,
+   "metadata": {
+    "authorSceneState": {
+     "version": 2,
+     "buildingId": "building_ozes7fpozq8vedxo",
+     "seed": "building_ozes7fpozq8vedxo:e3329bda"
+    },
+    "authorScene": {
+     "payload": "0c511fd9e5e691e3562023c9d2f98f49ca8f66e94efb721b6e0df1b82bdcde1c",
+     "pending": [],
+     "at": "2026-12-01T08:28:19.174Z"
+    }
+   },
+   "children": [
+    "level_as9cebb8e4"
+   ],
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ]
+  },
+  "level_as9cebb8e4": {
+   "object": "node",
+   "id": "level_as9cebb8e4",
+   "type": "level",
+   "name": "Ground",
+   "parentId": "building_ozes7fpozq8vedxo",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "elevation": 0
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "level_as9cebb8e4",
+     "type": "level",
+     "name": "Ground",
+     "parentId": "building_ozes7fpozq8vedxo",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "elevation": 0
+      }
+     },
+     "children": [
+      "wall_asfe7c5abb",
+      "wall_asf77c4fb6",
+      "wall_ase97c39ac",
+      "wall_ase57c3360",
+      "zone_0000a2zdgi884li4",
+      "ceiling_as15fbf35b",
+      "slab_asade98a13"
+     ],
+     "level": 0,
+     "baseElevation": 0,
+     "height": 2.7
+    },
+    "authorSceneWritten": {
+     "ids": [
+      "level_as9cebb8e4",
+      "wall_asfe7c5abb",
+      "wall_asf77c4fb6",
+      "window_as1aa703f5",
+      "wall_ase97c39ac",
+      "door_as7045402f",
+      "wall_ase57c3360",
+      "zone_0000a2zdgi884li4",
+      "ceiling_as15fbf35b",
+      "slab_asade98a13",
+      "item_as2840fdbe"
+     ],
+     "keys": {
+      "level/0": "level_as9cebb8e4",
+      "n": "wall_asfe7c5abb",
+      "e": "wall_asf77c4fb6",
+      "e/0": "window_as1aa703f5",
+      "s": "wall_ase97c39ac",
+      "s/0": "door_as7045402f",
+      "w": "wall_ase57c3360",
+      "room/0/0": "zone_0000a2zdgi884li4",
+      "light/0/room/0": "item_as2840fdbe"
+     }
+    }
+   },
+   "children": [
+    "wall_asfe7c5abb",
+    "wall_asf77c4fb6",
+    "wall_ase97c39ac",
+    "wall_ase57c3360",
+    "zone_0000a2zdgi884li4",
+    "ceiling_as15fbf35b",
+    "slab_asade98a13"
+   ],
+   "level": 0,
+   "baseElevation": 0,
+   "height": 2.7
+  },
+  "wall_asfe7c5abb": {
+   "object": "node",
+   "id": "wall_asfe7c5abb",
+   "type": "wall",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "n"
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "wall_asfe7c5abb",
+     "type": "wall",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "n"
+      }
+     },
+     "children": [],
+     "thickness": 0.12,
+     "height": 2.7,
+     "start": [
+      -3,
+      -2.5
+     ],
+     "end": [
+      3,
+      -2.5
+     ],
+     "frontSide": "interior",
+     "backSide": "exterior",
+     "slots": {
+      "a": "scene:mat_3vt5ke7to0e2z9fg",
+      "b": "scene:mat_3vt5ke7to0e2z9fg"
+     }
+    }
+   },
+   "children": [],
+   "slots": {
+    "a": "scene:mat_3vt5ke7to0e2z9fg",
+    "b": "scene:mat_3vt5ke7to0e2z9fg"
+   },
+   "thickness": 0.12,
+   "height": 2.7,
+   "start": [
+    -3,
+    -2.5
+   ],
+   "end": [
+    3,
+    -2.5
+   ],
+   "frontSide": "interior",
+   "backSide": "exterior"
+  },
+  "wall_asf77c4fb6": {
+   "object": "node",
+   "id": "wall_asf77c4fb6",
+   "type": "wall",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "e"
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "wall_asf77c4fb6",
+     "type": "wall",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "e"
+      }
+     },
+     "children": [
+      "window_as1aa703f5"
+     ],
+     "thickness": 0.12,
+     "height": 2.7,
+     "start": [
+      3,
+      -2.5
+     ],
+     "end": [
+      3,
+      2.5
+     ],
+     "frontSide": "interior",
+     "backSide": "exterior"
+    }
+   },
+   "children": [
+    "window_as1aa703f5"
+   ],
+   "thickness": 0.12,
+   "height": 2.7,
+   "start": [
+    3,
+    -2.5
+   ],
+   "end": [
+    3,
+    2.5
+   ],
+   "frontSide": "interior",
+   "backSide": "exterior"
+  },
+  "window_as1aa703f5": {
+   "object": "node",
+   "id": "window_as1aa703f5",
+   "type": "window",
+   "parentId": "wall_asf77c4fb6",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "e/0",
+     "color": null
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "window_as1aa703f5",
+     "type": "window",
+     "parentId": "wall_asf77c4fb6",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "e/0",
+       "color": null
+      }
+     },
+     "position": [
+      2.5,
+      1.55,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "floorThresholdVersion": 1,
+     "wallId": "wall_asf77c4fb6",
+     "width": 1.6,
+     "height": 1.3,
+     "constructionType": "framed",
+     "dimensionReference": "nominal",
+     "openingKind": "window",
+     "windowType": "casement",
+     "operationState": 0,
+     "openingDirection": "outward",
+     "awningDirection": "up",
+     "casementStyle": "single",
+     "hingesSide": "left",
+     "openingShape": "rectangle",
+     "openingRadiusMode": "all",
+     "openingCornerRadii": [
+      0.15,
+      0.15,
+      0.15,
+      0.15
+     ],
+     "cornerRadius": 0.15,
+     "archHeight": 0.35,
+     "openingRevealRadius": 0.025,
+     "frameThickness": 0.02,
+     "columnRatios": [
+      1
+     ],
+     "rowRatios": [
+      1
+     ],
+     "columnDividerThickness": 0.03,
+     "rowDividerThickness": 0.03,
+     "sill": true,
+     "sillDepth": 0.08,
+     "sillThickness": 0.03,
+     "casingFaceA": true,
+     "casingFaceB": true
+    }
+   },
+   "position": [
+    2.5,
+    1.55,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "floorThresholdVersion": 1,
+   "wallId": "wall_asf77c4fb6",
+   "width": 1.6,
+   "height": 1.3,
+   "constructionType": "framed",
+   "dimensionReference": "nominal",
+   "openingKind": "window",
+   "windowType": "casement",
+   "operationState": 0,
+   "openingDirection": "outward",
+   "awningDirection": "up",
+   "casementStyle": "single",
+   "hingesSide": "left",
+   "openingShape": "rectangle",
+   "openingRadiusMode": "all",
+   "openingCornerRadii": [
+    0.15,
+    0.15,
+    0.15,
+    0.15
+   ],
+   "cornerRadius": 0.15,
+   "archHeight": 0.35,
+   "openingRevealRadius": 0.025,
+   "frameThickness": 0.02,
+   "columnRatios": [
+    1
+   ],
+   "rowRatios": [
+    1
+   ],
+   "columnDividerThickness": 0.03,
+   "rowDividerThickness": 0.03,
+   "sill": true,
+   "sillDepth": 0.08,
+   "sillThickness": 0.03,
+   "casingFaceA": true,
+   "casingFaceB": true
+  },
+  "wall_ase97c39ac": {
+   "object": "node",
+   "id": "wall_ase97c39ac",
+   "type": "wall",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "s"
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "wall_ase97c39ac",
+     "type": "wall",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "s"
+      }
+     },
+     "children": [
+      "door_as7045402f"
+     ],
+     "thickness": 0.12,
+     "height": 2.7,
+     "start": [
+      3,
+      2.5
+     ],
+     "end": [
+      -3,
+      2.5
+     ],
+     "frontSide": "interior",
+     "backSide": "exterior"
+    }
+   },
+   "children": [
+    "door_as7045402f"
+   ],
+   "thickness": 0.12,
+   "height": 2.7,
+   "start": [
+    3,
+    2.5
+   ],
+   "end": [
+    -3,
+    2.5
+   ],
+   "frontSide": "interior",
+   "backSide": "exterior"
+  },
+  "door_as7045402f": {
+   "object": "node",
+   "id": "door_as7045402f",
+   "type": "door",
+   "parentId": "wall_ase97c39ac",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "s/0",
+     "color": null
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "door_as7045402f",
+     "type": "door",
+     "parentId": "wall_ase97c39ac",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "s/0",
+       "color": null
+      }
+     },
+     "position": [
+      1.5,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0,
+      3.141592653589793,
+      0
+     ],
+     "floorThresholdVersion": 1,
+     "wallId": "wall_ase97c39ac",
+     "width": 0.9,
+     "height": 2.1,
+     "constructionType": "framed",
+     "dimensionReference": "nominal",
+     "doorCategory": "interior",
+     "doorType": "hinged",
+     "leafCount": 1,
+     "operationState": 0,
+     "slideDirection": "left",
+     "trackStyle": "none",
+     "garagePanelCount": 4,
+     "openingKind": "door",
+     "openingShape": "rectangle",
+     "openingRadiusMode": "all",
+     "openingTopRadii": [
+      0.15,
+      0.15
+     ],
+     "cornerRadius": 0.15,
+     "archHeight": 0.45,
+     "openingRevealRadius": 0.025,
+     "frameThickness": 0.02,
+     "threshold": true,
+     "thresholdHeight": 0.02,
+     "casingFaceA": true,
+     "casingFaceB": true,
+     "hingesSide": "right",
+     "swingDirection": "inward",
+     "swingAngle": 0,
+     "segments": [
+      {
+       "type": "glass",
+       "heightRatio": 1,
+       "columnRatios": [
+        1
+       ],
+       "dividerThickness": 0.03,
+       "panelDepth": 0.01,
+       "panelInset": 0.04
+      }
+     ],
+     "handle": true,
+     "handleHeight": 1.05,
+     "handleSide": "left",
+     "contentPadding": [
+      0.07,
+      0.07
+     ],
+     "doorCloser": false,
+     "panicBar": false,
+     "panicBarStyle": "crossbar",
+     "panicBarRods": false,
+     "panicBarHeight": 1,
+     "side": "back"
+    }
+   },
+   "position": [
+    1.5,
+    1.05,
+    0
+   ],
+   "rotation": [
+    0,
+    3.141592653589793,
+    0
+   ],
+   "side": "back",
+   "floorThresholdVersion": 1,
+   "wallId": "wall_ase97c39ac",
+   "width": 0.9,
+   "height": 2.1,
+   "constructionType": "framed",
+   "dimensionReference": "nominal",
+   "doorCategory": "interior",
+   "doorType": "hinged",
+   "leafCount": 1,
+   "operationState": 0,
+   "slideDirection": "left",
+   "trackStyle": "none",
+   "garagePanelCount": 4,
+   "openingKind": "door",
+   "openingShape": "rectangle",
+   "openingRadiusMode": "all",
+   "openingTopRadii": [
+    0.15,
+    0.15
+   ],
+   "cornerRadius": 0.15,
+   "archHeight": 0.45,
+   "openingRevealRadius": 0.025,
+   "frameThickness": 0.02,
+   "threshold": true,
+   "thresholdHeight": 0.02,
+   "casingFaceA": true,
+   "casingFaceB": true,
+   "hingesSide": "right",
+   "swingDirection": "inward",
+   "swingAngle": 0,
+   "segments": [
+    {
+     "type": "glass",
+     "heightRatio": 1,
+     "columnRatios": [
+      1
+     ],
+     "dividerThickness": 0.03,
+     "panelDepth": 0.01,
+     "panelInset": 0.04
+    }
+   ],
+   "handle": true,
+   "handleHeight": 1.05,
+   "handleSide": "left",
+   "contentPadding": [
+    0.07,
+    0.07
+   ],
+   "doorCloser": false,
+   "panicBar": false,
+   "panicBarStyle": "crossbar",
+   "panicBarRods": false,
+   "panicBarHeight": 1
+  },
+  "wall_ase57c3360": {
+   "object": "node",
+   "id": "wall_ase57c3360",
+   "type": "wall",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "id": "w"
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "wall_ase57c3360",
+     "type": "wall",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "id": "w"
+      }
+     },
+     "children": [],
+     "thickness": 0.12,
+     "height": 2.7,
+     "start": [
+      -3,
+      2.5
+     ],
+     "end": [
+      -3,
+      -2.5
+     ],
+     "frontSide": "interior",
+     "backSide": "exterior"
+    }
+   },
+   "children": [],
+   "thickness": 0.12,
+   "height": 2.7,
+   "start": [
+    -3,
+    2.5
+   ],
+   "end": [
+    -3,
+    -2.5
+   ],
+   "frontSide": "interior",
+   "backSide": "exterior"
+  },
+  "zone_0000a2zdgi884li4": {
+   "object": "node",
+   "id": "zone_0000a2zdgi884li4",
+   "type": "zone",
+   "name": "Living",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorScene": {
+     "seed": [
+      0,
+      0
+     ]
+    },
+    "authorSceneBase": {
+     "object": "node",
+     "id": "zone_0000a2zdgi884li4",
+     "type": "zone",
+     "name": "Living",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {
+      "authorScene": {
+       "seed": [
+        0,
+        0
+       ]
+      }
+     },
+     "polygon": [
+      [
+       -3,
+       -2.5
+      ],
+      [
+       3,
+       -2.5
+      ],
+      [
+       3,
+       2.5
+      ],
+      [
+       -3,
+       2.5
+      ]
+     ],
+     "holes": [],
+     "autoFromWalls": true,
+     "boundaryWallIds": [
+      "wall_ase57c3360",
+      "wall_ase97c39ac",
+      "wall_asf77c4fb6",
+      "wall_asfe7c5abb"
+     ],
+     "boundarySeparatorIds": [],
+     "seed": [
+      0,
+      0
+     ],
+     "floor": {
+      "finish": "scene:mat_g8uewaffv8e1wuzo"
+     },
+     "spaceRole": "room",
+     "roomNumber": "",
+     "enclosureStatus": "enclosed",
+     "floorFinish": "",
+     "wallFinish": "",
+     "ceilingFinish": "",
+     "ceilingHeight": 2.7,
+     "occupancy": "",
+     "clearDimensionPolicy": "none",
+     "color": "#3b82f6"
+    }
+   },
+   "polygon": [
+    [
+     -3,
+     -2.5
+    ],
+    [
+     3,
+     -2.5
+    ],
+    [
+     3,
+     2.5
+    ],
+    [
+     -3,
+     2.5
+    ]
+   ],
+   "holes": [],
+   "autoFromWalls": true,
+   "boundaryWallIds": [
+    "wall_ase57c3360",
+    "wall_ase97c39ac",
+    "wall_asf77c4fb6",
+    "wall_asfe7c5abb"
+   ],
+   "boundarySeparatorIds": [],
+   "seed": [
+    0,
+    0
+   ],
+   "floor": {
+    "finish": "scene:mat_g8uewaffv8e1wuzo"
+   },
+   "spaceRole": "room",
+   "roomNumber": "",
+   "enclosureStatus": "enclosed",
+   "floorFinish": "",
+   "wallFinish": "",
+   "ceilingFinish": "",
+   "ceilingHeight": 2.7,
+   "occupancy": "",
+   "clearDimensionPolicy": "none",
+   "color": "#3b82f6"
+  },
+  "ceiling_as15fbf35b": {
+   "object": "node",
+   "id": "ceiling_as15fbf35b",
+   "type": "ceiling",
+   "name": "Living Ceiling",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorSceneBase": {
+     "object": "node",
+     "id": "ceiling_as15fbf35b",
+     "type": "ceiling",
+     "name": "Living Ceiling",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {},
+     "children": [
+      "item_as2840fdbe"
+     ],
+     "polygon": [
+      [
+       -3,
+       -2.5
+      ],
+      [
+       3,
+       -2.5
+      ],
+      [
+       3,
+       2.5
+      ],
+      [
+       -3,
+       2.5
+      ]
+     ],
+     "holes": [],
+     "holeMetadata": [],
+     "autoFromWalls": true,
+     "zoneId": "zone_0000a2zdgi884li4",
+     "boundary": "auto"
+    }
+   },
+   "children": [
+    "item_as2840fdbe"
+   ],
+   "polygon": [
+    [
+     -3,
+     -2.5
+    ],
+    [
+     3,
+     -2.5
+    ],
+    [
+     3,
+     2.5
+    ],
+    [
+     -3,
+     2.5
+    ]
+   ],
+   "holes": [],
+   "holeMetadata": [],
+   "boundary": "auto",
+   "zoneId": "zone_0000a2zdgi884li4",
+   "autoFromWalls": true
+  },
+  "slab_asade98a13": {
+   "object": "node",
+   "id": "slab_asade98a13",
+   "type": "slab",
+   "name": "Floor plate",
+   "parentId": "level_as9cebb8e4",
+   "visible": true,
+   "metadata": {
+    "authorSceneBase": {
+     "object": "node",
+     "id": "slab_asade98a13",
+     "type": "slab",
+     "name": "Floor plate",
+     "parentId": "level_as9cebb8e4",
+     "visible": true,
+     "metadata": {},
+     "polygon": [
+      [
+       -3.06,
+       -2.56
+      ],
+      [
+       3.06,
+       -2.56
+      ],
+      [
+       3.06,
+       2.56
+      ],
+      [
+       -3.06,
+       2.56
+      ]
+     ],
+     "holes": [],
+     "holeMetadata": [],
+     "elevation": 0.05,
+     "foundation": {
+      "type": "none"
+     },
+     "thickness": 0.05,
+     "recessed": false,
+     "boundary": "auto",
+     "plateRole": "base",
+     "zoneIds": [
+      "zone_0000a2zdgi884li4"
+     ],
+     "autoFromWalls": true
+    }
+   },
+   "polygon": [
+    [
+     -3.06,
+     -2.56
+    ],
+    [
+     3.06,
+     -2.56
+    ],
+    [
+     3.06,
+     2.56
+    ],
+    [
+     -3.06,
+     2.56
+    ]
+   ],
+   "holes": [],
+   "holeMetadata": [],
+   "elevation": 0.05,
+   "foundation": {
+    "type": "none"
+   },
+   "thickness": 0.05,
+   "recessed": false,
+   "boundary": "auto",
+   "plateRole": "base",
+   "zoneIds": [
+    "zone_0000a2zdgi884li4"
+   ],
+   "autoFromWalls": true
+  },
+  "item_as2840fdbe": {
+   "object": "node",
+   "id": "item_as2840fdbe",
+   "type": "item",
+   "name": "Ceiling point in Living",
+   "parentId": "ceiling_as15fbf35b",
+   "visible": true,
+   "metadata": {
+    "reason": "author_scene: ceiling point for a light without a fixture",
+    "authorSceneBase": {
+     "object": "node",
+     "id": "item_as2840fdbe",
+     "type": "item",
+     "name": "Ceiling point in Living",
+     "parentId": "ceiling_as15fbf35b",
+     "visible": true,
+     "metadata": {
+      "reason": "author_scene: ceiling point for a light without a fixture"
+     },
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "children": [],
+     "slots": {
+      "body": "scene:mat_wulzk3p0ci72umri"
+     },
+     "source": {
+      "kind": "script",
+      "language": "three",
+      "script": "a26c48ba7788ec0a6959da8663d4d4272d95ac8691d46ca6cb550e10d28ca820",
+      "params": {},
+      "artifact": "eeb6fd19329301606a1929111ce612eeadb46e4770ceebcdc386ee192a4c54a0",
+      "manifest": {
+       "bounds": {
+        "min": [
+         -0.03,
+         -0.008,
+         -0.03
+        ],
+        "max": [
+         0.03,
+         0,
+         0.03
+        ]
+       },
+       "params": [],
+       "parts": [],
+       "surfaces": [],
+       "slots": [
+        {
+         "id": "body",
+         "label": "body",
+         "color": "#ffffff",
+         "roughness": 1,
+         "metalness": 0,
+         "transparent": false,
+         "emissive": false
+        }
+       ],
+       "anchors": [],
+       "lights": [],
+       "undersides": [],
+       "animations": [],
+       "cutters": [],
+       "cutout": false,
+       "collider": false,
+       "triangles": 96
+      }
+     },
+     "asset": {
+      "id": "script_eeb6fd1932930160",
+      "category": "light",
+      "name": "Ceiling point in Living",
+      "thumbnail": "",
+      "source": "mine",
+      "src": "artifact://eeb6fd19329301606a1929111ce612eeadb46e4770ceebcdc386ee192a4c54a0",
+      "dimensions": [
+       0.06,
+       0.008,
+       0.06
+      ],
+      "attachTo": "ceiling",
+      "offset": [
+       0,
+       0,
+       0
+      ],
+      "rotation": [
+       0,
+       0,
+       0
+      ],
+      "scale": [
+       1,
+       1,
+       1
+      ],
+      "interactive": {
+       "controls": [
+        {
+         "kind": "toggle",
+         "label": "Lights",
+         "default": true
+        }
+       ],
+       "effects": [
+        {
+         "kind": "light",
+         "color": "#ffffff",
+         "intensityRange": [
+          0,
+          1
+         ],
+         "offset": [
+          0,
+          -0.10000000000000009,
+          0
+         ]
+        }
+       ]
+      }
+     }
+    }
+   },
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "children": [],
+   "slots": {
+    "body": "scene:mat_wulzk3p0ci72umri"
+   },
+   "source": {
+    "kind": "script",
+    "language": "three",
+    "script": "a26c48ba7788ec0a6959da8663d4d4272d95ac8691d46ca6cb550e10d28ca820",
+    "params": {},
+    "artifact": "eeb6fd19329301606a1929111ce612eeadb46e4770ceebcdc386ee192a4c54a0",
+    "manifest": {
+     "bounds": {
+      "min": [
+       -0.03,
+       -0.008,
+       -0.03
+      ],
+      "max": [
+       0.03,
+       0,
+       0.03
+      ]
+     },
+     "params": [],
+     "parts": [],
+     "surfaces": [],
+     "slots": [
+      {
+       "id": "body",
+       "label": "body",
+       "color": "#ffffff",
+       "roughness": 1,
+       "metalness": 0,
+       "transparent": false,
+       "emissive": false
+      }
+     ],
+     "anchors": [],
+     "lights": [],
+     "undersides": [],
+     "animations": [],
+     "cutters": [],
+     "cutout": false,
+     "collider": false,
+     "triangles": 96
+    }
+   },
+   "asset": {
+    "id": "script_eeb6fd1932930160",
+    "category": "light",
+    "name": "Ceiling point in Living",
+    "thumbnail": "",
+    "source": "mine",
+    "src": "artifact://eeb6fd19329301606a1929111ce612eeadb46e4770ceebcdc386ee192a4c54a0",
+    "dimensions": [
+     0.06,
+     0.008,
+     0.06
+    ],
+    "attachTo": "ceiling",
+    "offset": [
+     0,
+     0,
+     0
+    ],
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "interactive": {
+     "controls": [
+      {
+       "kind": "toggle",
+       "label": "Lights",
+       "default": true
+      }
+     ],
+     "effects": [
+      {
+       "kind": "light",
+       "color": "#ffffff",
+       "intensityRange": [
+        0,
+        1
+       ],
+       "offset": [
+        0,
+        -0.10000000000000009,
+        0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ "rootNodeIds": [
+  "site_2zejh7s3dro69c0d"
+ ],
+ "collections": {},
+ "materials": {
+  "mat_g8uewaffv8e1wuzo": {
+   "id": "mat_g8uewaffv8e1wuzo",
+   "name": "#b08968",
+   "material": {
+    "properties": {
+     "color": "#b08968",
+     "roughness": 0.9,
+     "metalness": 0,
+     "opacity": 1,
+     "transparent": false,
+     "side": "front"
+    }
+   }
+  },
+  "mat_3vt5ke7to0e2z9fg": {
+   "id": "mat_3vt5ke7to0e2z9fg",
+   "name": "#d8cfc0",
+   "material": {
+    "properties": {
+     "color": "#d8cfc0",
+     "roughness": 0.9,
+     "metalness": 0,
+     "opacity": 1,
+     "transparent": false,
+     "side": "front"
+    }
+   }
+  },
+  "mat_wulzk3p0ci72umri": {
+   "id": "mat_wulzk3p0ci72umri",
+   "name": "#ffffff, roughness 1, metalness 0",
+   "material": {
+    "properties": {
+     "color": "#ffffff",
+     "roughness": 1,
+     "metalness": 0,
+     "opacity": 1,
+     "transparent": false,
+     "side": "front"
+    }
+   }
+  }
+ }
+}

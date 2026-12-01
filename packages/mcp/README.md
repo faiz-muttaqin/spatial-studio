@@ -109,6 +109,29 @@ untrusted code. Blender (`bpy`) modules run in the Blender binary `PASCAL_BLENDE
 (`blender -b`), with the same caveat; [Blender geometry scripts](../../wiki/blender-geometry-scripts.md)
 walks through one. `get_source` can read saved scripts without enabling compilation.
 
+### Pictures without an editor (`view_scene`)
+
+`pascal-mcp` answers `view_scene` when `PASCAL_VIEW_CHROMIUM` names a Chromium or Chrome binary.
+The picture is drawn by that browser, headless and in software, from the session's own scene,
+saved or not, so no editor tab or project is needed and `interior: { zoneId }` eye-level views
+work. The page it draws with is built by `@spatial-studio/scene-view` (`bun run build` in
+`packages/scene-view`); the browser can reach only that page, the artifacts above and the
+catalogue folder, and no network. Without the variable `view_scene` answers `view_unavailable`.
+
+| Variable                 | Meaning                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `PASCAL_VIEW_CHROMIUM`   | Path of the Chromium or Chrome binary. Required.                                                                   |
+| `PASCAL_VIEW_ASSETS_DIR` | A folder laid out like the editor's `public/` (`items/`, `material/`, `hdri/`), for catalogue models and textures. |
+| `PASCAL_VIEW_ASSETS_URL` | An origin that serves the same files, when the folder is not at hand. Only the MCP process fetches from it.        |
+| `PASCAL_VIEW_MAX_PX`     | Longest side of a picture (default 1280; a request for more is drawn at this size and the answer reports it).      |
+| `PASCAL_VIEW_TIMEOUT_MS` | Longest a picture may take (default 120000); then `view_timeout`.                                                  |
+| `PASCAL_VIEW_PAGE_DIR`   | The built page, when it is not beside the package.                                                                 |
+| `PASCAL_VIEW_DEBUG`      | `1` prints the page's timings and console to stderr.                                                               |
+
+Pictures are taken one at a time. The first takes the longest (the page compiles its shaders in
+software); the page then stays open for five minutes between pictures. Refusals: `view_unavailable`
+(no browser, or the page is not built), `view_timeout`, `view_failed`.
+
 ## Live editor updates
 
 When the editor and MCP server share the same `PASCAL_DATA_DIR`, MCP mutations

@@ -15,6 +15,7 @@ Use this map to find the owner of a change, then consult the relevant invariants
 | `packages/mcp` | MCP server, scene storage adapters, agent tools |
 | `packages/cli` | Packed CLI + portable runtime |
 | `packages/ifc-converter` | IFC import/export |
+| `packages/scene-view` | Fork only: draws a scene to a PNG in headless Chromium, so the MCP server can answer `view_scene` with no editor open |
 | `apps/editor` | Standalone app composing viewer + editor |
 | `skills/` | Public agent skills shipped with the plugin (product payload, validated in CI) |
 
