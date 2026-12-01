@@ -28,11 +28,11 @@ import {
   Viewer,
 } from '@pascal-app/viewer'
 import { useThree } from '@react-three/fiber'
+import type { PageApi, PageCapture, RenderRequest, RenderScene } from '@spatial-studio/scene-view'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import * as THREE from 'three'
 import { ClippingGroup, type WebGPURenderer } from 'three/webgpu'
-import type { PageApi, PageCapture, RenderRequest, RenderScene } from '../protocol'
 
 /** The page's own origin: the driver answers it for catalogue models, textures and artifacts. */
 const ASSET_ORIGIN = location.origin

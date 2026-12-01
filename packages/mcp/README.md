@@ -114,8 +114,8 @@ walks through one. `get_source` can read saved scripts without enabling compilat
 `pascal-mcp` answers `view_scene` when `PASCAL_VIEW_CHROMIUM` names a Chromium or Chrome binary.
 The picture is drawn by that browser, headless and in software, from the session's own scene,
 saved or not, so no editor tab or project is needed and `interior: { zoneId }` eye-level views
-work. The page it draws with is built by `@spatial-studio/scene-view` (`bun run build` in
-`packages/scene-view`); the browser can reach only that page, the artifacts above and the
+work. The page it draws with is built by `@spatial-studio/scene-view-page` (`bun run build` in
+`packages/scene-view-page`); the browser can reach only that page, the artifacts above and the
 catalogue folder, and no network. Without the variable `view_scene` answers `view_unavailable`.
 
 | Variable                 | Meaning                                                                                                            |

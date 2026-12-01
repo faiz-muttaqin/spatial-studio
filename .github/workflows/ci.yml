@@ -55,7 +55,7 @@ jobs:
             viewer:
               - '{packages/core/**,packages/viewer/**,packages/nodes/**,fixtures/viewer-live/**,scripts/check-viewer-live-fixture.ts,package.json,bun.lock,.github/workflows/ci.yml}'
             sceneview:
-              - '{packages/scene-view/**,packages/mcp/**,packages/core/**,packages/viewer/**,packages/nodes/**,package.json,bun.lock,.github/workflows/ci.yml}'
+              - '{packages/scene-view/**,packages/scene-view-page/**,packages/mcp/**,packages/core/**,packages/viewer/**,packages/nodes/**,package.json,bun.lock,.github/workflows/ci.yml}'
             # What `bun run skills:validate` reads: the skill bundles, the
             # maintainer skills, plugin evals, every plugin/marketplace manifest
             # and the logos they reference, the root README install lines, and
@@ -292,7 +292,7 @@ jobs:
       - run: bun install --frozen-lockfile
       # The runner's Google Chrome draws the pictures; install one only where the image lacks it.
       - run: command -v google-chrome || bunx playwright-core install --with-deps chromium
-      - run: bunx turbo build --filter=@spatial-studio/scene-view --filter=@pascal-app/mcp
+      - run: bunx turbo build --filter=@spatial-studio/scene-view --filter=@spatial-studio/scene-view-page --filter=@pascal-app/mcp
       - name: Draw scenes in Chromium
         run: |
           export PASCAL_VIEW_CHROMIUM="$(command -v google-chrome || find "$HOME/.cache/ms-playwright" -type f -name chrome -path '*chromium-*' | head -n 1)"

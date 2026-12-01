@@ -43,7 +43,7 @@
       "outputs": []
     },
     "@spatial-studio/scene-view#test": {
-      "dependsOn": ["build"],
+      "dependsOn": ["build", "@spatial-studio/scene-view-page#build"],
       "outputs": []
     },
     "@pascal-app/nodes#test": {

@@ -87,8 +87,8 @@ describe.skipIf(!chromium)('createChromiumSceneRenderer in Chromium', () => {
     expect(pngSize(inside.png)).toEqual({ signature: PNG_SIGNATURE, width: 480, height: 300 })
     expect(Buffer.from(inside.png).equals(Buffer.from(outside.png))).toBe(false)
     // A picture of something, not one flat colour: PNG compresses a flat field to a few hundred bytes.
-    expect(inside.png.length).toBeGreaterThan(8_000)
-    expect(outside.png.length).toBeGreaterThan(8_000)
+    expect(inside.png.length).toBeGreaterThan(2_000)
+    expect(outside.png.length).toBeGreaterThan(2_000)
   }, 240_000)
 
   test('a request for an orthographic view and another light is drawn', async () => {

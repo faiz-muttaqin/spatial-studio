@@ -39,7 +39,7 @@ const TYPES: Record<string, string> = {
 export type ChromiumSceneRendererOptions = {
   /** The Chromium or Chrome binary; Playwright's own install when absent. */
   executablePath?: string
-  /** The built page (`dist/page` of this package) when absent. */
+  /** The built page (`dist` of `packages/scene-view-page`) when absent. */
   pageDir?: string
   /**
    * A folder laid out like the editor's `public/` (`items/`, `material/`, `hdri/`) that catalogue
@@ -86,13 +86,9 @@ function processLimitIsLow(): boolean {
   return false
 }
 
-/** The folder the built page lives in: beside this module's build, or this package's `dist` when run from source. */
+/** The folder the page package builds into, beside this package. */
 export function defaultPageDir(): string {
-  const beside = fileURLToPath(new URL('./page/', import.meta.url))
-  const built = fileURLToPath(new URL('../dist/page/', import.meta.url))
-  return existsSync(join(beside, 'render.js')) || !existsSync(join(built, 'render.js'))
-    ? beside
-    : built
+  return fileURLToPath(new URL('../../scene-view-page/dist/', import.meta.url))
 }
 
 /**
@@ -125,7 +121,7 @@ export function createChromiumSceneRenderer(
     if (!existsSync(join(pageDir, 'index.html')))
       throw new RenderUnavailableError(
         'view_unavailable',
-        `The scene page is not built (no index.html in ${pageDir}): run the build of @spatial-studio/scene-view.`,
+        `The scene page is not built (no index.html in ${pageDir}): run the build of @spatial-studio/scene-view-page.`,
       )
     const { chromium } = await import('playwright-core')
     try {
