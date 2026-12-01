@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/server'
 
 const DEFAULT_HOST = '127.0.0.1'
 const DEFAULT_RATE_LIMIT_PER_MINUTE = 120
+const DEFAULT_SESSION_IDLE_MS = 60 * 60_000
 const WINDOW_MS = 60_000
 const ALLOWED_METHODS = 'GET, POST, DELETE, OPTIONS'
 const ALLOWED_HEADERS =
@@ -33,6 +34,14 @@ export type HttpTransportOptions = {
   rateLimitPerMinute?: number
   /** Authenticated identity returned from GET /health for local supervisors. */
   health?: { version: string; instanceId: string }
+  /**
+   * A session with no request for this long, and none in progress, is closed (default one hour).
+   * Each session holds its own scene and history, and a client that never sends DELETE would
+   * otherwise keep them for the life of the process. A later request with that session id gets
+   * 404, and the client starts a new session: what the old session had not saved is gone (a bound
+   * project keeps its saved draft, so `load_scene` brings that back).
+   */
+  sessionIdleMs?: number
 }
 
 /**
@@ -72,6 +81,34 @@ export async function connectHttp(
   })
 
   const transports = new Map<string, NodeStreamableHTTPServerTransport>()
+  const lastSeen = new Map<string, number>()
+  // Requests still being answered, per session: a long call is not idleness.
+  const inFlight = new Map<string, number>()
+  const forget = (id: string) => {
+    transports.delete(id)
+    lastSeen.delete(id)
+    inFlight.delete(id)
+  }
+  const idleMs = options.sessionIdleMs ?? DEFAULT_SESSION_IDLE_MS
+  const sweep = setInterval(
+    () => {
+      const now = Date.now()
+      for (const [id, seen] of lastSeen) {
+        if (inFlight.has(id) || now - seen < idleMs) continue
+        const transport = transports.get(id)
+        if (!transport) {
+          forget(id)
+          continue
+        }
+        transport.close().catch((err) => {
+          console.error('[pascal-mcp] closing an idle session failed', err)
+          forget(id)
+        })
+      }
+    },
+    Math.min(WINDOW_MS, Math.max(25, idleMs / 4)),
+  )
+  sweep.unref()
 
   const httpServer = createServer((req, res) => {
     if (!guard(req, res)) return
@@ -112,11 +149,12 @@ export async function connectHttp(
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
           transports.set(id, createdTransport)
+          lastSeen.set(id, Date.now())
         },
       })
       createdTransport.onclose = () => {
         const id = createdTransport.sessionId
-        if (id) transports.delete(id)
+        if (id) forget(id)
       }
       await createMcpServer().connect(createdTransport)
       transport = createdTransport
@@ -127,9 +165,25 @@ export async function connectHttp(
         res.setHeader('Allow', 'POST')
         return sendJson(res, 405, { error: 'session_required' })
       }
+      // An ended or unknown session answers 404, which tells the client to start a new one.
+      if (sessionId) return sendJson(res, 404, { error: 'session_not_found' })
       return sendJson(res, 400, { error: 'invalid_session' })
     }
-    await transport.handleRequest(req, res)
+    const id = transport.sessionId
+    if (id) {
+      lastSeen.set(id, Date.now())
+      inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
+    }
+    try {
+      await transport.handleRequest(req, res)
+    } finally {
+      if (id) {
+        const left = (inFlight.get(id) ?? 1) - 1
+        if (left > 0) inFlight.set(id, left)
+        else inFlight.delete(id)
+        if (transports.has(id)) lastSeen.set(id, Date.now())
+      }
+    }
     if (!transport.sessionId) await transport.close()
   }
 
@@ -154,8 +208,11 @@ export async function connectHttp(
     host,
     port: boundPort,
     close: async () => {
+      clearInterval(sweep)
       await Promise.all([...transports.values()].map((transport) => transport.close()))
       transports.clear()
+      lastSeen.clear()
+      inFlight.clear()
       await new Promise<void>((resolve, reject) => {
         httpServer.close((err) => {
           if (err) reject(err)
