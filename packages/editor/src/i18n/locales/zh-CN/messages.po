@@ -2613,9 +2613,9 @@ msgstr "正在打开扫描器…"
 msgid "app.scan.native.torch"
 msgstr "使用手电筒（实验）"
 
-# English: "The starting choice: you can change it on the phone before recording. It is locked once recording starts. Tracking may be less reliable with the torch on."
 # Source-Hash: 430eeaba447b99e8
 # Review: required
+# English: "The starting choice: you can change it on the phone before recording. It is locked once recording starts. Tracking may be less reliable with the torch on."
 #: apps/editor/app/scan/native-scan.tsx
 #, fuzzy
 msgid "app.scan.native.torchHintStart"
@@ -4487,15 +4487,15 @@ msgstr "评论"
 msgid "editor.actionMenu.pointAskButton.pointAndAskC"
 msgstr "评论 (C)"
 
-# Source-Hash: 0eba830970fafe39
-# Review: required
 # AI-Provider: claude-code
 # AI-Model: claude-opus-5-5
-# English: "Comment works in the 3D view"
+# Source-Hash: 89c8b644c569d305
+# Review: required
+# English: "Comment works in 2D and 3D views"
 #: packages/editor/src/components/ui/action-menu/point-ask-button.tsx
 #, fuzzy
 msgid "editor.actionMenu.pointAskButton.pointAndAskWorksInThe"
-msgstr "评论仅在 3D 视图中可用"
+msgstr "评论在 2D 和 3D 视图中均可用"
 
 # Source-Hash: e14858b33b6e2623
 # Review: required
@@ -21408,6 +21408,14 @@ msgstr "在地坪以下的楼层上方淡化地面"
 #, fuzzy
 msgid "editor.views.viewBar.views"
 msgstr "视图"
+
+# Source-Hash: 1ac494e5da5f59df
+# Review: required
+# English: "comment"
+#: packages/editor/src/components/editor/first-person-controls.tsx
+#, fuzzy
+msgid "editor.walkthroughHud.comment"
+msgstr "评论"
 
 # Source-Hash: e33e472c5ffcf14d
 # Review: required
