@@ -5,7 +5,7 @@ import '../bridge/node-shims'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { sdfChecksFromEnv, setSdfChecks } from '@pascal-app/core/usage-field'
-import { SceneBridge } from '../bridge/scene-bridge'
+import { createSessionBridge } from '../bridge/session-scene'
 import { version } from '../index'
 import { createPascalMcpServer } from '../server'
 import { createSceneStore, DiskArtifactStore, resolveDefaultDatabasePath } from '../storage'
@@ -58,18 +58,14 @@ async function main(): Promise<void> {
   setSdfChecks(sdfChecksFromEnv(process.env.PASCAL_SDF_CHECKS))
   const store = await createSceneStore()
   const captureArtifacts = new DiskArtifactStore(resolveDefaultDatabasePath())
-  const createServer = () => {
-    const bridge = new SceneBridge()
-    if (values.scene) bridge.loadJSON(readFileSync(values.scene, 'utf8'))
-    else bridge.loadDefault()
-    bridge.clearHistory()
-    return createPascalMcpServer({
-      bridge,
+  const sceneJson = values.scene ? readFileSync(values.scene, 'utf8') : undefined
+  const createServer = () =>
+    createPascalMcpServer({
+      bridge: createSessionBridge(sceneJson),
       store,
       captureArtifacts,
       geometryScripts: localGeometryScripts(resolveDefaultDatabasePath()),
     })
-  }
 
   if (values.http) {
     const portNum = Number.parseInt(values.port ?? '3917', 10)

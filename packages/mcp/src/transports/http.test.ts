@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { Client, SdkErrorCode, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { SceneBridge } from '../bridge/scene-bridge'
+import { createSessionBridge } from '../bridge/session-scene'
 import { createPascalMcpServer } from '../server'
 import { connectHttp, type HttpTransportHandle } from './http'
 
@@ -178,19 +179,26 @@ test('connectHttp returns a full tool result in a session and refuses it after D
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     })
-    expect(stale.status).toBe(400)
-    expect(await stale.json()).toEqual({ error: 'invalid_session' })
+    expect(stale.status).toBe(404)
+    expect(await stale.json()).toEqual({ error: 'session_not_found' })
   } finally {
     await client.close()
   }
 })
 
+function wallCount(result: Awaited<ReturnType<Client['callTool']>>): number {
+  const text = (result.content as Array<{ type: string; text?: string }>).find(
+    (part) => part.type === 'text',
+  )?.text
+  const parsed = JSON.parse(text ?? '{}') as { walls?: unknown[] }
+  return parsed.walls?.length ?? 0
+}
+
 test('connectHttp isolates simultaneous client sessions', async () => {
-  handle = await connectHttp(() => {
-    const sessionBridge = new SceneBridge()
-    sessionBridge.loadDefault()
-    return createPascalMcpServer({ bridge: sessionBridge })
-  }, 0)
+  const live = new SceneBridge()
+  live.loadDefault()
+  const liveBefore = JSON.stringify(live.exportJSON())
+  handle = await connectHttp(() => createPascalMcpServer({ bridge: createSessionBridge() }), 0)
   const url = new URL(`http://127.0.0.1:${handle.port}/mcp`)
   const first = new Client({ name: 'first-client', version: '0.0.0' })
   const second = new Client({ name: 'second-client', version: '0.0.0' })
@@ -200,10 +208,45 @@ test('connectHttp isolates simultaneous client sessions', async () => {
       first.connect(new StreamableHTTPClientTransport(url)),
       second.connect(new StreamableHTTPClientTransport(url)),
     ])
-    const [firstTools, secondTools] = await Promise.all([first.listTools(), second.listTools()])
-    expect(firstTools.tools.length).toBeGreaterThan(0)
-    expect(secondTools.tools.length).toBe(firstTools.tools.length)
+    const added = await first.callTool({
+      name: 'add_wall',
+      arguments: { start: [0, 0], end: [4, 0] },
+    })
+    expect(added.isError).toBeFalsy()
+    expect(wallCount(await first.callTool({ name: 'get_walls', arguments: {} }))).toBe(1)
+    // The second session holds its own scene: the first session's wall is not in it,
+    // and nothing either session did reached the process's shared editor store.
+    expect(wallCount(await second.callTool({ name: 'get_walls', arguments: {} }))).toBe(0)
+    expect(JSON.stringify(live.exportJSON())).toBe(liveBefore)
   } finally {
     await Promise.all([first.close(), second.close()])
+  }
+})
+
+test('connectHttp closes a session left idle, and its id then answers 404', async () => {
+  handle = await connectHttp(() => createPascalMcpServer({ bridge: createSessionBridge() }), 0, {
+    sessionIdleMs: 100,
+  })
+  const url = new URL(`http://127.0.0.1:${handle.port}/mcp`)
+  const transport = new StreamableHTTPClientTransport(url)
+  const client = new Client({ name: 'idle-client', version: '0.0.0' })
+
+  try {
+    await client.connect(transport)
+    const sessionId = transport.sessionId
+    expect(sessionId).toBeString()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const stale = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        'mcp-session-id': sessionId!,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+    expect(stale.status).toBe(404)
+  } finally {
+    await client.close().catch(() => {})
   }
 })
