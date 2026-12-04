@@ -5,10 +5,12 @@ import '../bridge/node-shims'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { sdfChecksFromEnv, setSdfChecks } from '@pascal-app/core/usage-field'
+import { chromiumFromEnv, createChromiumSceneRenderer } from '@spatial-studio/scene-view'
 import { createSessionBridge } from '../bridge/session-scene'
 import { version } from '../index'
 import { createPascalMcpServer } from '../server'
 import { createSceneStore, DiskArtifactStore, resolveDefaultDatabasePath } from '../storage'
+import { headlessSceneViews } from '../tools/headless-scene-views'
 import { localGeometryScripts } from '../tools/local-geometry-scripts'
 import { connectHttp } from '../transports/http'
 import { connectStdio } from '../transports/stdio'
@@ -29,6 +31,33 @@ OPTIONS:
   --version        Print version
   --help           Print this help
 `
+
+/** Longest side of a picture, in pixels: a software renderer's time grows with them. */
+const DEFAULT_VIEW_MAX_PX = 1280
+
+function positiveInt(value: string | undefined): number | undefined {
+  const parsed = Number.parseInt(value ?? '', 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+/** The headless browser `view_scene` draws with, configured from the environment. */
+function createViewRenderer(executablePath: string) {
+  const artifacts = new DiskArtifactStore(resolveDefaultDatabasePath())
+  return createChromiumSceneRenderer({
+    executablePath,
+    artifacts,
+    ...(process.env.PASCAL_VIEW_PAGE_DIR ? { pageDir: process.env.PASCAL_VIEW_PAGE_DIR } : {}),
+    ...(process.env.PASCAL_VIEW_ASSETS_DIR
+      ? { assetsDir: process.env.PASCAL_VIEW_ASSETS_DIR }
+      : {}),
+    ...(process.env.PASCAL_VIEW_ASSETS_URL
+      ? { assetsUrl: process.env.PASCAL_VIEW_ASSETS_URL }
+      : {}),
+    ...(positiveInt(process.env.PASCAL_VIEW_TIMEOUT_MS)
+      ? { timeoutMs: positiveInt(process.env.PASCAL_VIEW_TIMEOUT_MS) }
+      : {}),
+  })
+}
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -59,13 +88,27 @@ async function main(): Promise<void> {
   const store = await createSceneStore()
   const captureArtifacts = new DiskArtifactStore(resolveDefaultDatabasePath())
   const sceneJson = values.scene ? readFileSync(values.scene, 'utf8') : undefined
-  const createServer = () =>
-    createPascalMcpServer({
-      bridge: createSessionBridge(sceneJson),
+  // view_scene needs a browser to draw with, so it is on only where the host names one.
+  const chromium = chromiumFromEnv()
+  const renderer = chromium ? createViewRenderer(chromium) : undefined
+  const createServer = () => {
+    const bridge = createSessionBridge(sceneJson)
+    return createPascalMcpServer({
+      bridge,
       store,
       captureArtifacts,
       geometryScripts: localGeometryScripts(resolveDefaultDatabasePath()),
+      ...(renderer
+        ? {
+            sceneViews: headlessSceneViews({
+              renderer,
+              scene: () => bridge.exportJSON(),
+              maxPx: positiveInt(process.env.PASCAL_VIEW_MAX_PX) ?? DEFAULT_VIEW_MAX_PX,
+            }),
+          }
+        : {}),
     })
+  }
 
   if (values.http) {
     const portNum = Number.parseInt(values.port ?? '3917', 10)
@@ -89,6 +132,7 @@ async function main(): Promise<void> {
     const shutdown = async () => {
       try {
         await handle.close()
+        await renderer?.close()
       } finally {
         process.exit(0)
       }

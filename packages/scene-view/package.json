@@ -1,0 +1,36 @@
+{
+  "name": "@spatial-studio/scene-view",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Renders a Pascal scene to a PNG in headless Chromium, so an MCP server with no editor open can answer view_scene.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --build && bun ../../scripts/fix-node-esm-imports.ts dist",
+    "check-types": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "peerDependencies": {
+    "@pascal-app/core": "^1.1.6"
+  },
+  "devDependencies": {
+    "@pascal-app/core": "^1.1.6",
+    "@pascal/typescript-config": "*",
+    "@types/node": "^26.6.6",
+    "typescript": "7.0.2"
+  }
+}
