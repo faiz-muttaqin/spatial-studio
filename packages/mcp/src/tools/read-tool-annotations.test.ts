@@ -15,6 +15,7 @@ import {
 import { SceneBridge } from '../bridge/scene-bridge'
 import { createPascalMcpServer } from '../server'
 import { SqliteSceneStore } from '../storage/sqlite-scene-store'
+import { WorkspaceItems } from '../storage/workspace-items'
 
 const TOOL_POLICIES = [
   {
@@ -68,6 +69,7 @@ const TOOL_POLICIES = [
       openWorldHint: false,
     },
     tools: [
+      'save_workspace_item',
       'add_corner_window',
       'add_door',
       'add_fence',
@@ -229,7 +231,15 @@ describe('MCP tool annotations', () => {
     const unused = async () => {
       throw new Error('not used while listing tools')
     }
-    const server = createPascalMcpServer({ bridge, store, services: unused, files: unused })
+    // The standalone binary also supplies a workspace library, so its scan sees that tool too.
+    const workspaceItems = new WorkspaceItems(join(directory, 'pascal.db'))
+    const server = createPascalMcpServer({
+      bridge,
+      store,
+      services: unused,
+      files: unused,
+      workspaceItems,
+    })
     const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'annotation-test-client', version: '0.0.0' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])

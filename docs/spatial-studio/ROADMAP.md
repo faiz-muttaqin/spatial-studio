@@ -27,6 +27,10 @@ Multi-view AI (MapAnything or alternatives), metric scale checks, automatic open
 ## P6 — optional advanced simulation
 Daylight preview, quantitative Radiance if justified, complex roofs, performance profiling and WASM/WebGPU only if measured bottleneck. Visual lighting not lux. Costing remains out of scope.
 
+## Reusable objects and interaction
+
+Follow the [workspace items tracker](OBJECTS.md) alongside P4. Begin with shared assets and existing placement tools. Evaluate motion and carrying after placement survives reload.
+
 ## Parallel work
 P1 -> P2, P3a, P4a(read only). P2 -> P3b; P3a + P3b -> P3c; P3 + P4a -> P4b/c. P2N runs in parallel with P2.1 on the shared contract, not blocking web. P5/P6 after MVP. Separate downstream PRs, keep shared contracts stable. Integrator handles schema/merge and updates STATUS. Never merge unverified code.
 

@@ -73,6 +73,8 @@ const nextConfig: NextConfig = {
     },
   },
   experimental: {
+    // Proxy buffers multipart uploads before the route checks the 16 MiB item and thumbnail.
+    proxyClientMaxBodySize: '17mb',
     serverActions: {
       bodySizeLimit: '100mb',
     },

@@ -171,6 +171,70 @@ msgstr "Rename project"
 msgid "app.editorNavbar.share"
 msgstr "Share"
 
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.builtIn"
+msgstr "Built-in"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.cancel"
+msgstr "Cancel"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.confirm"
+msgstr "Remove this item from the library? Placed copies will stay in their projects."
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.empty"
+msgstr "Add a model up to 16 MiB to reuse it in any project."
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.failure"
+msgstr "Could not update the library. Try again."
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.invalid"
+msgstr "Choose a self-contained GLB or a solid STL up to 16 MiB."
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.name"
+msgstr "Item name"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.noMatch"
+msgstr "No matching items"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.refresh"
+msgstr "Refresh library"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.remove"
+msgstr "Remove from library"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.save"
+msgstr "Add to library"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.search"
+msgstr "Search workspace"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.units"
+msgstr "STL units"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.upload"
+msgstr "Upload GLB or STL"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.width"
+msgstr "Width (cm)"
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.workspace"
+msgstr "Workspace"
+
 #: apps/editor/components/kitchen-browser.tsx
 msgid "app.kitchenBrowser.addLabel"
 msgstr "Add {label}"

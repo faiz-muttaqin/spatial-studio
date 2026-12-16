@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import { NodeId } from './node-id'
+
+export const saveWorkspaceItemTool = {
+  name: 'save_workspace_item',
+  title: 'Save a workspace item',
+  description:
+    'Save the base GLB of a floor item made with add_object to this shared workspace library. Saves a static copy at the compiled size without script, scene paint, children or placement transforms. Reuse its assetId with place_items in any project. Search for "workspace" with search_assets to list saved items and uploads.',
+  input: { nodeId: NodeId, name: z.string().trim().min(1).max(100) },
+}
 
 /** Results per query when a search names no limit, and the most it may ask for. */
 export const SEARCH_ASSETS_LIMIT = 24
