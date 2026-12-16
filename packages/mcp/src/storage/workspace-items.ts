@@ -20,6 +20,22 @@ export const workspaceItemInput = z.object({
   scale: size,
 })
 
+/** A listing as `save` writes it. Anything else in the directory is skipped, never trusted. */
+const storedItem = z.object({
+  id: z.string().regex(idPattern),
+  name: z.string().min(1).max(100),
+  dimensions: z.tuple([size, size, size]),
+  offset: triple,
+  scale: z.tuple([size, size, size]),
+  category: z.string(),
+  tags: z.array(z.string()),
+  source: z.literal('mine'),
+  isDraft: z.boolean(),
+  src: z.string().startsWith('artifact://'),
+  thumbnail: z.string(),
+})
+const READ_BATCH = 32
+
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex')
 
 /** The standalone editor and MCP share this directory beside the scene database. */
@@ -32,13 +48,21 @@ export class WorkspaceItems {
     this.artifacts = new DiskArtifactStore(databasePath)
   }
 
+  // One unreadable or foreign file must not take down every search: it is skipped.
   private async read(id: string): Promise<AssetInput | null> {
     if (!idPattern.test(id)) return null
+    let text: string
     try {
-      return JSON.parse(await readFile(join(this.directory, id), 'utf8'))
+      text = await readFile(join(this.directory, id), 'utf8')
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error
+    }
+    try {
+      const item = storedItem.safeParse(JSON.parse(text))
+      return item.success && item.data.id === id ? item.data : null
+    } catch {
+      return null
     }
   }
 
@@ -50,10 +74,14 @@ export class WorkspaceItems {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
       throw error
     }
-    const items = await Promise.all(ids.map((id) => this.read(id)))
-    return items
-      .filter((item): item is AssetInput => item !== null)
-      .sort((a, b) => a.name.localeCompare(b.name))
+    const items: AssetInput[] = []
+    for (let start = 0; start < ids.length; start += READ_BATCH) {
+      const batch = await Promise.all(
+        ids.slice(start, start + READ_BATCH).map((id) => this.read(id)),
+      )
+      for (const item of batch) if (item) items.push(item)
+    }
+    return items.sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async save(input: z.infer<typeof workspaceItemInput>, model: Uint8Array, picture?: Uint8Array) {

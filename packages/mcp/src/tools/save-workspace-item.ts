@@ -36,12 +36,17 @@ export function registerSaveWorkspaceItem(
       const key = node.source.artifact
       const size = await library.artifacts.size(key)
       const bytes = size && size <= MAX_ITEM_BYTES ? await library.artifacts.read(key) : null
+      // The compiler measured these bounds from the GLB itself; the node's own dimensions can
+      // have been edited since (apply_patch), so they would misreport the saved model.
+      const { min, max } = node.source.manifest.bounds
+      const dimensions: [number, number, number] = [
+        max[0] - min[0],
+        max[1] - min[1],
+        max[2] - min[2],
+      ]
       const item =
         bytes &&
-        (await library.save(
-          { name: args.name, dimensions: node.asset.dimensions, offset: [0, 0, 0], scale: 1 },
-          bytes,
-        ))
+        (await library.save({ name: args.name, dimensions, offset: [0, 0, 0], scale: 1 }, bytes))
       if (!item)
         return toolError('The compiled model must be an available embedded GLB up to 16 MiB.', {
           code: 'invalid_model',

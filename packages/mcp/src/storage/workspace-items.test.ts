@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/client'
@@ -108,6 +108,29 @@ test('refuses truncated GLBs, external resources and invalid dimensions before p
     external.writeUInt32LE(chunk.length, 12)
     expect(await editor.save(metadata, external)).toBeNull()
     expect(await editor.list()).toEqual([])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a broken or foreign file in the listing directory is skipped, not fatal to search', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'workspace-library-'))
+  const db = join(dir, 'scene.db')
+  const library = new WorkspaceItems(db)
+  try {
+    const saved = await library.save(metadata, await readFile(file))
+    expect(saved).not.toBeNull()
+    // A truncated listing, a listing that is not one, and a stray file someone left there.
+    await writeFile(join(`${db}.items`, `workspace_${'a'.repeat(32)}`), '{"id":')
+    await writeFile(
+      join(`${db}.items`, `workspace_${'b'.repeat(32)}`),
+      JSON.stringify({ name: 'x' }),
+    )
+    await writeFile(join(`${db}.items`, 'notes.txt'), 'hello')
+    expect((await library.list()).map((item) => item.id)).toEqual([saved!.id])
+    const found = await library.catalog(builtInCatalog).search({ text: 'workspace walnut' })
+    expect(found.items.map((item) => item.id)).toEqual([saved!.id])
+    expect(await library.catalog(builtInCatalog).byId([`workspace_${'a'.repeat(32)}`])).toEqual([])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

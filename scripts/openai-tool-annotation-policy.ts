@@ -97,6 +97,7 @@ export const EXPECTED_OPENAI_TOOL_ANNOTATIONS = {
   rotate_zone: policy(false, true, false),
   run_batch: policy(false, true, false),
   save_scene: policy(false, true, false),
+  save_workspace_item: policy(false, false, false),
   search_assets: policy(true, false, false),
   search_materials: policy(true, false, false),
   solve_room_outline: policy(true, false, false),

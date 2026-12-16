@@ -25,9 +25,17 @@ Build the collection inside Spatial Studio. A person and an agent should be able
 ### MCP workflow
 
 - Use `search_assets` with `{"queries":[{"query":"workspace"}]}`. Narrow by name if truncated. `view_assets` accepts up to six IDs and returns dimensions in metres, available material slots and upload pictures.
-- Record the usual `design_brief` for furnishing. Pass the asset ID to `place_items`, for example `{"items":[{"assetId":"<id>","x":0.1,"z":0,"targetNodeId":"<table node id>"}]}`. Inspect the result for each item and run `verify_scene`.
+- Record the usual `design_brief` for furnishing with source `catalog` (quote the person's words that ask for their uploads or library items); under source `open` the catalog only places equipment and plants, so uploads are refused. Pass the asset ID to `place_items`, for example `{"items":[{"assetId":"<id>","x":0.1,"z":0,"targetNodeId":"<table node id>"}]}`. Inspect the result for each item and run `verify_scene`.
 - On a host with script compilation, build a floor object with `add_object`. Use `save_workspace_item` with `{"nodeId":"<returned node id>","name":"Display table"}` to list its base model. The saved copy is static, uses the compiled dimensions and a generic icon, and omits placement, children, script and scene paint. Use the returned `assetId` in other projects.
 - The standalone editor and MCP must share the database path, its `.items` directory of listings and its `.artifacts` directory of immutable bytes. Keep all three together when moving data. Unlisting is separate from reclaiming disk space.
+
+### Known gaps in stage 1 (review of #32)
+
+- GLB checks are structural: a file with a broken accessor, a node cycle or an unknown required extension passes the server check and only fails when an editor loads it. The editor's own import parses it first; a direct upload or `save_workspace_item` does not. Next: parse the JSON chunk fully on the server and refuse unknown `extensionsRequired`.
+- The size and offset an upload claims are not compared with the model's own bounds (the POSITION accessors' `min` and `max`), so a wrong claim misleads fit checks in `place_items`. Next: derive or check them on the server.
+- No cap on concurrent uploads or on the library's total size, and unlisting does not reclaim disk.
+- Tests still missing: the upload route (401, 413, 400), STL conversion with units and Z up, and a scene that places an item which is later unlisted.
+- Fixed before merge: one unreadable or foreign file in `.items` no longer breaks every search; `save_workspace_item` takes its size from the compiled bounds, not the editable node; the new tool is in the annotation policy and its test.
 
 ### Reference test
 
