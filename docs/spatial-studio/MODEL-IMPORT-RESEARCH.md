@@ -22,6 +22,8 @@ The conversion ran as an unprivileged user in a read-only container with no netw
 
 A follow-up [benchmark](MODEL-IMPORT-BENCHMARK.md) compares Blender, a JavaScript reader, a Rust DWG-to-GLB exporter and LibreDWG WASM.
 
+The [import and review flow](MODEL-IMPORT-FLOW.md) tracks how to retain original detail, compare a candidate, and optionally make a separate simplified variant.
+
 ## Proposed route
 
 Keep direct browser-side GLB and STL import. For `.blend`, evaluate an optional isolated conversion worker, with the binary installed in a pinned image at build time. The existing local Blender script runner is for trusted code and explicitly says it is not a sandbox. Do not expose it as an upload service.

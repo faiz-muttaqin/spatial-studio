@@ -10,7 +10,7 @@ Build the collection inside Spatial Studio. A person and an agent should be able
 | 4. Carry and clearance | Preview grab, rotate and carry in temporary viewer state. Test the swept path through a doorway and a turn before evaluating dynamic physics. | No duplicate collider, reset restores the original pose, and only an explicit commit changes the design in one undo step. Report untested paths as unknown. |
 | 5. More sources | Evaluate CAD assemblies, richer material imports and curated licensed packs. | Record source, revision, license, scale, pivot and device performance for each pack before distribution. |
 
-The [Blender and CAD import evaluation](MODEL-IMPORT-RESEARCH.md) records conversion trials and the proposed worker.
+The [Blender and CAD import evaluation](MODEL-IMPORT-RESEARCH.md) records conversion trials. The [import and review flow](MODEL-IMPORT-FLOW.md) tracks source preservation, comparisons and optional simplified variants.
 
 ## Try the shared library
 

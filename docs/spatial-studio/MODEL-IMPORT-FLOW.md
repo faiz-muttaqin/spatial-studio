@@ -1,0 +1,26 @@
+# Model import and review flow
+
+This tracks the intended flow for `.blend` first, with DWG following when a reliable path exists. See [research](MODEL-IMPORT-RESEARCH.md) and [measurements](MODEL-IMPORT-BENCHMARK.md).
+
+| Stage | Intended result |
+| --- | --- |
+| 1. Preserve source | Retain the original file with its hash, provenance and access scope. Track external dependencies and missing files. Keep source and generated versions distinct. |
+| 2. Inspect | Report scene units, objects, hierarchy, geometry, materials, textures, modifiers, animation and unsupported or unknown features. Record tool versions and options. |
+| 3. Convert candidate | Produce a full-detail GLB candidate in an isolated worker without deleting parts or decimating geometry. Report evaluated modifiers and any feature or unit uncertainty. |
+| 4. Compare | Show native-source and Spatial Studio previews at matching viewpoints, dimensions, objects, material and texture inventory, and explicit warnings. Present unknown results as unknown. Permit inspection before a candidate is accepted. |
+| 5. Prepare an optional variant | Let a person or agent select unwanted parts, texture sizes or geometry reduction. Keep the source and full-detail candidate unchanged. Preview each proposed variant and compare it with the retained candidate. |
+| 6. Publish | Explicitly select a reviewed candidate or variant for the shared item library. Preserve provenance, unit decisions and warnings so it can be revisited. |
+
+The GLB viewer uses triangle meshes and cannot retain every authoring concept from a Blender project. A converted shape and its source modifier are therefore distinct representations. A comparison should explain that difference and preserve the `.blend` so the user can edit the original later. A matching triangle count or image alone does not certify equivalence. Linked files, hidden objects, animation, material graphs, data blocks and CAD entities require their own checks.
+
+An MCP interface should make the same stages available as jobs: submit or refer to a source, inspect status, read the inventory and warnings, compare candidates and publish an explicitly selected result. Names, authentication and storage contracts remain to be designed with the existing host and agent-surface boundaries. Preserve user-controlled project scope and do not make the source public merely because a shared item is published.
+
+## Initial development
+
+[`tools/model-import/blender_compare.py`](../../tools/model-import/README.md) is a local prototype. It retains its input, creates a GLB and a structured source-versus-reimport report. Seven tests cover a box, modifier, missing image, unit mismatch, empty input, existing output and an invalid file. Four GLB candidates also passed the existing structural validator and Khronos glTF Validator 2.0.0-dev.3.10 with zero errors and zero warnings. The centimeter candidate still has a dimensional mismatch, showing that format validation does not establish the intended scale.
+
+Known gaps include a centimeter-scale fixture for which Blender 5.0.1 exports different measured dimensions. The prototype reports this and does not fix it silently. It has not been connected to the browser, MCP, production storage or an isolated conversion service. Its Blender re-import is a native-format comparison, not a rendering comparison in Spatial Studio. File retention, preview UI, performance limits, animations, original CAD semantics and simplification variants remain to be implemented and tested.
+
+## Other tools to evaluate
+
+The [Khronos glTF Validator](https://github.com/KhronosGroup/glTF-Validator) checks format and reports issues. It does not establish that the intended dimensions, appearance, object hierarchy or CAD semantics survived. The four prototype outputs above were checked with its npm package without adding a runtime dependency. [glTF Transform](https://gltf-transform.dev/cli.html) and [meshoptimizer](https://github.com/zeux/meshoptimizer) are candidates for optional variants, subject to decoder compatibility and measured visual and geometric differences. They have not been integrated or benchmarked here.
