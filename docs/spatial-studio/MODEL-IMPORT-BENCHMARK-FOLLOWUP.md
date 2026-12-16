@@ -111,12 +111,19 @@ millimetre linear deflection *and* a separate angular deflection), so this is no
 apples-to-apples ratio, only a measured fact to flag before picking numbers for a production
 tolerance.
 
-`example_2000.dwg`'s `3DSOLID` handle `2E1` could **not** be scored exactly: its ACIS body has a
-face with two loops (an outer loop and a hole), which the ground-truth script's planar
-ear-clipping does not yet handle; it is reported as `"exact": false, "reason": "face with 2
-loops"` rather than silently treated as a pass. The `REGION` siblings in the same drawing (single
-loop) scored normally. This is a real gap in the ground-truth tool, not in the candidates, and is
-recorded as such.
+**Correction (2026-12-16, second pass):** an earlier draft of this report said `example_2000.dwg`'s
+`3DSOLID` handle `2E1` could not be scored exactly because of a two-loop (holed) face. That was
+wrong — a leftover description from an abandoned, hand-rolled SAT-text parser that this report's
+final `scripts/acis_truth.py` replaced with ezdxf's own ACIS API before any number above was
+produced. Re-run directly against the committed script: the body's own structure is
+`"loops_per_face": [1, 1, 1, 1, 1, 2, 1, 2]` — **two of its eight faces genuinely have a hole**
+(an outer loop and an inner one) — and it scores `"exact": true` with the same 4,243.18 mm³ volume
+used in the table above. The fidelity numbers already reported for `example_2000.dwg` (acadrust
+direct, STEP→OCCT, and STL→three.js, all ≤0.0008 mm deviation) were already measured **on a real,
+AutoCAD-authored solid with two holed faces**, through every one of this report's three DWG
+routes. "Holes / multiple face loops" was closed by evidence already in hand; it only needed this
+correction to say so. See §9 for further, newly closed gaps from a second pass requested after
+this report's first publication.
 
 ### 1.4 Corpus-wide coverage (all 144 DWG/DXF files in the LibreDWG test-data tree)
 
@@ -628,8 +635,15 @@ They are sized from the measurements in §3 and §4, not guessed:
 
 - Any real mobile/Android or iOS device load test (desktop headless Chromium only, §3.4).
 - Solidcore as a standalone DWG/DXF reader (it has none; see §1.1).
-- `example_2000.dwg`'s multi-loop (holed) face: ground truth not yet scored exactly (§1.3); not a
-  candidate failure, a gap in this report's own reference-building script.
+- No DWG/DXF in the available corpus (144 files, nor the hand-authored fixtures in §9) contains a
+  real external reference (`XREF`); confirmed absent by checking every `BLOCK_RECORD.is_xref` flag
+  with ezdxf across the full 318-file corpus, not assumed from a text search. External-reference
+  handling by any candidate remains completely untested.
+- Whether OpenCADStudio's own headless `STEPOUT` preserves a DWG's nested `BLOCK`/`INSERT`
+  hierarchy through to the STEP file was not retested in this pass (it was not rebuilt here, a
+  deliberate cost/value call — see §9). The STEP route's hierarchy-preservation capability is
+  proven on an OCCT-authored STEP assembly (§1.7), not on a block-hierarchy DWG converted via
+  OpenCADStudio specifically.
 - HOOPS Exchange, ODA, CAD Exchanger, Spatial 3D InterOp: no lawful evaluation access was already
   available; none purchased or accessed, as instructed.
 - A real device's GPU texture-size ceiling and actual out-of-memory behavior for the
@@ -640,6 +654,124 @@ They are sized from the measurements in §3 and §4, not guessed:
   the 4K texture repeated for a median (one confirmed timing only, §4.4, given its cost).
 - Concurrency beyond 2 (masters) / 64 (today's 16 MiB cap) was not swept exhaustively; the
   reported numbers bound where failure begins, not an exhaustive curve.
+
+## 8. Second pass: hierarchy, coverage and external-dependency gaps
+
+Requested as a follow-up to close specific evidence gaps and verify conclusions before finalizing
+a converter decision (see [MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md)
+for the decision itself). Rebuilt only acadrust from source (cheap, a few minutes); deliberately
+did **not** rebuild OpenCADStudio (105 minutes, §1.2) for this pass, since nothing here turned on
+it — see the decision doc for why.
+
+### 8.1 acadrust's DWG→GLB hierarchy: two real APIs with different trade-offs, now both measured
+
+The `dwg2glb` CLI example this report benchmarked throughout §1 calls `export_document`, which
+compiles the **whole drawing into one glTF node and one mesh, split into one primitive per
+distinct (layer, color, opacity) material**. Verified again directly: `2007/ATMOS-DC22S.dwg`'s 57
+solids produced **1 node, 1 mesh, 7 primitives** (grouped by color, not by part) — confirmed by
+parsing the GLB's own JSON chunk, not inferred from the CLI's human-readable summary.
+
+acadrust's library (not exercised by its own example CLI) also exposes `export_document_by_entity`
++ `assemble_glb` (`src/io/export/gltf/mod.rs`, `assembly.rs`) specifically for this: "one GLB per
+top-level entity that has faces... placed under a tree of named nodes." A ~50-line Rust harness
+calling it directly (`env/acadrust_assembly_glb.rs`) on the same ATMOS drawing produced **59
+nodes, 58 meshes, 58 draw calls** — one named node per solid, 1,120,384 of the same triangles
+(matching the flat export to within degenerate-triangle rounding) — confirmed by inspecting the
+resulting GLB the same way. **The trade-off is real and measured, not assumed**: the by-entity
+route trades the flat route's 7 draw calls for 58, because each entity's own material list is no
+longer deduplicated across entities. A caller that wants both hierarchy and few draw calls needs
+to call `export_document_by_entity` and then run a material-merge/dedup pass (`gltf-transform
+dedup`, already shown schema-compatible in §4.1), not expect the CLI's own flattening behavior to
+change.
+
+**The granularity has a real limit, also measured, not assumed:** a synthetic DXF fixture
+authored directly with ezdxf (`Table` block containing a tabletop, `Leg` block containing a box,
+`Table` placed once in modelspace with 4 nested `Leg` inserts inside it — pure DXF `BLOCK`/`INSERT`
+structure, no ACIS, so the fixture itself carries no risk of inventing ambiguous geometry) showed
+`export_document_by_entity` reports **exactly one top-level entity** for the whole assembly,
+matching its own doc comment precisely ("an insert counts as one entity with everything in its
+block"): it does not recurse into nested block structure. **acadrust's hierarchy granularity is
+"one node per item placed directly in modelspace," not "one node per block definition."** A
+cabinet's own door/drawer sub-parts, authored as blocks nested inside the cabinet's own block
+definition (not each placed separately in modelspace), would arrive as a single, undivided node
+from acadrust by either API. This is the one concrete, acadrust-specific limitation the STEP route
+(§1.7's 5-part assembly, which kept per-part nodes through genuine nesting) does not share.
+
+### 8.2 Entity-coverage ledger: what "nothing silently vanished" actually requires checking
+
+Cross-referencing `example_2000.dwg`'s full entity inventory (25 distinct DXF types, from
+`scripts/acis_truth.py`'s own `modelspace_counts`, already a by-product of ground-truth
+generation) against acadrust's own `dropped`/`skipped`/`fallbacks` report line by line: every
+entity type that can carry 3D/visual content (`3DSOLID`, `3DFACE`, `WIPEOUT`, `TOLERANCE`,
+`LIGHT`) is accounted for, either in the output triangle count or by name in a warning. Every
+entity type that cannot (`LINE`, `LWPOLYLINE`, `ARC`, `SPLINE`, `ELLIPSE`, `POINT`, `TEXT`,
+`MTEXT`, `DIMENSION`, `INSERT` of annotation blocks, `ACAD_TABLE`, `MULTILEADER`, `MLINE`, `XLINE`,
+`RAY`) is silently absent from both the output and the warnings — **correctly**, since none of
+them are 3D geometry to begin with. One genuine wrinkle worth recording precisely: acadrust's own
+dropped-fill report names a `"Solid"` category with **15 fills** on this drawing, while the raw
+DXF has only **one** literal `SOLID` entity. **acadrust's warning taxonomy is an internal,
+compiled-fill classification, not a one-to-one mirror of top-level DXF entity-type names** — a
+caller auditing for silent loss cannot just diff `modelspace_counts` against the warning list by
+name; it has to know the report's own category meanings (here, almost certainly 2D fill faces
+compiled from `HATCH`/`ACAD_TABLE` cell boundaries, not a second hidden `SOLID` entity). Recorded
+as a real caveat for anyone building an automated completeness check on top of this report's
+coverage-ledger method, not as a defect in acadrust's own report.
+
+### 8.3 Draco/meshopt/KTX2 across the actual Spatial Studio loading paths, confirmed by source and by test
+
+Two different glTF loader configurations exist in this codebase for two different purposes,
+confirmed directly from source (not assumed):
+
+- **Upload-time preview** (`apps/editor/lib/import-item.ts:85`): `new GLTFLoader(manager)`, no
+  `setDRACOLoader`, no `setMeshoptDecoder`, no `setKTX2Loader` — and its `isEmbeddedItemGlb` check
+  one line earlier (`:79`) runs *before* this parse. For a Draco-compressed GLB specifically, the
+  check at `:79` **passes** (§4.1: Draco is schema-compatible), so the file reaches the parse at
+  `:85`, which then throws `THREE.GLTFLoader: No DRACOLoader instance provided` — confirmed
+  empirically in `results/browser-decoder-compatibility.jsonl` (`mode: "import"` on
+  `BoomBox__gt-draco.glb`), not just reasoned from the source. **A structurally-accepted,
+  schema-valid Draco file still cannot complete today's upload flow**, because the browser-side
+  preview parse — which runs before `uploadItem` is ever called — has no decoder for it. This is
+  stricter than the server's own validator, and is today's real, first gate.
+- **Production item rendering**, once an item is already in the library and placed in a project
+  (`packages/nodes/src/item/model-loader.ts:100`, `renderer.tsx:237,242`): `setMeshoptDecoder`,
+  `configureKtx2Support`, `setDRACOLoader` are all configured. Confirmed by the same empirical test
+  (`mode: "viewer"` in the same results file): every Draco/meshopt/KTX2-compressed variant tried
+  loaded and rendered correctly.
+
+**The consequence for a future server-side conversion pipeline (PR #34):** the production
+*viewer* already decodes everything the optimizer suite measured; the only blockers to shipping a
+compressed delivery variant are (a) the upload-time preview's loader configuration, which a
+worker-driven pipeline can simply not use (conversion happens server-side, not in this
+browser-side preview path), and (b) the storage validator's schema gaps already identified in
+§4.1 (meshopt's two-buffer layout, KTX2's `mimeType`). Draco already clears both today.
+
+### 8.4 Blender external dependencies: a silent multi-level link failure, and silent inclusion of hidden objects
+
+Two new, targeted fixtures (`env/blender_gap_fixtures.py`), both confirmed by inspecting the
+resulting GLB's own JSON, not assumed from Blender's console output:
+
+- **A three-file library chain** (`chain-main.blend` links two objects from `mid.blend`, one of
+  which — `mid.blend` — itself links a third object, `LeafPart`, from a separate `leaf.blend`).
+  The chain **does not survive**: `chain-main.blend`'s own authoring step logged `does not contain
+  objects["LeafPart"]` the one time that warning can fire (when the chain was first linked) —
+  confirmed by the final, saved file's own GLB export containing exactly the 2 directly-linked
+  objects and nothing in place of the third; no missing-data placeholder, no warning, nothing to
+  tell a later reader that a third part was ever intended. **A transitive (chained) library link
+  in Blender does not resolve, and the loss is visible only at the moment the chain is first
+  authored — never again**, including to the existing inventory prototype
+  (`tools/model-import/blender_compare.py`), which can only report the libraries a file actually,
+  successfully links, not ones a now-silent failure meant it never got. This is a sharper and more
+  concerning version of the already-documented single-level "missing library" gap (§2.3): a
+  caller cannot detect this class of loss from the final `.blend` alone, at all.
+- **Hidden objects export by default.** A scene with one plain object, one `hide_render = True`
+  object and one `hide_viewport = True` object all exported identically — **all three objects are
+  present in the output GLB** — because this report's export call (`export_apply=True` only, every
+  other option left at the exporter's default) does not filter by Blender-side visibility. A
+  person who hides a reference or blockout object in Blender, expecting it to stay out of a
+  delivered model, would be surprised to find it published anyway; this is the mirror-image risk
+  of "silently omitted" geometry — **silently included** geometry — and needs an explicit,
+  reviewed export option (or a pre-export visibility audit) in any future pipeline, not an
+  assumption that Blender's own hide flags do what a glTF consumer would expect.
 
 ## Reproduction
 

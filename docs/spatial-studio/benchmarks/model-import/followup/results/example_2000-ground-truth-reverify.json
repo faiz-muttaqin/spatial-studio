@@ -1,0 +1,125 @@
+{
+ "source": "example_2000",
+ "dxfversion": "AC1015",
+ "insunits": 4,
+ "metres_per_unit": 0.001,
+ "modelspace_counts": {
+  "LINE": 8,
+  "XLINE": 1,
+  "LWPOLYLINE": 11,
+  "ARC": 2,
+  "SPLINE": 2,
+  "ELLIPSE": 1,
+  "REGION": 2,
+  "POINT": 1,
+  "ATTDEF": 2,
+  "MTEXT": 1,
+  "TEXT": 2,
+  "INSERT": 10,
+  "RAY": 1,
+  "HATCH": 1,
+  "WIPEOUT": 2,
+  "3DFACE": 2,
+  "3DSOLID": 1,
+  "DIMENSION": 9,
+  "ARC_DIMENSION": 1,
+  "POLYLINE": 2,
+  "SOLID": 1,
+  "TOLERANCE": 1,
+  "ACAD_TABLE": 1,
+  "MULTILEADER": 1,
+  "MLINE": 1,
+  "LIGHT": 1
+ },
+ "acis_bodies": [
+  {
+   "kind": "REGION",
+   "handle": "176",
+   "layer": "Tavolo 3",
+   "exact": true,
+   "faces": 1,
+   "loops_per_face": [
+    1
+   ],
+   "surfaces": {
+    "plane-surface": 1
+   },
+   "bounds_drawing": [
+    [
+     -6836.331483613787,
+     -45.80779034293664,
+     0.0
+    ],
+    [
+     -3632.0418544487547,
+     3983.339979056662,
+     0.0
+    ]
+   ],
+   "area_drawing2": 12910556.411860555,
+   "reference_mesh": "example_2000-REGION-176.obj"
+  },
+  {
+   "kind": "3DSOLID",
+   "handle": "2E1",
+   "layer": "Tavolo 3",
+   "exact": true,
+   "faces": 8,
+   "loops_per_face": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    1,
+    2
+   ],
+   "surfaces": {
+    "plane-surface": 8
+   },
+   "bounds_drawing": [
+    [
+     2229.632278886831,
+     13562.283472337987,
+     0.0
+    ],
+    [
+     4237.09785008781,
+     14169.087206813578,
+     4.000000000000003
+    ]
+   ],
+   "area_drawing2": 36067.017525989424,
+   "volume_drawing3": 4243.178532519766,
+   "reference_mesh": "example_2000-3DSOLID-2E1.obj"
+  },
+  {
+   "kind": "REGION",
+   "handle": "37D",
+   "layer": "Tavolo 3",
+   "exact": true,
+   "faces": 1,
+   "loops_per_face": [
+    1
+   ],
+   "surfaces": {
+    "plane-surface": 1
+   },
+   "bounds_drawing": [
+    [
+     -2199.2082707150694,
+     10344.68927305872,
+     0.0
+    ],
+    [
+     -54.05474532926735,
+     12535.434744313578,
+     0.0
+    ]
+   ],
+   "area_drawing2": 2294313.9741117572,
+   "reference_mesh": "example_2000-REGION-37D.obj"
+  }
+ ]
+}

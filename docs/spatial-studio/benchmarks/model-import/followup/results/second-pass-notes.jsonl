@@ -1,0 +1,7 @@
+{"check":"acadrust-flat-cli-atmos","nodes":1,"meshes":1,"draw_calls":7,"triangles":1120692,"source":"dwg2glb CLI, export_document"}
+{"check":"acadrust-by-entity-assembly-atmos","nodes":59,"meshes":58,"draw_calls":58,"triangles":1120384,"source":"export_document_by_entity + assemble_glb harness"}
+{"check":"acadrust-nested-block-granularity","fixture":"nested-blocks.dxf (ezdxf BLOCK/INSERT, Table+4xLeg, no ACIS)","top_level_entities_with_faces":1,"note":"export_document_by_entity collapses a block-nested assembly placed once in modelspace into exactly one entity; matches its own doc comment"}
+{"check":"xref-corpus-scan","method":"ezdxf BLOCK_RECORD.is_xref across all 318 DXF files in the LibreDWG test-data corpus","found":0}
+{"check":"blender-chain-link","fixture":"chain-main.blend -> mid.blend -> leaf.blend","authoring_warning":"load: 'mid.blend' does not contain objects[\"LeafPart\"]","exported_nodes":["LocalPart","MidGroup","MidPart"],"leaf_part_present":false,"export_warning_on_reopen":"none"}
+{"check":"blender-hidden-object-export","fixture":"visibility.blend","exported_nodes":["VisibleBox","HiddenRenderBox","HiddenViewportBox"],"all_present_despite_hide_render_or_hide_viewport":true}
+{"check":"draco-viewer-path","import_mode_source":"apps/editor/lib/import-item.ts:79,85","viewer_mode_source":"packages/nodes/src/item/model-loader.ts:100; renderer.tsx:237,242","empirical_result_file":"results/browser-decoder-compatibility.jsonl"}

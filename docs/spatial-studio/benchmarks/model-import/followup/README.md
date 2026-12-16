@@ -108,6 +108,16 @@ python3 scripts/bench.py step     "$W" "$W/out/bench-step.jsonl"
 python3 scripts/bench.py blender  "$W" "$W/out/bench-blender.jsonl"
 python3 scripts/bench.py optimize "$W" "$W/out/bench-optimize.jsonl"
 
+# Second pass (MODEL-IMPORT-BENCHMARK-FOLLOWUP.md §8): acadrust's by-entity assembly API,
+# a nested-block DXF fixture, an XREF corpus scan, and two Blender library/visibility fixtures.
+# Add env/acadrust_assembly_glb.rs as an [[example]] in the acadrust checkout's Cargo.toml, then:
+cargo build --release --locked --offline --features export --example assembly_glb
+docker run --rm ... <acadrust-build>/target/release/examples/assembly_glb \
+  <input.dwg-or-dxf> <output.glb>
+python3 fixtures/make_nested_blocks.py   # writes fixtures/references/nested-blocks.dxf (ezdxf)
+blender -b --factory-startup -Y --python-exit-code 1 \
+  --python fixtures/blender_gap_fixtures.py -- "$W/fixtures/blender-gap"
+
 # Fidelity scoring (needs the suites' first-trial outputs and the ground truth above)
 python3 scripts/score_dwg.py  "$W" "$W/out/dwg-fidelity.jsonl"
 python3 scripts/score_step.py "$W" "$W/out/step-fidelity.jsonl"
