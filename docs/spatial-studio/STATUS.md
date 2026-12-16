@@ -25,6 +25,12 @@
 
 Next actionable work: see the latest dated entry below. For each session record date / phase / branch / PR / base SHA / files / commands with actual results / device evidence / blockers / next task.
 
+### 2026-12-16: deploy on merge again, on the Compose stack (VM)
+
+- Since 2026-12-04 the VM runs the editor and MCP as the Compose project `spatial-studio` with images pinned to `e4e62bc4`; the old update timer, build script and `mcp-stdio` launcher were gone, so a merge no longer deployed.
+- At the owner's request, installed `spatial-studio-update.timer` and `/usr/local/lib/spatial-studio/update`: every five minutes it fetches `main` into its own bare clone, builds both images from a clean export of a new commit, retags `compose.yml`, waits for health, checks that `/api/health` reports the new SHA and that `/mcp` answers `401`, and rolls back on any failure (see [deploy on merge](DEPLOYMENT.md#deploy-on-merge)). `compose.yml` (backed up beside it) now sets `PASCAL_RUNTIME_VERSION` for both services, so `/api/health` reports the live commit again.
+- Verified so far: the script passes `bash -n` and `shellcheck`; the first run cloned `main` and reported `e4e62bc4` already deployed; the timer is enabled. The first real rollout is this PR's merge.
+
 ### 2026-12-01: upstream sync, script compile on the VM, interior realism test
 
 - Synced upstream `pascalorg/editor` main (5 commits: scan point outlines and PLY reader, comments in more views, review-architecture Biome rules, plugin packaging) as #27, a merge commit, so later syncs share history. Conflicts: `point-cloud-layer.tsx` (upstream loader, fork opacity kept) and the compiled `en`/`en-XA` catalogues (regenerated). Checks: `bun run check`, `i18n:check`, `skills:validate`, `check-types` and `bun run test` all pass (core 7899 pass, 0 fail). Sonnet review: nothing blocking. Deployed as `a3cac92f`.

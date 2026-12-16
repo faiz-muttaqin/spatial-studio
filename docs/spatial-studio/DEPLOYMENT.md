@@ -4,9 +4,23 @@ The upstream Dockerfile uses Bun 1.4.4 and Node to build the portable runtime. I
 
 ## Spatial Studio VM
 
-The host's `spatial-studio-update.timer` checks `main` every five minutes and deploys any new commit automatically. There is no approval step: whatever reaches `main`, including lockfile changes, is built and deployed. This suits the current development stage. Reinstate a gate before the instance holds data that matters or has other committers. To check immediately, run `sudo systemctl start spatial-studio-update.service`. Use `journalctl -u spatial-studio-update.service` for build and rollout logs. To retry a failed SHA, remove `/var/lib/spatial-studio/failed-sha` and start the service again. If `main` moves during a build, the built commit is deployed and the next run picks up the newer one.
+Since 2026-12-04 the VM runs the editor and the MCP server as one Docker Compose project, `spatial-studio`, defined in the root-only `/etc/spatial-studio/compose.yml`. Both images are built on the VM from a commit of this repository and tagged with the commit's first eight characters (`spatial-studio-editor:<sha8>`, `spatial-studio-mcp:<sha8>`), with `pull_policy: never`. Their Dockerfiles are `Dockerfile.editor` and `Dockerfile.mcp` in `/usr/local/lib/spatial-studio`. Both containers run as non-root users with a read-only root filesystem, all capabilities dropped, `no-new-privileges`, 2 GB of memory, 2 CPUs and 128 processes each. They publish only on `127.0.0.1` (editor on 4310, MCP on 4311) and share the project volume. A leaked or compromised application stays inside its container, but it can still reach what the container is given: the project volume and the secrets in its env file.
 
-The service and container recipe are installed under `/usr/local/lib/spatial-studio` on the host. Everything runs in Docker. Build scripts run as a non-root user inside the build container, which receives only the source archive of the commit and the host's container recipe. The live container runs as a non-root user with a read-only root filesystem, all capabilities dropped, `no-new-privileges`, and limits of 2 GB memory, 2 CPUs and 256 processes. It sits on its own Docker network and publishes only on `127.0.0.1`. A leaked or compromised application therefore stays inside the container. It can still reach what the container is given: the `spatial-studio-data` volume and the secrets in `/etc/spatial-studio/editor.env`. Container isolation reduces the impact but does not remove it. A candidate must pass health and authentication checks before the service replaces the live container. If the replacement fails its checks, the service restores the prior container. Both releases use the same project volume, so rolling back a release does not undo data migrations.
+### Deploy on merge
+
+`spatial-studio-update.timer` runs `/usr/local/lib/spatial-studio/update` five minutes after each run ends. The script fetches `main` into its own bare clone, `/var/lib/spatial-studio/src.git`, and compares it with `/var/lib/spatial-studio/deployed-sha`. For a new commit it:
+
+1. builds both images from a clean export of that commit, never from a working checkout;
+2. points `compose.yml` at the new tags and sets `PASCAL_RUNTIME_VERSION` to the full SHA, keeping the previous file as `/var/lib/spatial-studio/compose.previous.yml`;
+3. runs `docker compose up -d --wait`, then checks that `/api/health` reports the new SHA and that an unauthenticated `/mcp` still answers `401`;
+4. on any failure, restores the previous `compose.yml`, brings that release back up and writes the SHA to `/var/lib/spatial-studio/failed-sha`, so it is not retried.
+
+It keeps the three newest images of each kind and a week of build cache. There is no approval step: whatever reaches `main`, including lockfile changes, is built and deployed. This suits the current development stage; reinstate a gate before the instance holds data that matters or has other committers. A build takes several minutes, and each release restarts the MCP server, which ends open MCP sessions. Both releases use the same project volume, so rolling back a release does not undo data migrations.
+
+- Check now: `sudo systemctl start spatial-studio-update.service`.
+- Logs: `journalctl -u spatial-studio-update.service`.
+- Retry a failed SHA: remove `/var/lib/spatial-studio/failed-sha` and start the service again.
+- The live commit: `curl -s https://spatial-studio.faizmuttaqin.com/api/health` reports it as `version`.
 
 Use this `location` in the HTTPS server block for `spatial-studio.faizmuttaqin.com`.
 
@@ -27,11 +41,11 @@ The editor's login password is stored in `/etc/spatial-studio/editor.env`, reada
 
 ### Project data
 
-All project data, including `pascal.db`, artifacts, thumbnails and sharing settings, lives in the `spatial-studio-data` Docker volume. It is not in a source checkout. The VM takes no automatic copy of this volume.
+All project data, including `pascal.db`, artifacts, thumbnails and sharing settings, lives in the external Docker volume `spatial-studio-restored-20261204`, restored on 2026-12-04 in place of `spatial-studio-data`. It is not in a source checkout. The VM takes no automatic copy of this volume.
 
 ### Remote MCP through Nginx
 
-`spatial-studio-mcp.service` serves Streamable HTTP at `http://127.0.0.1:4311/mcp` and uses the same project volume as the editor. Add this block to the HTTPS virtual host at the same level as `location /`, which serves the editor on port `4310`.
+The `mcp` service serves Streamable HTTP at `http://127.0.0.1:4311/mcp` and uses the same project volume as the editor. Add this block to the HTTPS virtual host at the same level as `location /`, which serves the editor on port `4310`.
 
 ```nginx
 location = /mcp {
@@ -46,25 +60,13 @@ location = /mcp {
 }
 ```
 
-Run `sudo nginx -t && sudo systemctl reload nginx`. Configure the client with `https://spatial-studio.faizmuttaqin.com/mcp` and send `Authorization: Bearer <token>` using `PASCAL_MCP_HTTP_TOKEN` from the root-only file `/etc/spatial-studio/mcp.env`. An unauthenticated `GET /mcp` should return HTTP `401`. The service restarts after editor deployments and builds a matching MCP image when needed.
+Run `sudo nginx -t && sudo systemctl reload nginx`. Configure the client with `https://spatial-studio.faizmuttaqin.com/mcp` and send `Authorization: Bearer <token>` using `PASCAL_MCP_HTTP_TOKEN` from the root-only file `/etc/spatial-studio/mcp.env`. An unauthenticated `GET /mcp` should return HTTP `401`.
 
-`mcp.env` also sets `PASCAL_SERVER_SCRIPT_COMPILE=1` (since 2026-12-01), which the launcher passes into the container with `--env-file`. Without it, `add_object` and every `code` in `author_scene` (furniture, wall and floor finishes) are refused and agents are limited to the built-in catalogue. With it, the MCP compiles agent-written three.js modules in a child process inside the MCP container. The compile child process is started with an empty environment (`env: {}` in `packages/mcp/src/tools/local-geometry-scripts.ts`), so it does not inherit the MCP token or other variables. A child process is still not an untrusted-code sandbox, so anyone holding the MCP token can run code there, within the container's limits (read-only root, no capabilities, non-root user, 2 GB, 128 processes) and with its access to the `spatial-studio-data` volume. Treat the token as an administrator credential. To turn it off, remove the line and run `sudo systemctl restart spatial-studio-mcp.service`.
+`mcp.env` also sets `PASCAL_SERVER_SCRIPT_COMPILE=1` (since 2026-12-01; re-added on 2026-12-15 after the move to Compose dropped it), which Compose passes into the container through `env_file`. Without it, `add_object` and every `code` in `author_scene` (furniture, wall and floor finishes) are refused and agents are limited to the built-in catalogue. With it, the MCP compiles agent-written three.js modules in a child process inside the MCP container. The compile child process is started with an empty environment (`env: {}` in `packages/mcp/src/tools/local-geometry-scripts.ts`), so it does not inherit the MCP token or other variables. A child process is still not an untrusted-code sandbox, so anyone holding the MCP token can run code there, within the container's limits and with its access to the project volume. Treat the token as an administrator credential. To turn it off, remove the line and run `sudo docker compose -f /etc/spatial-studio/compose.yml up -d mcp`.
 
 ### MCP through stdio
 
-The VM's `/usr/local/lib/spatial-studio/mcp-stdio` launcher starts the matching MCP image on demand. It uses the editor's `spatial-studio-data` volume, so `list_scenes` and `load_scene` see the same projects as the web editor. The container uses stdio, with no listener and no network. Use a VM account that already has Docker access.
-
-```bash
-codex mcp add spatial-studio -- /usr/local/lib/spatial-studio/mcp-stdio
-```
-
-For Codex on another machine, use the existing SSH connection to launch the server on the VM.
-
-```bash
-codex mcp add spatial-studio -- ssh -o BatchMode=yes -T user@vm /usr/local/lib/spatial-studio/mcp-stdio
-```
-
-The HTTP service builds the matching MCP image when it restarts after an editor deployment. To build the image explicitly, run `/usr/local/lib/spatial-studio/build-image <deployed-sha> mcp` on the VM.
+The `mcp-stdio` launcher was removed in the move to Compose. Use the HTTP endpoint, directly or through an SSH tunnel: `ssh -N -L 14311:127.0.0.1:4311 <vm>`, then `http://127.0.0.1:14311/mcp`.
 
 ## Initial private single-workspace smoke
 Prerequisites: Git, Docker Engine, reachable VM, DNS domain pointing to VM, Caddy or existing trusted TLS proxy. Allow inbound 80/443 if using Caddy public ACME; restrict SSH. Do not expose raw editor port to internet. Domain below is a placeholder; substitute actual domain. Do not add secrets to repo or shell history.
