@@ -26,19 +26,20 @@ export async function POST(request: Request) {
   const form = await new Response(bytes as BodyInit, { headers: { 'content-type': contentType } })
     .formData()
     .catch(() => null)
-  const metadata = form?.get('metadata')
+  // The item's name, size and placement, as JSON text (not scene node metadata).
+  const itemJson = form?.get('metadata')
   const model = form?.get('model')
   const picture = form?.get('picture')
   if (
-    typeof metadata !== 'string' ||
-    metadata.length > 2048 ||
+    typeof itemJson !== 'string' ||
+    itemJson.length > 2048 ||
     !(model instanceof Blob) ||
     !(picture instanceof Blob)
   )
     return invalid()
   let input
   try {
-    input = workspaceItemInput.parse(JSON.parse(metadata))
+    input = workspaceItemInput.parse(JSON.parse(itemJson))
   } catch {
     return invalid()
   }
