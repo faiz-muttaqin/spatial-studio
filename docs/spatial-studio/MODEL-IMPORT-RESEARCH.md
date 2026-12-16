@@ -20,6 +20,8 @@ The initial minimal installation lacked NumPy, so export failed until `python3-n
 
 The conversion ran as an unprivileged user in a read-only container with no network, dropped capabilities, a private writable directory, CPU and memory limits, and automatic Blender scripts disabled. These controls are a starting point, not proof that the full upload pipeline is secure. In the first synthetic fixture, the diffuse-color-only red material exported grey. A second fixture using a Principled BSDF base color exported the red RGB values as expected. Both had no textures. Packed and external images, richer shader graphs, animation, complex modifiers, failure recovery, resource usage and real user files remain untested.
 
+A follow-up [benchmark](MODEL-IMPORT-BENCHMARK.md) compares Blender, a JavaScript reader, a Rust DWG-to-GLB exporter and LibreDWG WASM.
+
 ## Proposed route
 
 Keep direct browser-side GLB and STL import. For `.blend`, evaluate an optional isolated conversion worker, with the binary installed in a pinned image at build time. The existing local Blender script runner is for trusted code and explicitly says it is not a sandbox. Do not expose it as an upload service.

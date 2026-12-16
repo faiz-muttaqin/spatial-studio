@@ -1,0 +1,16 @@
+# Reproducing the import measurements
+
+These scripts are experimental test harnesses. They write to their mounted test directory and are not a conversion service. See [the benchmark](../../MODEL-IMPORT-BENCHMARK.md) for limitations and results.
+
+The run used Docker images `spatial-import-eval:numpy` (Ubuntu 26.04 with Blender 5.0.1 and `python3-numpy`) and `spatial-studio-editor:c494f832` (Node v22.23.4). The first is a temporary local image, not a published image. Build a replacement from Ubuntu 26.04 by installing `blender` and `python3-numpy`, and record package versions and the image digest when rerunning. Install dependencies during image build, then run the tests without network. Dependencies and packages can change, so results from a later image need not match.
+
+The examples below assume this directory is copied to `/tmp/import-bench`, owned and writable by UID 65534, and that Docker is available. All measured containers used `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 --user 65534:65534 --tmpfs /tmp:rw,noexec,nosuid,size=256m`. This setup is for isolated testing and is not a substitute for reviewing a production sandbox.
+
+1. Mount `/tmp/import-bench` at `/work` in the Blender image and run `blender -b --factory-startup -Y --python-exit-code 1 --python /work/make-cases.py`. Download the three legacy fixtures from the Assimp BLEND test directory named in the report, and place them in that directory.
+2. For each name run `python3 /work/bench-applied.py <name>` in the Blender image, three times. This launches Blender, reads `/work/<name>.blend`, executes `export-apply.py` and overwrites `/work/<name>.glb`. `blender.jsonl` contains the recorded runs.
+3. Run Blender with `/work/textured-modifier.blend --python /work/render-compare.py` using the same background and security flags. It writes `source-render.png` and `glb-render.png`. FFmpeg `-lavfi psnr` can compare them independently.
+4. Extract `@arcue/blend@0.1.0` into `/tmp/import-bench/pkg/package`. Run `arcue-bench.mjs` in the Node image, mounting the cases at `/tmp/spatial-format-eval` and the scripts at `/bench`. It parses only. `arcue.jsonl` is the recorded output.
+5. Check out LibreDWG at `bb17971e1952e9defc923abb54803447d0555d1f` and mount its repository at `/samples`. Extract `@mlightcad/libredwg-web@0.9.12` into `/tmp/import-bench/package`. Run `node /bench/wasm-container-bench.mjs /samples/test/test-data/<file>` in the Node image, mounting scripts and package at `/bench`. `libredwg-wasm.jsonl` contains the recorded runs.
+6. Build `dwg-rs` commit `5f840b07d4bbffd35f6949aa8022c6e4a80c20e1` with Rust 1.91.1 using `cargo build --release --locked --features cli --bin dwg-to-gltf`. Mount the resulting binary at `/usr/local/bin/dwg-to-gltf`, the scripts at `/bench`, and the LibreDWG repository at `/samples`. Run `python3 /bench/rust-container-bench.py /samples/test/test-data/<file>` in the Blender image. The `/tmp/out.glb` file is temporary. `dwg-rs.jsonl` replaces the potentially large list of primitive modes with their counts.
+
+The input and output paths in the scripts are deliberately visible. Check them before running. The fixture binaries and third-party binaries are not included here. Respect their respective license terms if redistributing them.
