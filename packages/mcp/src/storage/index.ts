@@ -4,6 +4,7 @@ export * from './disk-artifact-store'
 export * from './slug'
 export * from './sqlite-scene-store'
 export * from './types'
+export * from './workspace-items'
 
 /**
  * Factory for Pascal's local-first scene store.

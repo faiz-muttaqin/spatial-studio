@@ -18,6 +18,7 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 - [ALGORITHM_STUDY.md](ALGORITHM_STUDY.md): methods learned from reference scanners and the adoption plan.
 - [DEPLOYMENT.md](DEPLOYMENT.md): VM, HTTPS, CI/release safeguards.
 - [ROADMAP.md](ROADMAP.md): phases, tests and acceptance criteria.
+- [OBJECTS.md](OBJECTS.md) tracks the workspace item library, import formats and movement experiments.
 - [INTERIOR_REALISM.md](INTERIOR_REALISM.md): showcase room test, what breaks realism, and development opportunities.
 - [STATUS.md](STATUS.md): handoff and next task.
 

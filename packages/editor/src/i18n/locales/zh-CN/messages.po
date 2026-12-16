@@ -423,6 +423,134 @@ msgstr "重命名项目"
 msgid "app.editorNavbar.share"
 msgstr "分享"
 
+# Source-Hash: caaeda9d02d381cc
+# Review: required
+# English: "Built-in"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.builtIn"
+msgstr "内置"
+
+# Source-Hash: c0774c185060fc13
+# Review: required
+# English: "Cancel"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.cancel"
+msgstr "取消"
+
+# Source-Hash: 81279844f2e7ff8a
+# Review: required
+# English: "Remove this item from the library? Placed copies will stay in their projects."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.confirm"
+msgstr "要从资源库移除此物品吗？已放置的副本将保留在各自的项目中。"
+
+# Source-Hash: 5d58b9df95c35300
+# Review: required
+# English: "Add a model up to 16 MiB to reuse it in any project."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.empty"
+msgstr "添加不超过 16 MiB 的模型，即可在任意项目中重复使用。"
+
+# Source-Hash: a610aedb8ad591d5
+# Review: required
+# English: "Could not update the library. Try again."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.failure"
+msgstr "无法更新资源库，请重试。"
+
+# Source-Hash: 8b5f4444e5d7dd08
+# Review: required
+# English: "Choose a self-contained GLB or a solid STL up to 16 MiB."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.invalid"
+msgstr "请选择不超过 16 MiB 的独立 GLB 或实体 STL 文件。"
+
+# Source-Hash: 28edf3b77ba7ecb2
+# Review: required
+# English: "Item name"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.name"
+msgstr "物品名称"
+
+# Source-Hash: 8746eba58eacfe24
+# Review: required
+# English: "No matching items"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.noMatch"
+msgstr "没有匹配的物品"
+
+# Source-Hash: 815210efff068346
+# Review: required
+# English: "Refresh library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.refresh"
+msgstr "刷新资源库"
+
+# Source-Hash: 7f9b360d68fd2f43
+# Review: required
+# English: "Remove from library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.remove"
+msgstr "从资源库移除"
+
+# Source-Hash: e4497158df792a00
+# Review: required
+# English: "Add to library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.save"
+msgstr "添加到资源库"
+
+# Source-Hash: 24763847d2e11f82
+# Review: required
+# English: "Search workspace"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.search"
+msgstr "搜索工作区"
+
+# Source-Hash: f693abb1a2605a9a
+# Review: required
+# English: "STL units"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.units"
+msgstr "STL 单位"
+
+# Source-Hash: d5118b80239c354e
+# Review: required
+# English: "Upload GLB or STL"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.upload"
+msgstr "上传 GLB 或 STL"
+
+# Source-Hash: 9789bd6ad39f00d4
+# Review: required
+# English: "Width (cm)"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.width"
+msgstr "宽度 (cm)"
+
+# Source-Hash: 2393f54dc748af83
+# Review: required
+# English: "Workspace"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.workspace"
+msgstr "工作区"
+
 # Source-Hash: 4b2f676fb4c9ec63
 # Review: required
 # AI-Provider: claude-code

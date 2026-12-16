@@ -7,7 +7,6 @@ import { type MessageDescriptor, usePascalI18n } from '@pascal-app/core'
 import {
   applySceneGraphToEditor,
   Editor,
-  ItemsPanel,
   type SceneGraph,
   type SidebarTab,
   type SnapshotCameraData,
@@ -34,6 +33,7 @@ import { KitchenCommands } from './kitchen-browser'
 import { PaintPanel } from './paint-panel'
 import { EditorViewerToolbarLeft, EditorViewerToolbarRight } from './viewer-toolbar'
 import { useWebXRFeature, useWebXRInstalled, WebXRFeatureRuntime } from './webxr-feature-gate'
+import { EditorItemsPanel } from './workspace-items'
 
 export interface SceneMeta {
   id: string
@@ -46,13 +46,6 @@ export interface SceneMeta {
   ownerId: string | null
   sizeBytes: number
   nodeCount: number
-}
-
-// The open-source editor only ships the built-in catalog (no uploaded items),
-// so the item source chips and tag filters add nothing — drop them and keep
-// the panel to plain categories.
-function EditorItemsPanel() {
-  return <ItemsPanel showSourceFilter={false} showTagFilters={false} />
 }
 
 const SIDEBAR_TABS: (Omit<SidebarTab, 'label'> & {
