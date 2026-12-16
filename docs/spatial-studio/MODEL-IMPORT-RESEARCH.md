@@ -33,3 +33,7 @@ The worker should accept an authenticated upload into an isolated temporary dire
 For DWG, start with an inspect operation that reports DWG version, units, entity types and unsupported solids. Test representative 2D, mesh and ACIS fixtures before selecting a geometry path. Offer clear failure rather than save a partial object as complete. Consider user-side STEP/GLB/STL export for 3D solids, and a separate 2D drawing import path. Evaluate any proprietary converter's deployment and redistribution terms independently.
 
 Acceptance for a future implementation includes automated import fixtures, unit and axis checks, geometry and material comparisons, error and timeout cases, concurrent requests, offline/no-network tests, authorization, cleanup and browser preview. The MCP surface should expose capability discovery, conversion status, warnings and the resulting asset ID, with both editor and agent using the same conversion contract.
+
+## Follow-up benchmark
+
+See [agent handoff and asset-budget experiments](MODEL-IMPORT-BENCHMARK-NEXT.md) for the next research spike. These are proposed tests, not measured results; production limits remain unchanged.
