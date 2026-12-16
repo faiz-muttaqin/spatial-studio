@@ -12,6 +12,8 @@ Build the collection inside Spatial Studio. A person and an agent should be able
 
 ## Try the shared library
 
+Run `bun run verify:workspace-items` for the focused local gate. It stops at the first failure and checks formatting, localization, MCP behavior, the MCP build and editor types. CI remains the full gate.
+
 1. Open an editable project and choose **Items → Workspace → Upload GLB or STL**. Workspace items are shared across projects on this installation. Only upload models you can share with everyone who uses this workspace.
 2. Check the preview, rename the item and set its width in centimetres. The editor preserves proportions and centres the base. Choose **Add to library**, then click the row and place it with the usual item tool. Use the editor's move, rotate, scale and undo controls.
 3. Open another project or another MCP session on the same database. Search by name or refresh the panel. Removing a listing hides it across the workspace. Copies already in projects keep their model and placement.
@@ -26,6 +28,7 @@ Build the collection inside Spatial Studio. A person and an agent should be able
 
 - Use `search_assets` with `{"queries":[{"query":"workspace"}]}`. Narrow by name if truncated. `view_assets` accepts up to six IDs and returns dimensions in metres, available material slots and upload pictures.
 - Record the usual `design_brief` for furnishing with source `catalog` (quote the person's words that ask for their uploads or library items); under source `open` the catalog only places equipment and plants, so uploads are refused. Pass the asset ID to `place_items`, for example `{"items":[{"assetId":"<id>","x":0.1,"z":0,"targetNodeId":"<table node id>"}]}`. Inspect the result for each item and run `verify_scene`.
+- `move_node` currently refuses an item resting on another item. Move its host, or delete and place the child again. Support for moving a child across a surface and checking its boundaries remains to be implemented.
 - On a host with script compilation, build a floor object with `add_object`. Use `save_workspace_item` with `{"nodeId":"<returned node id>","name":"Display table"}` to list its base model. The saved copy is static, uses the compiled dimensions and a generic icon, and omits placement, children, script and scene paint. Use the returned `assetId` in other projects.
 - The standalone editor and MCP must share the database path, its `.items` directory of listings and its `.artifacts` directory of immutable bytes. Keep all three together when moving data. Unlisting is separate from reclaiming disk space.
 

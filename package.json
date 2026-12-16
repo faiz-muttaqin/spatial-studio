@@ -11,6 +11,7 @@
     "format:check": "biome format",
     "check": "biome check",
     "checks": "bun run check && bun run check-types",
+    "verify:workspace-items": "bash scripts/verify-workspace-items.sh",
     "check:fix": "biome check --write",
     "check-types": "turbo run check-types",
     "i18n:check": "bun scripts/i18n.ts check",
