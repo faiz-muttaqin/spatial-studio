@@ -1,0 +1,10 @@
+ezdxf==1.4.5
+fonttools==4.69.1
+mapbox-earcut==2.0.0
+numpy==2.5.5
+pillow==13.0.0
+pyparsing==3.3.4
+rtree==1.4.1
+scipy==1.18.1
+trimesh==5.2.5
+typing_extensions==4.16.0

@@ -36,4 +36,4 @@ Acceptance for a future implementation includes automated import fixtures, unit 
 
 ## Follow-up benchmark
 
-See [agent handoff and asset-budget experiments](MODEL-IMPORT-BENCHMARK-NEXT.md) for the next research spike. These are proposed tests, not measured results; production limits remain unchanged.
+[Agent handoff and asset-budget experiments](MODEL-IMPORT-BENCHMARK-NEXT.md) proposed the next research spike; its results are in [MODEL-IMPORT-BENCHMARK-FOLLOWUP.md](MODEL-IMPORT-BENCHMARK-FOLLOWUP.md): OpenCADStudio, acadrust and OCCT built and measured on real DWG/STEP solids against an independent ground truth, asset-size tiers measured up to 256 MiB, and glTF-Transform/gltfpack/Draco/KTX2 measured for fidelity and editor-schema compatibility. Production limits remain unchanged.

@@ -1,0 +1,15 @@
+{"mode":"import","file":"BoomBox__gt-copy.glb","ok":true,"fetch_ms":720,"parse_ms":875,"first_frame_ms":357,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"viewer","file":"BoomBox__gt-copy.glb","ok":true,"fetch_ms":181,"parse_ms":210,"first_frame_ms":231,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"import","file":"BoomBox__gp-keep.glb","ok":true,"fetch_ms":222,"parse_ms":210,"first_frame_ms":191,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"viewer","file":"BoomBox__gp-keep.glb","ok":true,"fetch_ms":88,"parse_ms":198,"first_frame_ms":192,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"import","file":"BoomBox__gt-draco.glb","ok":false,"error":"page.evaluate: Error: THREE.GLTFLoader: No DRACOLoader instance provided."}
+{"mode":"viewer","file":"BoomBox__gt-draco.glb","ok":true,"fetch_ms":129,"parse_ms":373,"first_frame_ms":226,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"viewer-cdn","file":"BoomBox__gt-draco.glb","ok":false,"error":"page.evaluate: TypeError: Failed to fetch"}
+{"mode":"import","file":"BoomBox__gt-meshopt.glb","ok":false,"error":"page.evaluate: Error: THREE.GLTFLoader: setMeshoptDecoder must be called before loading compressed files"}
+{"mode":"viewer","file":"BoomBox__gt-meshopt.glb","ok":true,"fetch_ms":189,"parse_ms":213,"first_frame_ms":267,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"import","file":"BoomBox__gp-keep-cc.glb","ok":false,"error":"page.evaluate: Error: THREE.GLTFLoader: setMeshoptDecoder must be called before loading compressed files"}
+{"mode":"viewer","file":"BoomBox__gp-keep-cc.glb","ok":true,"fetch_ms":87,"parse_ms":289,"first_frame_ms":216,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"import","file":"BoomBox__gp-ktx2-etc1s.glb","ok":false,"error":"page.evaluate: Error: THREE.GLTFLoader: setKTX2Loader must be called before loading KTX2 textures"}
+{"mode":"viewer","file":"BoomBox__gp-ktx2-etc1s.glb","ok":true,"fetch_ms":9,"parse_ms":669,"first_frame_ms":93,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"import","file":"BoomBox__gt-webp.glb","ok":true,"fetch_ms":48,"parse_ms":117,"first_frame_ms":257,"triangles":6036,"draw_calls":1,"textures":5}
+{"mode":"viewer","file":"BoomBox__gt-webp.glb","ok":true,"fetch_ms":14,"parse_ms":193,"first_frame_ms":214,"triangles":6036,"draw_calls":1,"textures":5}
