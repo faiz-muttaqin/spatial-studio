@@ -2,6 +2,8 @@
 
 Status: design discussion and agent verification plan, not implementation or measured performance. Owner direction: single-login self-hosted Spatial Studio; reuse existing app, auth, MCP, SQLite where useful, persistent filesystem and workspace library. No new external database, broker, upload daemon or separate product. Deep Research was rate-limited; this document captures prior discussion and limited source inspection, not a completed independent research report.
 
+**Independent review:** See [ASSET-IMPORT-REVIEW.md](ASSET-IMPORT-REVIEW.md) for verified source audit, experiments, corrected decisions and blockers. That review supersedes illustrative claims below where they differ.
+
 ## Evidence and boundaries
 
 Base inspected: c494f832fa3d873bf5d519af7cd95818790a2dfe. [OBJECTS.md](OBJECTS.md) documents existing GLB/STL library, 16 MiB per file and converted GLB, shared database path plus .items listings and .artifacts immutable bytes, unlisting distinct from reclamation. Existing structural validation, bounds verification, aggregate quota and route tests have gaps. apps/editor/app/api/artifacts/[sha256]/route.ts uses DiskArtifactStore(resolveDefaultDatabasePath()), existing scene API guard, readBodyWithin (whole body buffered), and separate splat limit/concurrency guard. Do not generalize the splat exception or weaken scan/scene access. Audit actual SQLite schema, driver, migrations, process topology, storage and auth before selecting integration points. No schema audit or runtime benchmark was completed for this proposal.

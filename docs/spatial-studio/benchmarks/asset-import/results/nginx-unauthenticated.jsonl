@@ -1,0 +1,2 @@
+{"mode": "stream", "curlExit": 0, "result": "401 3014656 0.003426", "stderr": "", "peakNginxTempBytes": 0}
+{"mode": "buffered", "curlExit": 0, "result": "401 67108864 8.001862", "stderr": "", "peakNginxTempBytes": 66961408}

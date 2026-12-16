@@ -1,0 +1,78 @@
+TAP version 13
+# (node:12) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: capabilities are scoped, hashed, expiring and revocable
+ok 1 - capabilities are scoped, hashed, expiring and revocable
+  ---
+  duration_ms: 5.798873
+  type: 'test'
+  ...
+# Subtest: quota reservation is atomic and released only with safe terminal cleanup
+ok 2 - quota reservation is atomic and released only with safe terminal cleanup
+  ---
+  duration_ms: 2.248218
+  type: 'test'
+  ...
+# Subtest: expired lease can be reclaimed; old fencing token cannot finish
+ok 3 - expired lease can be reclaimed; old fencing token cannot finish
+  ---
+  duration_ms: 1.778963
+  type: 'test'
+  ...
+# Subtest: concurrent claims on separate processes produce one owner
+ok 4 - concurrent claims on separate processes produce one owner
+  ---
+  duration_ms: 57.443843
+  type: 'test'
+  ...
+# Subtest: running job cannot be cleaned and cancellation invalidates a late finish
+ok 5 - running job cannot be cleaned and cancellation invalidates a late finish
+  ---
+  duration_ms: 3.346239
+  type: 'test'
+  ...
+# Subtest: abandoned claim is recovered across database reopen
+ok 6 - abandoned claim is recovered across database reopen
+  ---
+  duration_ms: 2.553807
+  type: 'test'
+  ...
+# Subtest: converter process group can be terminated
+ok 7 - converter process group can be terminated
+  ---
+  duration_ms: 5.615158
+  type: 'test'
+  ...
+# Subtest: termination reaches a converter descendant in the same process group
+ok 8 - termination reaches a converter descendant in the same process group
+  ---
+  duration_ms: 34.322157
+  type: 'test'
+  ...
+# Subtest: rotation revokes old capability atomically and respects original scope
+ok 9 - rotation revokes old capability atomically and respects original scope
+  ---
+  duration_ms: 2.656371
+  type: 'test'
+  ...
+# Subtest: heartbeat refuses stale owners and expired leases
+ok 10 - heartbeat refuses stale owners and expired leases
+  ---
+  duration_ms: 1.726304
+  type: 'test'
+  ...
+# Subtest: invalid reservations and repeated enqueue do not duplicate state
+ok 11 - invalid reservations and repeated enqueue do not duplicate state
+  ---
+  duration_ms: 1.347916
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 202.420162

@@ -1,0 +1,22 @@
+{"test": "unauthorized-tus-create", "pass": true}
+{"test": "create", "pass": true}
+{"test": "first-chunk", "pass": true}
+{"test": "wrong-offset", "pass": true}
+{"test": "wrong-token", "pass": true}
+{"test": "offset-before-restart", "pass": true}
+{"test": "offset-after-restart", "pass": true}
+{"test": "resume", "pass": true}
+{"test": "offset-complete", "pass": true}
+{"test": "resumed-content-sha256", "pass": true}
+{"test": "interrupt-create", "pass": true}
+{"test": "interrupted-patch-offset", "pass": true}
+{"test": "observed-interrupted-offset", "offset": 262144, "bytesSent": 262144}
+{"test": "resume-interrupted-patch", "pass": true}
+{"test": "interrupted-patch-sha256", "pass": true}
+{"test": "race-create", "pass": true}
+{"test": "race-one-winner", "pass": true}
+{"test": "race-observed-statuses", "statuses": [409, 204]}
+{"test": "race-content-not-mixed", "pass": true}
+{"test": "native-wrong-hash", "pass": true}
+{"test": "native-wrong-hash-cleaned", "pass": true}
+{"test": "native-interrupted-cleaned", "pass": true}

@@ -1,0 +1,1 @@
+{"mode": "tus", "sizeBytes": 67108864, "concurrency": 2, "seconds": 0.704, "aggregateMiBs": 181.92, "result": [{"status": 200, "offset": 67108864, "fileId": "e251b29651e8703bc9092039b66b0fb8"}, {"status": 200, "offset": 67108864, "fileId": "b713b9e40466b689b3cb1b3a067cdb96"}], "stats": {"rss": 107118592, "peakRss": 108380160, "cgroupPeak": 196849664}, "verifiedFiles": 2}
