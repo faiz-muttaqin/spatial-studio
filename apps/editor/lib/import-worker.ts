@@ -8,12 +8,25 @@ import type { ImportWorkerOptions } from '@pascal-app/mcp/imports/worker'
  * queued jobs, which end `failed` with `isolation_unavailable` while conversion is disabled.
  */
 
-/** `PASCAL_IMPORT_WORKER=off` keeps the loop from starting. Unset (or `on`) starts it. */
+/** `PASCAL_IMPORT_WORKER=off` keeps the loop from starting. Unset, empty or `on` starts it. */
 export const IMPORT_WORKER_SETTING = 'PASCAL_IMPORT_WORKER'
 /** How long a SIGTERM or SIGINT waits for the loop's current step before the exit goes ahead. */
 export const DEFAULT_STOP_TIMEOUT_MS = 3000
-/** How long to wait before opening again when the start failed (a locked database, say). */
+/** The first wait before opening again after a failed start (a locked database, say). */
 export const DEFAULT_RETRY_MS = 60_000
+/** Each further failure doubles the wait, up to this, so a lasting fault logs once an hour. */
+export const DEFAULT_MAX_RETRY_MS = 60 * 60_000
+
+/** The wait before the next try: `first`, then doubled each time, never over `max`. */
+export const nextRetryMs = (previous: number | null, first: number, max: number) =>
+  previous === null ? first : Math.min(previous * 2, max)
+
+const formatDelay = (ms: number) =>
+  ms < 1000
+    ? `${ms} ms`
+    : ms < 60_000
+      ? `${Math.round(ms / 1000)} s`
+      : `${Math.round(ms / 60_000)} min`
 
 /** A started loop. `stop` lets its current step finish, stops claiming and closes the database. */
 export interface RunningImportWorker {
@@ -56,6 +69,7 @@ export interface StartImportWorkerOptions {
   holder?: object
   stopTimeoutMs?: number
   retryMs?: number
+  maxRetryMs?: number
 }
 
 const HANDLE = Symbol.for('spatial-studio.import-worker')
@@ -73,7 +87,8 @@ export function importWorkerSetting(env: NodeJS.ProcessEnv): 'on' | 'off' | 'inv
  * Starts the loop once per process and stops it on SIGTERM or SIGINT. Next may load the hook
  * again in one process (dev reloads), so the handle lives on `globalThis`. Returns null when the
  * setting is off, during `next build`, or when the setting is not understood (then it stays off).
- * Never throws: a failed start is logged and tried again `retryMs` later.
+ * Never throws: a failed start is logged and tried again, `retryMs` later, then at doubling
+ * intervals up to `maxRetryMs`.
  */
 export function startImportWorker(
   options: StartImportWorkerOptions = {},
@@ -119,6 +134,8 @@ function createHandle(
   const launch = options.launch ?? launchImportWorker
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS
   const retryMs = options.retryMs ?? DEFAULT_RETRY_MS
+  const maxRetryMs = options.maxRetryMs ?? DEFAULT_MAX_RETRY_MS
+  let delay: number | null = null
   let running: RunningImportWorker | null = null
   let opening: Promise<void> = Promise.resolve()
   let retry: ReturnType<typeof setTimeout> | null = null
@@ -133,11 +150,12 @@ function createHandle(
       },
       (error) => {
         if (stopping) return
-        log(`not started (${errorCode(error)}); trying again in ${Math.round(retryMs / 1000)} s`)
+        delay = nextRetryMs(delay, retryMs, maxRetryMs)
+        log(`not started (${errorCode(error)}); trying again in ${formatDelay(delay)}`)
         retry = setTimeout(() => {
           retry = null
           void open()
-        }, retryMs)
+        }, delay)
         retry.unref?.()
       },
     )
@@ -256,11 +274,26 @@ export async function launchImportWorker(
   }
 }
 
-/** An error's code (errno or SQLite) or class name: never its message, which may hold a path. */
-export function errorCode(error: unknown): string {
-  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown }
-  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code)) return code
-  return typeof name === 'string' && /^\w+$/.test(name) ? name : 'unknown'
+/** SQLite's own error strings ("database is locked", "unable to open database file"). */
+const PLAIN_REASON = /^[a-z][a-z ]{2,79}$/
+
+/**
+ * What went wrong, without anything a message may carry (paths, names): the error's code (errno,
+ * or SQLite's with its fixed error string), else its cause's, else its class name with the last
+ * clause of its message when that is plain words. The SQLite driver wraps a failed open in an
+ * Error with no code, ending its message with SQLite's reason.
+ */
+export function errorCode(error: unknown, depth = 0): string {
+  const { code, errstr, name, message, cause } = (error ?? {}) as Record<string, unknown>
+  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code))
+    return typeof errstr === 'string' && PLAIN_REASON.test(errstr) ? `${code}: ${errstr}` : code
+  if (cause !== undefined && depth < 4) {
+    const inner = errorCode(cause, depth + 1)
+    if (inner.includes(':') || /^[A-Z][A-Z0-9_]*$/.test(inner)) return inner
+  }
+  const kind = typeof name === 'string' && /^\w+$/.test(name) ? name : 'unknown'
+  const reason = typeof message === 'string' ? message.split(': ').at(-1) : undefined
+  return reason && PLAIN_REASON.test(reason) ? `${kind}: ${reason}` : kind
 }
 
 const PASSES = new Set([

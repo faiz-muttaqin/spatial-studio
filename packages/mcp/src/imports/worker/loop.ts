@@ -245,12 +245,16 @@ export class ImportWorker {
         lastReconcile = now
         if (full) lastFull = now
       }
+      // A stop during the reconcile found no wait to cut short: claim nothing more.
+      if (this.stopping) break
       try {
         const result = await this.runOnce()
         if (result.kind === 'ran') continue
       } catch (error) {
         report(error)
       }
+      // Checked again with no await before `wake` is set, so a stop never waits out `pollMs`.
+      if (this.stopping) break
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, this.pollMs)
         this.wake = () => {

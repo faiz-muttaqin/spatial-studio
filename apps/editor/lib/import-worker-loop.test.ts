@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ReconcileReport } from '@pascal-app/mcp/imports/queue'
+import { ImportQueue, type ReconcileReport } from '@pascal-app/mcp/imports/queue'
 import {
   type CreatedImportJob,
   ImportUploadStore,
@@ -40,7 +40,7 @@ afterEach(async () => {
   dir = ''
 })
 
-async function setUp(worker: ImportWorkerOverrides['worker'] = {}) {
+async function setUp(overrides: ImportWorkerOverrides = {}) {
   dir = mkdtempSync(join(tmpdir(), 'import-worker-'))
   const databasePath = join(dir, 'pascal.db')
   const clock = { now: Date.now() }
@@ -59,7 +59,10 @@ async function setUp(worker: ImportWorkerOverrides['worker'] = {}) {
       host: { on() {}, removeListener() {}, listenerCount: () => 0 } as unknown as HostProcess,
       log: (line) => logs.push(line),
       launch: (env, log) =>
-        launchImportWorker(env, log, { queue: { now }, worker: { pollMs: 5, ...worker } }),
+        launchImportWorker(env, log, {
+          queue: { now, ...overrides.queue },
+          worker: { pollMs: 5, ...overrides.worker },
+        }),
     })
     return handle?.ready
   }
@@ -79,6 +82,27 @@ async function declare(upload: ImportUploadStore) {
   expect(created.ok).toBe(true)
   return created as CreatedImportJob
 }
+
+/** A job declared and uploaded through the store: it comes back `queued`. */
+async function queuedJob(upload: ImportUploadStore) {
+  const created = await declare(upload)
+  const issued = created.uploads[0]
+  if (!issued) throw new Error('no upload issued')
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes)
+      controller.close()
+    },
+  })
+  const received = await upload.receiveUpload(issued.uploadId, issued.token, body, {
+    contentLength: bytes.byteLength,
+  })
+  expect(received.ok && received.job.state).toBe('queued')
+  return created
+}
+
+const attemptsOf = (db: Database, jobId: string) =>
+  db.query('SELECT state, failure_code FROM import_attempts WHERE job_id = ?').all(jobId)
 
 async function until(check: () => boolean, what: string, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs
@@ -147,7 +171,9 @@ test('a queued job ends failed(isolation_unavailable), then retention releases i
 
 test('the running reconciler expires an upload left past its expires_at', async () => {
   const reports: ReconcileReport[] = []
-  const { clock, store, start } = await setUp({ onReconcile: (report) => reports.push(report) })
+  const { clock, store, start } = await setUp({
+    worker: { onReconcile: (report) => reports.push(report) },
+  })
   const created = await declare(store)
   await start()
   await until(() => reports.length === 1, 'the first reconcile')
@@ -178,4 +204,115 @@ test('PASCAL_IMPORT_CONVERSION=enabled keeps the loop from starting, before the 
     code: 'PASCAL_IMPORT_CONVERSION',
   })
   expect(existsSync(databasePath)).toBe(false)
+})
+
+test('a stop during a reconcile claims nothing more', async () => {
+  let stopped: Promise<void> | undefined
+  let stopAsked = 0
+  const { clock, store, logs, start, inspect } = await setUp({
+    // The reconcile expires the abandoned upload below; the stop arrives in the middle of it.
+    queue: {
+      onStep: (step) => {
+        if (step !== 'reconcile:upload-expired' || stopped) return
+        stopAsked = Date.now()
+        stopped = handle?.stop()
+      },
+    },
+    worker: { pollMs: 5000 },
+  })
+  const abandoned = await declare(store)
+  const queued = await queuedJob(store)
+  clock.now = abandoned.job.expiresAt + 1
+  await start()
+  await until(() => stopped !== undefined, 'the reconcile to expire the upload')
+  await stopped
+  expect(Date.now() - stopAsked).toBeLessThan(1000)
+  expect(logs.at(-1)).toBe('stopped')
+  expect(store.getImportJob(abandoned.job.id)?.state).toBe('expired')
+  expect(store.getImportJob(queued.job.id)?.state).toBe('queued')
+  const db = inspect()
+  try {
+    expect(attemptsOf(db, queued.job.id)).toEqual([])
+  } finally {
+    db.close()
+  }
+})
+
+test('an idle stop resolves at once instead of waiting out the poll', async () => {
+  let stopped: Promise<void> | undefined
+  let stopAsked = 0
+  const { clock, store, logs, start } = await setUp({
+    queue: {
+      onStep: (step) => {
+        if (step !== 'reconcile:upload-expired' || stopped) return
+        stopAsked = Date.now()
+        stopped = handle?.stop()
+      },
+    },
+    worker: { pollMs: 5000 },
+  })
+  const abandoned = await declare(store)
+  clock.now = abandoned.job.expiresAt + 1
+  await start()
+  await until(() => stopped !== undefined, 'the reconcile to expire the upload')
+  await stopped
+  // Before the fix the loop went on to wait out its 5 s poll, past the hook's 3 s budget.
+  expect(Date.now() - stopAsked).toBeLessThan(1000)
+  expect(logs.at(-1)).toBe('stopped')
+})
+
+test('one conversion slot: a live lease held by another process keeps the loop from claiming', async () => {
+  const { databasePath, clock, store, logs, start, inspect } = await setUp()
+  const first = await queuedJob(store)
+  clock.now += 1000
+  const second = await queuedJob(store)
+  const other = await ImportQueue.open({ databasePath, now: () => clock.now })
+  try {
+    const claim = other.claimNext('other-process:1:abcd', 60_000, { reserveDisk: false })
+    expect(claim.kind === 'claimed' && claim.lease.jobId).toBe(first.job.id)
+
+    await start()
+    await until(() => logs.some((line) => line.startsWith('started')), 'the start')
+    // Dozens of polls go by; the slot stays taken, so the second job waits.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(store.getImportJob(second.job.id)?.state).toBe('queued')
+    const db = inspect()
+    try {
+      expect(attemptsOf(db, second.job.id)).toEqual([])
+    } finally {
+      db.close()
+    }
+
+    // Once the other attempt ends, the loop takes the second job.
+    expect(other.cancel(first.job.id).ok).toBe(true)
+    await until(() => store.getImportJob(second.job.id)?.state === 'failed', 'the second job')
+    expect(store.getImportJob(second.job.id)?.error?.code).toBe('isolation_unavailable')
+  } finally {
+    other.close()
+  }
+})
+
+test('stopping closes the database', async () => {
+  const { databasePath, store: upload, logs, start } = await setUp()
+  upload.close()
+  store = null
+  // Leaving WAL mode needs every other connection to the database closed.
+  const leaveWal = () => {
+    const db = new Database(databasePath)
+    try {
+      db.exec('PRAGMA busy_timeout = 0')
+      return (db.query('PRAGMA journal_mode = DELETE').get() as { journal_mode: string })
+        .journal_mode
+    } catch (error) {
+      return (error as { code?: string }).code ?? 'error'
+    } finally {
+      db.close()
+    }
+  }
+  await start()
+  await until(() => logs.some((line) => line.startsWith('started')), 'the start')
+  expect(leaveWal()).not.toBe('delete')
+  await handle?.stop()
+  expect(logs.at(-1)).toBe('stopped')
+  expect(leaveWal()).toBe('delete')
 })

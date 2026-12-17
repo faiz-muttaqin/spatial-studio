@@ -6,6 +6,7 @@ import {
   errorSummary,
   type HostProcess,
   type LaunchImportWorker,
+  nextRetryMs,
   type RunningImportWorker,
   reconcileSummary,
   startImportWorker,
@@ -156,12 +157,41 @@ describe('startImportWorker', () => {
     }
     const { logs, handle } = start({ launch, retryMs: 10 })
     await handle?.ready
-    expect(logs).toEqual(['not started (SQLITE_BUSY); trying again in 0 s'])
+    expect(logs).toEqual(['not started (SQLITE_BUSY); trying again in 10 ms'])
     await tick(30)
     expect(loop.calls.launched).toBe(1)
     expect(logs.at(-1)).toStartWith('started')
     loop.release()
     await handle?.stop()
+  })
+
+  test('a start that keeps failing is tried again at doubling intervals, up to a cap', async () => {
+    let attempts = 0
+    const launch: LaunchImportWorker = async () => {
+      attempts++
+      throw new Error(
+        'SQLite requires Bun or a Node runtime with node:sqlite support. Failed to open /data/pascal.db: unable to open database file',
+      )
+    }
+    const { logs, handle } = start({ launch, retryMs: 5, maxRetryMs: 20 })
+    const failures = () => logs.filter((line) => line.startsWith('not started'))
+    for (let i = 0; i < 400 && failures().length < 5; i++) await tick(5)
+    await handle?.stop()
+    const reason = 'not started (Error: unable to open database file); trying again in'
+    expect(failures().slice(0, 5)).toEqual([5, 10, 20, 20, 20].map((ms) => `${reason} ${ms} ms`))
+    const after = attempts
+    await tick(50)
+    expect(attempts).toBe(after) // the stop cancelled the pending retry
+  })
+
+  test('the retry schedule doubles from the first wait to the cap', () => {
+    const waits: number[] = []
+    let wait: number | null = null
+    for (let i = 0; i < 8; i++) {
+      wait = nextRetryMs(wait, 60_000, 3_600_000)
+      waits.push(wait)
+    }
+    expect(waits.map((ms) => ms / 60_000)).toEqual([1, 2, 4, 8, 16, 32, 60, 60])
   })
 
   test('a stop during the start stops the loop as soon as it has opened', async () => {
@@ -189,6 +219,20 @@ describe('logging', () => {
     expect(errorCode(Object.assign(new Error('/data/x: gone'), { code: 'ENOENT' }))).toBe('ENOENT')
     expect(errorCode(new TypeError('a path /data/secret'))).toBe('TypeError')
     expect(errorCode('text')).toBe('unknown')
+    // The SQLite driver wraps a failed open: keep SQLite's reason, drop the path.
+    expect(
+      errorCode(
+        new Error(
+          'SQLite requires Bun or a Node runtime with node:sqlite support. Failed to open /data/pascal.db: unable to open database file',
+        ),
+      ),
+    ).toBe('Error: unable to open database file')
+    // node:sqlite errors carry SQLite's fixed error string.
+    expect(errorCode({ code: 'ERR_SQLITE_ERROR', errstr: 'database is locked' })).toBe(
+      'ERR_SQLITE_ERROR: database is locked',
+    )
+    expect(errorCode(new Error('start failed', { cause: { code: 'EACCES' } }))).toBe('EACCES')
+    expect(errorCode(new Error('failed: /data/x', { cause: new Error('/data/y') }))).toBe('Error')
     expect(errorCode(null)).toBe('unknown')
   })
 
