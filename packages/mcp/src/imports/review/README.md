@@ -1,4 +1,4 @@
-# Import review (phase 5): admission and previews
+# Import review (phase 5): admission, previews and publication
 
 What happens to an attempt's outputs before its job reaches `review_ready`. The supervisor calls
 `reviewOutputs` once the converter's process tree has stopped and `result.json` and every output
@@ -39,8 +39,16 @@ memory belongs to its container. It is exported on its own subpath,
 `@pascal-app/mcp/imports/review/scene-view`, so that nothing else pulls in the browser driver.
 
 **Not wired yet.** The editor's worker starts without a renderer, so every preview is recorded
-missing with `renderer_unavailable`. Drawing previews needs a Chromium and the built scene page in
-the process that runs the worker, which the editor's image does not have.
+missing with `renderer_unavailable`, and an item is published with the library's generic picture.
+Drawing previews needs a Chromium and the built scene page in the process that runs the worker,
+which the editor's image does not have.
+
+## The view (`view.ts`)
+
+`importReview` is what `get_import_job` and `GET /api/imports/<job>` show as `review` once a job
+reached review: the published item's id, and per model its path, role, size, hash, whether
+publication lists it and its preview's state, never a path on disk. The models are empty once
+retention has released them.
 
 ## The record (`record.ts`)
 
@@ -53,3 +61,38 @@ the job to `review_ready`.
 The converter could write anywhere in its attempt directory until it stopped, so whatever is at
 `review.json` or `previews/` is removed first, without following links, and the server's files are
 created exclusively.
+
+## Publication (`publish.ts`)
+
+`publishImportJob(queue, library, jobId)` moves a job `review_ready → publishing → published` and
+lists its model in the workspace library: the existing `.items` listings and `.artifacts`
+immutable bytes beside the database (`WorkspaceItems`), never a directory of its own. The editor's
+`POST /api/imports/<job>/publish` and MCP `publish_import_job` both call it and answer the same
+refusals: `not_found`, `not_publishable` (with the state), `publish_in_progress` and
+`publish_failed` (with the state the job went back to).
+
+1. One guarded move claims the job. Of two callers one publishes and the other is told it is in
+   progress; a cancel or an expiry that came first leaves nothing to publish, and once the job is
+   `publishing`, neither can take it.
+2. The files are read back and checked again: the review record against its recorded hash, the
+   model it marks for publication against both recorded hashes and admitted again, its preview as
+   the item's picture when it is ready, recorded and at most 256 KiB. The item is sized from the
+   model's bounds, base centred, and named after the primary file. A file gone, changed or refused
+   ends the job `failed`; a library that cannot be written (a full disk) puts it back in review.
+3. The library writes the bytes under their hash, then the listing by an atomic rename. The item's
+   id is a hash of the model's bytes and its listing, which the reviewed files fix, so writing it
+   again rewrites the same entry: a retry never makes a second item.
+4. A second guarded move records the job `published` with the item's id.
+
+A crash leaves the job `publishing`; housekeeping returns it to `review_ready` after 30 minutes and
+publishing again finishes it, onto the same entry. The tests kill a separate process at each step
+and check that exactly one item results, holding the admitted bytes.
+
+## Retention
+
+Housekeeping already applies the lifecycle's retention once a job is published, cancelled or
+expired: under the default `ephemeral` retention every file of the job goes (the source, the
+attempts, the outputs and previews), `retain-source` keeps the source and `retain-all` everything,
+and the rows stay as the compact record. Publication tidies the job at once rather than at the next
+reconcile, with the same swap-proof deletes; a crash before that is caught by the next reconcile.
+The published item lives in the library, outside the imports root, and nothing here removes it.

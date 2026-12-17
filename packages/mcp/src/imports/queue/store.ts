@@ -50,6 +50,9 @@ export type ImportStep =
   | 'reconcile:file-missing'
   | 'reconcile:removing'
   | 'reconcile:removal-verified'
+  | 'publish:claimed'
+  | 'publish:listed'
+  | 'publish:committed'
 
 export interface ImportQueueOptions {
   databasePath: string

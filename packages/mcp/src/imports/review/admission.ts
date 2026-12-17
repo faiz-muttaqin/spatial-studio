@@ -113,25 +113,41 @@ export function admitModels(
     }
   const admitted: AdmittedModel[] = []
   for (const model of models) {
-    const label = `output ${model.path} (${model.role})`
-    const publishes = deliveries ? model.role !== 'master' : true
-    if (model.mediaType !== GLB_MEDIA_TYPE)
-      return {
-        ok: false,
-        code: 'converter_output_invalid',
-        detail: `${label} is ${JSON.stringify(model.mediaType)}, not ${GLB_MEDIA_TYPE}`,
-      }
-    const inspection = inspectEmbeddedGlb(model.data, admissionBudget(model.role, publishes))
-    if (!inspection.ok || !inspection.measured)
-      return {
-        ok: false,
-        code: refusalCode(inspection.issues),
-        detail: `${label}: ${inspection.issues.map((i) => `${i.code}: ${i.detail}`).join('; ')}`,
-      }
-    const bounds = glbBounds(model.data)
-    if (typeof bounds === 'string')
-      return { ok: false, code: 'converter_output_invalid', detail: `${label}: ${bounds}` }
-    admitted.push({
+    const one = admitModel(model, deliveries ? model.role !== 'master' : true)
+    if (!one.ok) return one
+    admitted.push(one.model)
+  }
+  return { ok: true, models: admitted }
+}
+
+/**
+ * Admits one model output: a self-contained GLB within its ceilings (`admissionBudget`), with
+ * bounds a library item can be sized from. Publication checks its file again with this.
+ */
+export function admitModel(
+  model: ModelOutput,
+  publishes: boolean,
+): { ok: true; model: AdmittedModel } | ({ ok: false } & Refusal) {
+  const label = `output ${model.path} (${model.role})`
+  if (model.mediaType !== GLB_MEDIA_TYPE)
+    return {
+      ok: false,
+      code: 'converter_output_invalid',
+      detail: `${label} is ${JSON.stringify(model.mediaType)}, not ${GLB_MEDIA_TYPE}`,
+    }
+  const inspection = inspectEmbeddedGlb(model.data, admissionBudget(model.role, publishes))
+  if (!inspection.ok || !inspection.measured)
+    return {
+      ok: false,
+      code: refusalCode(inspection.issues),
+      detail: `${label}: ${inspection.issues.map((i) => `${i.code}: ${i.detail}`).join('; ')}`,
+    }
+  const bounds = glbBounds(model.data)
+  if (typeof bounds === 'string')
+    return { ok: false, code: 'converter_output_invalid', detail: `${label}: ${bounds}` }
+  return {
+    ok: true,
+    model: {
       path: model.path,
       role: model.role,
       bytes: model.data.byteLength,
@@ -139,9 +155,8 @@ export function admitModels(
       publishes,
       measured: inspection.measured,
       bounds,
-    })
+    },
   }
-  return { ok: true, models: admitted }
 }
 
 // ---------------------------------------------------------------- bounds

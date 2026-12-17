@@ -128,6 +128,7 @@ export const EXPECTED_OPENAI_TOOL_ANNOTATIONS = {
   get_import_job: policy(true, false, false),
   cancel_import_job: policy(false, true, false),
   reissue_import_upload: policy(false, true, false),
+  publish_import_job: policy(false, false, false),
 } as const satisfies Record<string, ToolAnnotations>
 
 const exactKeys = (value: Record<string, unknown>, expected: readonly string[]): boolean => {

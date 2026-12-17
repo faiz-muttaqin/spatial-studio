@@ -1,6 +1,7 @@
 export {
   type AdmittedModel,
   admissionBudget,
+  admitModel,
   admitModels,
   type Bounds,
   GLB_MEDIA_TYPE,
@@ -24,11 +25,14 @@ export {
   type PreviewModel,
   type PreviewRenderer,
 } from './preview'
+export { type PublishResult, publishImportJob } from './publish'
 export {
   PREVIEW_DIR,
   REVIEW_FILE,
   type ReviewOptions,
   type ReviewRecord,
   ReviewRecordSchema,
+  readReviewRecord,
   reviewOutputs,
 } from './record'
+export { type ImportReviewView, importReview } from './view'

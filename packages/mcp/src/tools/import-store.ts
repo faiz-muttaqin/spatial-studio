@@ -1,8 +1,11 @@
+import { ImportQueue } from '../imports/queue'
 import {
   type ImportPrincipal,
   ImportUploadStore,
   type ImportUploadStoreOptions,
 } from '../imports/upload'
+import { resolveDefaultDatabasePath } from '../storage'
+import type { WorkspaceItems } from '../storage/workspace-items'
 
 /**
  * Who declares jobs through this server, recorded on each job as the editor records its own
@@ -34,6 +37,36 @@ export function importStoreOpener(
   return () => {
     if (!opening) {
       const attempt = ImportUploadStore.open(options)
+      opening = attempt
+      attempt.catch(() => {
+        if (opening === attempt) opening = null
+      })
+    }
+    return opening
+  }
+}
+
+/** What publication and the review view need: the queue's database and the workspace library. */
+export interface ImportReviewHost {
+  queue: ImportQueue
+  library: WorkspaceItems
+}
+
+/**
+ * Opens the import queue's database on first use, beside the same workspace library, and keeps it
+ * for the process; a failed open is retried on the next call. It runs no worker and no
+ * housekeeping: the editor's worker does both.
+ */
+export function importReviewOpener(options: {
+  env: NodeJS.ProcessEnv
+  library: WorkspaceItems
+}): () => Promise<ImportReviewHost> {
+  let opening: Promise<ImportReviewHost> | null = null
+  return () => {
+    if (!opening) {
+      const attempt = ImportQueue.open({
+        databasePath: resolveDefaultDatabasePath(options.env),
+      }).then((queue) => ({ queue, library: options.library }))
       opening = attempt
       attempt.catch(() => {
         if (opening === attempt) opening = null

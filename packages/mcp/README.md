@@ -151,6 +151,14 @@ bytes pass through it.
 - `cancel_import_job` cancels a job while it is `uploading` or `validating`. From `queued` on the
   job is the import worker's and cannot be cancelled here.
 - `reissue_import_upload` replaces the capability of a file whose body failed.
+- `publish_import_job` lists a `review_ready` job's model in the workspace library (the delivery
+  file, else the master), sized from its bounds, named after the primary file and with its preview
+  as its picture when one was drawn. It does so once: a published job answers its item again
+  (`already: true`), and a crash part way is finished by publishing again once housekeeping has
+  returned the job to review (30 minutes). The editor's `POST /api/imports/<job>/publish` is the
+  same operation with the same refusals. From review on, `get_import_job` shows `review`: the
+  converted models, each preview's state (`ready`, or `missing` with its reason) and the published
+  item's id.
 
 Limits are the editor's: 64 files and 16 MiB per file and per job. A queued job is processed only
 while the editor runs the import worker, and stays `queued` without one. Conversion is not enabled
