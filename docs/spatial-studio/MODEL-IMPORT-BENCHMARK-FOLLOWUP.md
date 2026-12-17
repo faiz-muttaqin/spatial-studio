@@ -12,8 +12,10 @@ every experiment below. All candidates and tools are pinned by commit, tag or lo
 [`benchmarks/model-import/followup/README.md`](benchmarks/model-import/followup/README.md) for exact
 build and run commands, `benchmarks/model-import/followup/results/*.jsonl` for every raw trial
 (one JSON object per run, including failures), and
-`benchmarks/model-import/followup/fixtures/references/*.json` + `.obj` for the independent ground
-truth used to score fidelity (never produced by a candidate under test).
+`benchmarks/model-import/followup/fixtures/references/*.json` for the specs of the independent
+ground truth used to score fidelity (never produced by a candidate under test). The reference
+meshes those specs point at are derived from third-party drawings whose licences could not be
+established, so they are regenerated at run time by `scripts/acis_truth.py` and are not in Git.
 
 Reused as baselines without rerunning: the existing Blender 5.0.1, dwg-rs and LibreDWG-WASM numbers
 in [MODEL-IMPORT-BENCHMARK.md](MODEL-IMPORT-BENCHMARK.md). New measurements below use the same
@@ -122,7 +124,7 @@ used in the table above. The fidelity numbers already reported for `example_2000
 direct, STEP→OCCT, and STL→three.js, all ≤0.0008 mm deviation) were already measured **on a real,
 AutoCAD-authored solid with two holed faces**, through every one of this report's three DWG
 routes. "Holes / multiple face loops" was closed by evidence already in hand; it only needed this
-correction to say so. See §9 for further, newly closed gaps from a second pass requested after
+correction to say so. See §8 for further, newly closed gaps from a second pass requested after
 this report's first publication.
 
 ### 1.4 Corpus-wide coverage (all 144 DWG/DXF files in the LibreDWG test-data tree)
@@ -207,6 +209,15 @@ target size budget would not. OpenCADStudio's own in-process tessellation (used 
 because the OCCT route re-parses and re-meshes geometry OpenCADStudio had already meshed once for
 its own STL.
 
+**Repeatability (measured across every suite, not only this one).** Across 109 repeated (case,
+output) pairs in `results/*-runs.jsonl`, 104 produced byte-identical output on every repeat and 5 did
+not: acadrust on `2007/ATMOS-DC22S.dwg` (3 distinct hashes in 3 runs, both at its default
+tolerance and at 0.1 mm) and on `2004/Surface.dwg` (5 in 5), and Blender on the packed-texture
+`textured-modifier` fixture (4 distinct hashes in 5 export runs, 3 in 3 comparison runs). Every STEP,
+OpenCADStudio and optimizer output was identical across repeats. The causes were not investigated
+(parallel iteration order in acadrust and image re-encoding in Blender are untested hypotheses).
+Converter determinism is therefore **unverified**, and nothing should rely on it (contract §7.3).
+
 OpenCADStudio consistently used ~150–260 MiB RSS even for the trivial `TS1.dwg` — this is the
 cost of starting the whole desktop-app binary (UI toolkit statics, i18n catalogs, font and icon
 tables baked in at compile time) in a process meant to also run headless, not a cost that scales
@@ -233,7 +244,7 @@ in `results/step-fidelity.jsonl`; the curved-surface cases show the expected mon
 | | fine | 221,662 | 0.010 mm | −0.016 % |
 | box/cylinder/plate/fillet (flat or single-curvature faces) | any tier | exact or near-exact | ≤0.56 mm at coarse, ≤0.07 mm at fine | within ±0.12 % at every tier |
 
-**FreeCAD and OCCT's own `occt-default` tier produced byte-identical triangle counts and fidelity
+**FreeCAD and OCCT's own `occt-default` tier produced identical triangle counts and fidelity
 numbers** on every fixture (both ultimately call OCCT's `BRepMesh_IncrementalMesh` with the same
 parameters; FreeCAD is a UI and Python layer over the same kernel, not an independent tessellator)
 — this is a useful fact for deployment choice: **there is no fidelity reason to run the much
@@ -263,8 +274,9 @@ No single candidate is unconditionally best; pick by what the drawing contains a
 - **For a `3DSOLID`/`REGION`/`BODY` DWG, with a tessellation tolerance explicitly set from the
   target size budget** (never the default): either **acadrust direct→GLB** (simplest pipeline,
   smallest process, MPL-2.0; weakest license-review burden) or **OpenCADStudio→STEP→OCCT**
-  (preserves exact B-rep as an intermediate artifact worth keeping, preserves assembly hierarchy
-  and per-part materials/colors, GPL-3.0 exposure from OpenCADStudio itself). Both were
+  (an exact B-rep as an intermediate artifact worth keeping; its STEP carried colour and layer for
+  `TS1`; GPL-3.0 exposure from OpenCADStudio itself; **whether DWG block nesting survives into its
+  STEP was not tested**). Both were
   dimensionally correct to well under the furniture target on every fixture scored here.
 - **If the drawing has non-solid 3D entities** (`SURFACE`, `MESH`, the `2004/Surface.dwg` case),
   acadrust is currently the only one of the three that converts it at all; OpenCADStudio's
@@ -611,8 +623,8 @@ encode cost belongs in an asynchronous/offline publish step, not a synchronous u
 | Input | Recommended pipeline | Why |
 | --- | --- | --- |
 | `.blend` | Isolated Blender worker, `export_apply=True` **plus** an explicit unit-scale-empty-parent step (prototype in `scripts/blender_export.py --unitfix`) **plus** `export_gn_mesh=True` or a `Realize Instances` authoring convention for Geometry Nodes. Always capture Blender's own stdout/stderr for missing-library and missing-image warnings; a zero exit code alone does not mean a complete scene. | Only Blender itself evaluates the full modifier/Geometry-Nodes/shape-key stack faithfully; every reader candidate (`@arcue/blend`, Assimp) is read-only and version-boundary-limited (§2.5). |
-| `.dwg` with a `3DSOLID`/`REGION`/`BODY` | acadrust direct→GLB **with an explicit chord tolerance** sized from the target triangle/byte budget, **or** OpenCADStudio→STEP, archived as the master, then OCCT→GLB at a tolerance sized the same way for delivery. Prefer the STEP path when hierarchy/per-part color/assembly structure matters; prefer acadrust direct when the drawing is a single part and simplicity/license footprint matters more. | Both were dimensionally correct on every scored fixture; neither is strictly better on every axis (§1.8). |
-| `.dwg` with non-solid 3D entities (`SURFACE`, `MESH`) | acadrust direct→GLB only, today. | OpenCADStudio's headless runner does not currently handle this entity mix (§1.4); dwg-rs produces no usable output either. |
+| `.dwg` with a `3DSOLID`/`REGION`/`BODY` | acadrust direct→GLB **with an explicit chord tolerance** sized from the target triangle/byte budget, **or** OpenCADStudio→STEP, archived as the master, then OCCT→GLB at a tolerance sized the same way for delivery. The STEP route's hierarchy guarantee is measured on STEP input (§1.7); whether OpenCADStudio carries a DWG's block nesting into its STEP was not tested, and acadrust's by-entity API gives top-level entities only (§8.1). Prefer acadrust direct when the drawing is a single part and simplicity/license footprint matters more. | Both were dimensionally correct on every scored fixture; neither is strictly better on every axis (§1.8). |
+| `.dwg` with non-solid 3D entities (`SURFACE`, `MESH`) | acadrust direct→GLB only, today. | OpenCADStudio's headless runner could not open the one such drawing and exited 0 (§1.4); it is **not** a fallback here. dwg-rs produced no usable output either. |
 | `.dwg` that is 2D only, or pre-R13/unsupported-version | LibreDWG `dwg2dxf` for inspection/DXF export; no 3D path applies. | Matches the original report's recommendation; unchanged. |
 | `.step`/`.stp` | OCCT direct (`STEPCAFControl_Reader` → `BRepMesh_IncrementalMesh` → `RWGltf_CafWriter`), tolerance sized from budget. Use FreeCAD only when a feature beyond raw tessellation (sketches, constraints, its own additional format support) is actually needed — it produces identical meshes to OCCT's default tier at several times the process weight (§1.7). | Direct, smallest, fastest, and already preserves hierarchy/color/pivots end to end. |
 | `.stl` | Unchanged from the shipped behavior (three.js `STLLoader` → Z-up rotation → `GLTFExporter`), confirmed still correct here as the fallback used inside the DWG STL-intermediate route. | Already production code; no change recommended. |
@@ -620,28 +632,27 @@ encode cost belongs in an asynchronous/offline publish step, not a synchronous u
 
 ## 6. Recommended asset budgets
 
-These are *proposed* numbers for a future, reviewed implementation of the tiered
-source/master/delivery architecture NEXT.md describes — not a change to any shipped constant.
-They are sized from the measurements in §3 and §4, not guessed:
-
-| Tier | Byte budget | Other dimensions | Rationale |
-| --- | --- | --- | --- |
-| **Source** (original `.blend`/`.dwg`/`.step`, kept for provenance) | No byte cap *by this pipeline*; bound only by the existing per-artifact store/quota architecture NEXT.md proposes. | n/a | Nothing about source retention changed here; the 2007 ATMOS DWG used in this report is itself ~0.46 MB, dwarfed by its own converted output. |
-| **Master** (full-detail converted candidate: exact STEP B-rep, or an un-decimated GLB) | Up to 64 MiB, **only if** a concurrency guard (§3.3) ships first. | Texture ≤ 4096×4096 per image. Node count unbounded (only the delivery tier needs a node cap, since scene-graph parse cost (§3.4) only matters on the hot load path). | 64 MiB measured safe at 2 concurrent uploads inside today's 2 GiB container (811 MiB peak); 128 MiB measured to cost 7–8 s per upload at 2 concurrent, still inside memory but a worse user-facing latency; 256 MiB measured to OOM the container at only 2 concurrent. |
-| **Desktop delivery** | 16 MiB (unchanged) | Triangles: soft target ≤ 300,000 (well under the 1M-triangle fixture's measured 27–45 ms headless browser frame cost even uncompressed); texture ≤ 2048×2048 per image; nodes ≤ 20,000 (the 200,000-node fixture cost 2.1 s parse for essentially no geometry; a tenth of that is a reasonable ceiling pending a real device measurement). | Matches the shipped cap; nothing here argues for raising it without the guard above. |
-| **Mobile delivery** | 8 MiB (proposed, not measured on a real device — no real-device test ran in this session; this number is an engineering placeholder, say so to anyone who ships it) | Triangles: soft target ≤ 100,000; texture ≤ 1024×1024 per image; nodes ≤ 5,000. | No Android/iOS device test occurred in this session, unlike the real-device work recorded elsewhere in STATUS.md for scan features; treat every number in this row as **unverified** until a real-device load test runs, exactly as NEXT.md asked when it said "Emulator is not real-device evidence" and "no claim of device performance if unavailable." |
+**Superseded by [MODEL-IMPORT-CONVERTER-CONTRACT.md §5](MODEL-IMPORT-CONVERTER-CONTRACT.md#5-profiles-and-hard-budgets).**
+The table that stood here was wrong in two ways and is not reproduced: it gave the source tier "no
+byte cap by this pipeline", and the master tier "node count unbounded". Both left a hostile or
+merely large file free to exhaust a worker, and the review of PR #34 flagged the second. The
+contract now sets hard ceilings for source (64 MiB per file, 128 MiB per bundle, 64 files), for
+master and delivery bytes, triangles, nodes, primitives, materials, image side, total image pixels
+and decoded texture and geometry bytes, each labelled measured, extrapolated or provisional. The
+measurements that fix them (§3.3 upload tiers, §3.4 browser load) are unchanged and remain in this
+document.
 
 ## 7. Explicitly untested or blocked
 
 - Any real mobile/Android or iOS device load test (desktop headless Chromium only, §3.4).
 - Solidcore as a standalone DWG/DXF reader (it has none; see §1.1).
-- No DWG/DXF in the available corpus (144 files, nor the hand-authored fixtures in §9) contains a
+- No DWG/DXF in the available corpus (144 files, nor the hand-authored fixtures in §8) contains a
   real external reference (`XREF`); confirmed absent by checking every `BLOCK_RECORD.is_xref` flag
   with ezdxf across the full 318-file corpus, not assumed from a text search. External-reference
   handling by any candidate remains completely untested.
 - Whether OpenCADStudio's own headless `STEPOUT` preserves a DWG's nested `BLOCK`/`INSERT`
   hierarchy through to the STEP file was not retested in this pass (it was not rebuilt here, a
-  deliberate cost/value call — see §9). The STEP route's hierarchy-preservation capability is
+  deliberate cost/value call — see §8). The STEP route's hierarchy-preservation capability is
   proven on an OCCT-authored STEP assembly (§1.7), not on a block-hierarchy DWG converted via
   OpenCADStudio specifically.
 - HOOPS Exchange, ODA, CAD Exchanger, Spatial 3D InterOp: no lawful evaluation access was already
@@ -779,6 +790,8 @@ See [`benchmarks/model-import/followup/README.md`](benchmarks/model-import/follo
 exact image digests, pinned commits/lockfiles, and the commands behind every table above. Every
 script referenced is under `benchmarks/model-import/followup/{env,scripts}`; every raw trial is
 under `benchmarks/model-import/followup/results/*.jsonl`; reference meshes and small renders are
-under `benchmarks/model-import/followup/fixtures/references` and `results/renders`. Large generated
+under `benchmarks/model-import/followup/fixtures/references` (specs only) and `results/renders`
+(only renders of generated or CC0 geometry). Large generated
 fixtures (the 4K texture, the 1M-triangle mesh, the DWG corpus, built converter binaries) are not
-committed; the README names where they come from and how to regenerate them byte-for-byte.
+committed; the README names where they come from and how to regenerate them. Regenerating is not claimed to
+be byte-identical.

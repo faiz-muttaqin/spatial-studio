@@ -3,8 +3,9 @@
 See [MODEL-IMPORT-BENCHMARK-FOLLOWUP.md](../../../MODEL-IMPORT-BENCHMARK-FOLLOWUP.md) for the
 results and analysis. This directory holds the harness: `env/` (Dockerfiles and the C/C++ sources
 they build), `scripts/` (every Python/JS runner, versioned so it belongs in Git), `fixtures/`
-(generators plus small, regeneratable or license-clear artifacts), and `results/*.jsonl` (every
-raw trial this report cites, one JSON object per line, failures included).
+(generators, plus small reference specs and a few renders whose provenance is listed under
+"Fixture provenance and licenses" below), and `results/*.jsonl` (every raw trial this report
+cites, one JSON object per line, failures included).
 
 Everything ran on a disposable work directory (`$W` below) with this layout, never under the
 repository itself:
@@ -145,9 +146,43 @@ trial is not repeated.
 
 Built binaries (`OpenCADStudio`, `dwg2glb`, `dwgread`/`dwg2dxf`, `measure`, `gltfpack-native`),
 the full LibreDWG test-data checkout, the generated 4K-texture and 1M-triangle `.blend`/`.glb`
-fixtures, and the full 144-file DWG corpus are all regeneratable byte-for-byte from the pinned
-commits/digests and generator scripts above and are not in Git. The small reference meshes
-(`fixtures/references/*.obj`, each a few KB, derived from the LibreDWG test-data's own
-AutoCAD-authored ACIS solids via `scripts/acis_truth.py`) and the comparison renders
-(`results/renders/*.png`, produced in this session from generated or CC0-1.0 fixtures) are
-committed, since they are small and license-clear.
+fixtures, the generated STEP fixtures and the 144-file DWG corpus are **regenerable from the pinned
+commits, digests and generator scripts above; they are not in Git.** Regenerable does not mean
+byte-identical: OCCT's STEP writer embeds a timestamp, Blender and Docker builds are not
+bit-reproducible here, and acadrust's own output is not byte-stable on some inputs (see
+MODEL-IMPORT-BENCHMARK-FOLLOWUP.md §1.6). Nothing in this research verified byte-identical
+rebuilds of any binary or fixture, and none should be assumed.
+
+Nothing derived from a third-party drawing is committed except aggregate facts about it (file
+names, hashes, entity counts, timings, scores). The ground-truth reference meshes that
+`scripts/acis_truth.py` derives from the corpus drawings, and renders of corpus-derived output,
+are produced at run time under `$W/out/` and were removed from Git because the drawings' own
+licenses could not be established (below).
+
+## Fixture provenance and licenses
+
+| Committed artifact | Origin | Status |
+| --- | --- | --- |
+| `fixtures/references/*.json` (reference specs), `fixtures/references/nested-blocks.dxf`, `fixtures/make_*.py`, `fixtures/blender_gap_fixtures.py`, everything under `scripts/` and `env/` | Written for this research | Same license as the repository |
+| `results/renders/sphere-occt-*.png`, `dense-*.png` | Rendered from geometry generated here (an analytic sphere via OCCT; a UV sphere via Blender) | Original work; no third-party input |
+| `results/renders/boombox-*.png` | Rendered from Khronos glTF-Sample-Assets `BoomBox` at `6927e3f720516e33929f0361d564a2c075f4b3d2` | CC0-1.0 per that repository's `REUSE.toml` (the same assets OBJECTS.md's reference test already uses) |
+| `results/*.jsonl`, `results/*.json` | Measurements; they name corpus files and record their hashes, sizes and entity counts | Facts about third-party files, not copies of them |
+| LibreDWG `test/test-data` (not committed) | `LibreDWG/libredwg` at `bb17971e1952e9defc923abb54803447d0555d1f` | The repository is GPL-3.0-or-later (`COPYING`). **No per-file license or provenance statement exists for the test drawings**, and they are visibly of mixed origin (for example a third-party product drawing, `ATMOS-DC22S.dwg`). Treat them as research inputs to fetch and use locally, not as redistributable fixtures |
+| Removed from Git: 16 `fixtures/references/*.obj` meshes and 3 `results/renders/cone-*.png` | Derived from `TS1.dwg`, `Cone.dwg` and `example_*.dwg` | Removed because redistribution rights are unverified. The geometry is a handful of primitive solids, so the practical risk is low, but "low" is not "cleared". Regenerate with `scripts/acis_truth.py` |
+| Khronos `Avocado.glb`, `BoomBox.glb`, Blender legacy fixtures from Assimp's test corpus | Fetched locally | Not committed. Khronos samples are CC0-1.0; the Assimp BLEND fixtures are test data in a BSD-3-Clause repository and were not redistributed here |
+
+## Dependency licenses (from the committed lockfiles and `cargo metadata`, not from memory)
+
+| Component | Result |
+| --- | --- |
+| `env/gltf/package-lock.json` (203 packages) | 155 MIT, 16 Apache-2.0, 10 ISC, 5 BlueOak-1.0.0, 1 each BSD-3-Clause/BSD-2-Clause/0BSD, and **14 `@img/sharp-*` packages that are LGPL-3.0-or-later (or Apache-2.0 AND LGPL-3.0-or-later)**. They are optional native dependencies of `sharp`, which `@gltf-transform/cli` and `ndarray-pixels` (a dependency of `@gltf-transform/functions`) both require. Only the platform's own binary is installed (`@img/sharp-libvips-linux-x64` here) |
+| `env/browser/package-lock.json` | `playwright-core` Apache-2.0, `three` MIT |
+| acadrust 0.6.9, normal and build dependencies for Linux with the `export` feature (127 crates) | acadrust itself MPL-2.0; every other crate is permissive (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unlicense, 0BSD, BSL-1.0, plus Unicode-3.0 data in `unicode-ident`). No GPL, LGPL or AGPL anywhere in the graph |
+| OCCT 7.8.1 (Debian `libocct-*-7.8`) | LGPL-2.1 with an exception allowing embedding of header files, per the package's `copyright` file |
+| OpenCADStudio at `f9597f3d` | GPL-3.0-or-later; its transitive crates were not re-audited, so the application-level GPL governs anything built from it |
+| Blender 5.0.1 | GPL-3.0-or-later (not re-verified in this pass) |
+
+Redistribution obligations arise only if an image or binary containing a component is
+published. This fork builds on its own VM and the upstream release workflow is not used, so none
+arises today; if images are ever published, the sharp/libvips (LGPL-3.0), OCCT (LGPL-2.1),
+OpenCADStudio (GPL-3.0) and Blender (GPL-3.0) rows each need their own review first.
