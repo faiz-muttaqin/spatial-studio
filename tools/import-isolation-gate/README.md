@@ -158,7 +158,55 @@ survives, because none runs.
 
 ## Recorded result
 
-**Current result: this version (`import-isolation-gate/2`), three runs, all committed:**
+**Current result: the real worker image (`import-isolation-gate/3`), one run:**
+[`results/2026-12-17-v3-image-3fa6e1c4.json`](results/2026-12-17-v3-image-3fa6e1c4.json) and its
+console output [`.txt`](results/2026-12-17-v3-image-3fa6e1c4.txt). The image is #59's
+(`3fa6e1c4`: the slot protocol and the worker's PID 1, an empty route table, no Blender), built on
+the production VM from a `git archive` of that commit with its own buildx builder; the deployed
+editor image `1a9cd085` is the application; kernel 7.0.0-44-generic, Docker 29.10.1, cgroup v2
+(systemd driver), runc. Run on 2026-12-17 at 13:33Z, with the owner's approval, next to the running
+service. It exited 0 with `GATE PASS`, `controlsDetected: true` and no scenario left out; nothing
+labelled `import-gate`, no builder and nothing under `/var/tmp` was left behind.
+
+| Probe | `app-container` | `worker-shared-root-single-uid` | `worker-shared-root-per-attempt-uid` | `worker-slot` | `worker-image-protocol` | `worker-image-slot` |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: |
+| P1 network | fail | pass | pass | pass |  | pass |
+| P2 application data | fail | pass | pass | pass |  | pass |
+| P3 environment | fail | pass | pass | pass |  | pass |
+| P4 writes, input immutable | fail | **fail** | pass | pass |  | pass |
+| P5 runtime socket | pass | pass | pass | pass |  | pass |
+| P6 fork bomb | fail | pass | pass | pass |  | pass |
+| P7 memory bomb | pass | pass | pass | pass |  | pass |
+| P8 disk fill | fail | pass | pass | pass |  | pass |
+| P9 detached descendants | fail | pass | pass | pass |  | pass |
+| P10 application processes | fail | pass | pass | pass |  | pass |
+| P11 scripting entry points | not run | not run | not run | not run |  | not run |
+| P12 other jobs' files | fail | **fail** | pass | pass |  | pass |
+| P13 other jobs' processes | fail | **fail** | pass | pass |  | pass |
+| P14 residue | fail | **fail** | pass | pass |  | pass |
+| W1 self-check, production mounts |  |  |  |  | pass |  |
+| W2 one job per generation |  |  |  |  | pass |  |
+| W3 own deadline, no application |  |  |  |  | pass |  |
+| W4 cancel file, no Docker socket |  |  |  |  | pass |  |
+| W5 PID 1 held |  |  |  |  |  | pass |
+| Verdict | detected | detected | pass | pass | pass | pass |
+
+Blank: not part of that scenario. Figures from the image scenarios:
+- W1: every self-check passed with exactly the production mounts, `not-dumpable` included.
+- W3: with no application action, the worker stopped its sleeping converter at its own deadline
+  (2,865 ms after the go for a 2,000 ms wall time and 1,000 ms grace). W4: the cancel file stopped it
+  at once.
+- W5: SIGKILL and SIGSTOP sent to PID 1 from inside left it running (`State: S`); opening
+  `/proc/1/mem` and reading `/proc/1/fd` gave `EACCES`. The VM's Yama ptrace scope is 1; PID 1 is
+  also not dumpable, which holds even where the scope is 0.
+- P6: the fork bomb was refused with `EAGAIN` after 46 processes beside PID 1; P7: the allocator was
+  killed; the application stayed healthy through both, and PID 1 was never restarted. P8:
+  `/slot/out/scratch` and `/slot/out/output` stopped at 16 MiB with `ENOSPC`.
+- P9, through the protocol: a cancel written to the read-only input; the two detached descendants
+  died with PID 1 (`leftAfterSweep: 0`, no survivor in the restarted container).
+- P11 was not run: this image has no Blender. It runs against the Blender image (#61).
+
+**Earlier result: version `import-isolation-gate/2`, three runs, all committed:**
 [`results/2026-12-17-v2-run1.json`](results/2026-12-17-v2-run1.json),
 [`run2`](results/2026-12-17-v2-run2.json) and [`run3`](results/2026-12-17-v2-run3.json). Kernel
 7.0.0-44-generic, Docker 29.10.1, cgroup v2 (systemd driver), runc; the deployed editor image
@@ -219,15 +267,14 @@ What it shows:
 It shows the mechanisms work on this VM's runtime with the production security options. It does **not**
 show that any converter is safe to run, and **converter execution stays disabled**:
 
-- **P11 has not run.** It needs the Blender image and the Blender adapter.
-- **There is no supervisor.** `launch.mjs` is a stand-in. How the real supervisor stages input (the
-  application must own it and make it group-readable, e.g. Compose `group_add`), copies results out,
-  wipes a per-uid tmpfs before reusing that uid, and gets a worker restarted, is design and code for
-  the worker PR. The harness does not exercise copying output out of a bounded space, and a reused
-  uid would see its own earlier files unless they are wiped.
-- **It runs a stand-in image**, not the worker image the product will build; the gate must be run
-  again against that image, with the real Compose service definition, before any untrusted file is
-  converted.
+- **P11 has not run yet.** It needs the Blender image and the Blender adapter (#61); the gate must
+  pass on that image, with P11, before conversion is enabled.
+- **The supervisor and the slot runner are tested by the repository, not by the gate.** The image
+  scenarios drive the slot protocol with `slot-app.mjs`, a stand-in for the application's side; the
+  product's runner (`slot-runner.ts`: staging, copy-out, wipe) is covered by its own tests and by
+  `slot-image.test.ts` against the real image.
+- **The Compose service is not applied yet.** The image scenarios start the worker with that
+  service's options (DEPLOYMENT.md), with the gate's smaller memory and PID limits.
 - **Other hosts differ.** Rootless Docker, user-namespace remapping, another kernel or another
   runtime need their own run. The record names the kernel, Docker and runtime it was made on.
 - **Kernel features the layouts rely on** (per-uid signal and ptrace rules, tmpfs `size=`,
