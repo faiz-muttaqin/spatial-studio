@@ -1,0 +1,1 @@
+{"tmpfs":{"sizePerUploadMiB":256,"concurrency":2,"containerLimitMiB":512,"oomKilled":true,"exitCode":137},"diskFull":{"scratchMiB":4,"uploadMiB":16,"serverLog":"ENOSPC","httpStatus":400,"partialFilesAfter":0},"sandbox":{"command":"unshare --user --map-root-user --net --mount true","exitCode":1,"stderr":"Operation not permitted"}}
