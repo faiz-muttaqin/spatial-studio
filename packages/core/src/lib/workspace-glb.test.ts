@@ -151,13 +151,15 @@ describe('accessors must lie inside their views', () => {
     refused(b, 'accessor')
   })
 
-  test('an interleaved accessor needs (count - 1) strides plus one element', () => {
+  test('an interleaved accessor needs whole strides, as three maps them', () => {
+    // glTF 2.0 allows the last element unpadded ((count - 1) strides plus one element), but three's
+    // loader maps count × byteStride bytes and throws a RangeError on such a view.
     const b = new GlbBuilder()
-    const view = b.zeroView(2 * 32 + 12, { byteStride: 32 })
+    const view = b.zeroView(3 * 32, { byteStride: 32 })
     const position = b.accessor({ type: 'VEC3', count: 3, bufferView: view })
     b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
     accepted(b)
-    b.json.bufferViews[view].byteLength -= 4
+    b.json.bufferViews[view].byteLength = 2 * 32 + 12
     refused(b, 'accessor')
   })
 
@@ -625,6 +627,202 @@ describe('the loader allocation gate (contract 5.2.1)', () => {
     const badJoint = GlbBuilder.triangle()
     badJoint.json.skins = [{ joints: [7] }]
     refused(badJoint, 'reference')
+  })
+})
+
+describe('what the schema cannot see (review of PR #37)', () => {
+  test('a __proto__ key anywhere, which zod drops and the loader keeps', () => {
+    const b = GlbBuilder.triangle()
+    const hidden = b.accessor({ type: 'MAT4', count: 1, bufferView: null })
+    Object.defineProperty(b.json.meshes[0].primitives[0].attributes, '__proto__', {
+      value: hidden,
+      enumerable: true,
+    })
+    expect(new TextDecoder().decode(b.build())).toContain('"__proto__"')
+    refused(b, 'schema')
+  })
+
+  test('instancing on a node, listed in extensionsUsed or not', () => {
+    const b = GlbBuilder.triangle()
+    b.json.nodes[0].extensions = { EXT_mesh_gpu_instancing: { attributes: {} } }
+    refused(b, 'extension_unsupported')
+  })
+
+  test('the KHR name of meshopt compression', () => {
+    const b = GlbBuilder.triangle()
+    b.json.bufferViews[0].extensions = { KHR_meshopt_compression: {} }
+    refused(b, 'meshopt_not_supported')
+  })
+
+  test('glTF 1.0 animation parameters, which the loader resolves accessors through', () => {
+    const b = GlbBuilder.triangle()
+    const input = b.accessor({ type: 'SCALAR', count: 2 })
+    const output = b.accessor({ type: 'VEC3', count: 2 })
+    b.json.animations = [
+      {
+        channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+        samplers: [{ input, output }],
+        parameters: { [input]: output },
+      },
+    ]
+    refused(b, 'schema')
+  })
+
+  test('the checker answers, without throwing, for a million invalid entries', () => {
+    const b = GlbBuilder.triangle()
+    b.json.nodes[0].children = new Array(1_000_000).fill(-1)
+    expect(codes(b.build())).toEqual(['schema'])
+  })
+})
+
+describe('scenes and instances, as the loader builds them (review of PR #37)', () => {
+  const twoRoots = () => {
+    const b = GlbBuilder.triangle()
+    b.node({ mesh: 0 })
+    return b
+  }
+
+  test('each node is a scene root at most once, and only without a parent', () => {
+    const fine = twoRoots()
+    fine.json.scenes = [{ nodes: [0] }, { nodes: [1] }]
+    fine.json.scene = 1
+    accepted(fine)
+    const twice = twoRoots()
+    twice.json.scenes = [{ nodes: [0, 0] }]
+    refused(twice, 'node_graph')
+    const across = twoRoots()
+    across.json.scenes = [{ nodes: [0] }, { nodes: [0] }]
+    refused(across, 'node_graph')
+    const child = twoRoots()
+    child.json.nodes[0].children = [1]
+    child.json.scenes = [{ nodes: [0, 1] }]
+    refused(child, 'node_graph')
+    const missing = twoRoots()
+    missing.json.scenes = [{ nodes: [7] }]
+    refused(missing, 'reference')
+    const noDefault = twoRoots()
+    noDefault.json.scenes = [{ nodes: [0] }]
+    noDefault.json.scene = 1
+    refused(noDefault, 'reference')
+  })
+
+  test('scenes count as nodes', () => {
+    const b = GlbBuilder.triangle()
+    b.json.scenes = [{ nodes: [0] }, {}, {}]
+    expect(inspectEmbeddedGlb(b.build()).measured?.maxNodes).toBe(4)
+  })
+
+  test('primitives and triangles are counted per node that uses the mesh', () => {
+    const b = GlbBuilder.triangle()
+    for (let i = 0; i < 4; i++) b.node({ mesh: 0 })
+    const m = inspectEmbeddedGlb(b.build()).measured!
+    expect(m.maxPrimitives).toBe(5)
+    expect(m.maxTriangles).toBe(5)
+  })
+
+  test('a primitive material that does not exist', () => {
+    const b = GlbBuilder.triangle()
+    b.json.meshes[0].primitives[0].material = 0
+    refused(b, 'reference')
+    b.json.materials = [{}]
+    accepted(b)
+  })
+
+  test('sparse indices and values aligned to their component size', () => {
+    const b = new GlbBuilder()
+    const indices = b.zeroView(8)
+    const values = b.zeroView(12)
+    const position = b.accessor({
+      type: 'VEC3',
+      count: 3,
+      bufferView: null,
+      sparse: {
+        count: 1,
+        indices: { bufferView: indices, byteOffset: 1, componentType: U16 },
+        values: { bufferView: values },
+      },
+    })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    refused(b, 'accessor')
+    b.json.accessors[position].sparse.indices.byteOffset = 2
+    accepted(b)
+  })
+})
+
+// Exact figures, one term at a time, so that dropping any term of the loader figure fails a test.
+describe('loader array bytes, term by term', () => {
+  const loader = (b: GlbBuilder) => inspectEmbeddedGlb(b.build()).measured!.maxLoaderArrayBytes
+
+  test('declared accessors, the BIN chunk and each loaded view', () => {
+    // 36 declared + 36 BIN + one 36-byte view.
+    expect(loader(GlbBuilder.triangle())).toBe(36 + 36 + 36)
+  })
+
+  test('an image view', () => {
+    const b = GlbBuilder.triangle()
+    b.image(pngHeader(8, 8), 'image/png')
+    // The 64-byte header is in the BIN chunk and in its own view.
+    expect(loader(b)).toBe(36 + (36 + 64) + (36 + 64))
+  })
+
+  test('sparse index and value views', () => {
+    const b = new GlbBuilder()
+    const position = b.accessor({
+      type: 'VEC3',
+      count: 3,
+      bufferView: null,
+      sparse: {
+        count: 1,
+        indices: { bufferView: b.zeroView(4), componentType: U16 },
+        values: { bufferView: b.zeroView(12) },
+      },
+    })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    expect(loader(b)).toBe(36 + (4 + 12) + (4 + 12))
+  })
+
+  test('a sparse accessor in a strided view, copied over its whole slice', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(3 * 32, { byteStride: 32 })
+    const position = b.accessor({
+      type: 'VEC3',
+      count: 3,
+      bufferView: view,
+      sparse: {
+        count: 1,
+        indices: { bufferView: b.zeroView(4), componentType: U16 },
+        values: { bufferView: b.zeroView(12) },
+      },
+    })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    const binAndViews = 96 + 4 + 12
+    expect(loader(b)).toBe(36 + binAndViews + binAndViews + 3 * (32 - 12))
+  })
+
+  test('an interleaved normalized animation output, expanded over its slice per channel', () => {
+    const b = GlbBuilder.triangle()
+    const input = b.accessor({ type: 'SCALAR', count: 2 })
+    const view = b.zeroView(16, { byteStride: 8 })
+    const output = b.accessor({ type: 'VEC4', componentType: 5121, count: 2, bufferView: view })
+    b.json.accessors[output].normalized = true
+    b.json.animations = [
+      {
+        channels: [
+          { sampler: 0, target: { node: 0, path: 'rotation' } },
+          { sampler: 0, target: { node: 0, path: 'rotation' } },
+        ],
+        samplers: [{ input, output }],
+      },
+    ]
+    const binAndViews = 36 + 8 + 16
+    // Each channel: 2 elements × 8-byte stride ÷ 1-byte components, as 4-byte floats.
+    expect(loader(b)).toBe(36 + 8 + 8 + binAndViews + binAndViews + 2 * (16 * 4))
+  })
+
+  test('skin joints, repeats included', () => {
+    const b = GlbBuilder.triangle()
+    b.json.skins = [{ joints: [0, 0, 0] }]
+    expect(loader(b)).toBe(36 + 36 + 36 + 3 * (16 * 8 + 16 * 4))
   })
 })
 

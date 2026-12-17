@@ -158,6 +158,26 @@ describe('profiles', () => {
     ).toBe(true)
   })
 
+  test('a custom loader array ceiling cannot be below its decoded accessor ceiling', () => {
+    const low = { ...MASTER_BUDGET, maxLoaderArrayBytes: MASTER_BUDGET.maxDecodedAccessorBytes - 1 }
+    expect(CustomProfileSchema.safeParse({ ...custom, master: low }).success).toBe(false)
+    // Both figures are within the desktop ceilings, so only the ordering rule can refuse this.
+    const delivery = (maxLoaderArrayBytes: number) =>
+      CustomProfileSchema.safeParse({
+        ...custom,
+        delivery: {
+          tier: 'desktop',
+          budget: {
+            ...DESKTOP_DELIVERY_BUDGET,
+            maxDecodedAccessorBytes: 32 * MiB,
+            maxLoaderArrayBytes,
+          },
+        },
+      }).success
+    expect(delivery(32 * MiB)).toBe(true)
+    expect(delivery(16 * MiB)).toBe(false)
+  })
+
   test('tessellation has a lower bound and Draco cannot be requested', () => {
     const t = (linearDeflectionMm: number) =>
       CustomProfileSchema.safeParse({
@@ -325,5 +345,14 @@ describe('isolation report', () => {
       }).success,
     ).toBe(true)
     expect(IsolationReportSchema.safeParse({ ok: 'yes', checks: [] }).success).toBe(false)
+  })
+
+  test('ok agrees with the checks', () => {
+    const failing = { name: 'network', passed: false, detail: 'eth0 is up' }
+    const passing = { name: 'network', passed: true, detail: 'only lo' }
+    expect(IsolationReportSchema.safeParse({ ok: true, checks: [failing] }).success).toBe(false)
+    expect(IsolationReportSchema.safeParse({ ok: true, checks: [] }).success).toBe(false)
+    expect(IsolationReportSchema.safeParse({ ok: false, checks: [passing] }).success).toBe(false)
+    expect(IsolationReportSchema.safeParse({ ok: false, checks: [failing] }).success).toBe(true)
   })
 })

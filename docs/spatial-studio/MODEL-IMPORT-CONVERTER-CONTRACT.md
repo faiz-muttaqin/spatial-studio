@@ -205,6 +205,25 @@ It is never smaller than decoded accessor bytes, and both are reported. Animatio
 counted over every animation and bounded separately. A sampler input must be float scalars and an
 output float or normalized, as glTF 2.0 requires, so that no other conversion copy is possible.
 
+What the loader reads must be what is checked. An independent review of the admission PR (#37) built
+four files that passed while the loader built far more, because the schema check sees only the keys
+it models: a node's `EXT_mesh_gpu_instancing` (applied whether or not `extensionsUsed` lists it), the
+glTF 1.0 `parameters` of an animation (the loader still resolves sampler accessors through it), an
+attribute named `__proto__` (dropped by the schema, kept by the loader), and scenes, which the loader
+builds in full and in which it deep-clones any root it has already placed. So admission also:
+
+- reads extension names from the **raw** document, wherever they appear; refuses
+  `EXT_mesh_gpu_instancing` (`extension_unsupported`: its instance count is not bounded here) and both
+  meshopt names, as well as Draco and KTX2;
+- refuses any `__proto__` key and any animation `parameters`;
+- lets each node be a scene root at most once over all scenes, and only if it has no parent; counts
+  each scene as a node;
+- counts primitives and triangles **per node that uses the mesh** (the loader builds every instance),
+  not per mesh definition;
+- refuses what passes the glTF rules but cannot load: an interleaved accessor without whole strides
+  (the loader maps `count × byteStride` bytes), unaligned sparse indices or values, and a primitive
+  material that does not exist.
+
 The view copy was found while meeting the gate, and it is the larger gap: 64 one-element accessors,
 each in its own view over the same 32 KiB, declare 292 bytes and load to 2.1 MB, and 2,000 such
 views over 1 MiB would, by the same rule, load to about 2 GB from a 1 MiB file. Tests load every case above with the
@@ -666,7 +685,12 @@ executable, a script, a flag or a path. The adapter never builds a shell string.
 - **1.0 (revised again 2026-12-17, in the admission PR, before any producer or consumer shipped, so
   the version does not change):** the loader allocation gate of §5.2.1 is met: two output ceilings
   were added, animation channels and loader array bytes, with their definition; animation sampler
-  input and output types and skin joint references are now checked.
+  input and output types and skin joint references are now checked. After that PR's review, the
+  check reads extensions from the raw document, counts primitives and triangles per instance and
+  scenes as nodes, and refuses instancing, `__proto__` keys, glTF 1.0 animation parameters, reused
+  scene roots and files the loader cannot map; a manifest holds at most 4,096 entries, a path must be
+  well-formed Unicode, collisions follow case folding, and a custom loader-array ceiling cannot be
+  below its decoded-accessor ceiling.
 - **1.0 (revised 2026-12-17, before any implementation, so the version does not change):** decoded
   geometry bytes became *decoded accessor bytes* with a precise definition (§5.2.1), because the
   per-vertex formula ignored tangents, extra attribute sets, skinning and morph targets; one Draco,

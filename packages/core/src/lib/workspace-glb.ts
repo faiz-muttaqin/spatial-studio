@@ -23,8 +23,15 @@ const ALLOWED_REQUIRED_EXTENSIONS = new Set(['KHR_mesh_quantization'])
 const UNSUPPORTED_COMPRESSION = {
   KHR_draco_mesh_compression: 'draco_not_supported',
   EXT_meshopt_compression: 'meshopt_not_supported',
+  KHR_meshopt_compression: 'meshopt_not_supported',
   KHR_texture_basisu: 'ktx2_not_supported',
 } as const
+
+// Extensions three's GLTFLoader (0.187) implements that change what it builds in ways this check does
+// not bound. It applies a node's extension whether or not `extensionsUsed` lists it.
+const UNBOUNDED_EXTENSIONS: Record<string, string> = {
+  EXT_mesh_gpu_instancing: 'its instance count is not bounded here',
+}
 
 const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 } as const
 const TYPE_COMPONENTS = {
@@ -77,6 +84,7 @@ const primitive = z.object({
   attributes: z.object({ POSITION: index }).catchall(index),
   indices: index.optional(),
   mode: z.number().int().min(0).max(6).default(4),
+  material: index.optional(),
   targets: z.array(z.record(z.string(), index)).optional(),
   extensions,
 })
@@ -98,6 +106,8 @@ const document = z.object({
   textures: z.array(z.object({ extensions })).optional(),
   materials: z.array(z.unknown()).optional(),
   meshes: z.array(z.object({ primitives: z.array(primitive).nonempty() })).nonempty(),
+  scenes: z.array(z.object({ nodes: z.array(index).optional() })).optional(),
+  scene: index.optional(),
   nodes: z
     .array(
       z.object({
@@ -146,6 +156,7 @@ export type GlbIssueCode =
   | 'reference'
   | 'node_graph'
   | 'extension_required_unsupported'
+  | 'extension_unsupported'
   | 'draco_not_supported'
   | 'meshopt_not_supported'
   | 'ktx2_not_supported'
@@ -215,6 +226,39 @@ function loaderCopyBytes(model: GlbDocument, used: ReadonlySet<number>, binLengt
   return copies
 }
 
+/**
+ * What the schema below cannot see, because zod drops keys it does not know and an own `__proto__`
+ * key: every extension named anywhere in the document (the loader reads them wherever they are),
+ * whether any object has a `__proto__` key (the loader keeps it, as an attribute name for one), and
+ * the glTF 1.0 `parameters` of an animation (the loader still resolves sampler accessors through it).
+ * Iterative, so a deeply nested document cannot exhaust the stack.
+ */
+function scanRaw(raw: unknown) {
+  const extensionNames = new Set<string>()
+  let protoKey = false
+  const stack: unknown[] = [raw]
+  while (stack.length) {
+    const v = stack.pop()
+    if (Array.isArray(v)) {
+      for (const x of v) if (x !== null && typeof x === 'object') stack.push(x)
+      continue
+    }
+    if (v === null || typeof v !== 'object') continue
+    for (const key of Object.keys(v)) {
+      if (key === '__proto__') protoKey = true
+      const x = (v as Record<string, unknown>)[key]
+      if (key === 'extensions' && x !== null && typeof x === 'object' && !Array.isArray(x))
+        for (const name of Object.keys(x)) extensionNames.add(name)
+      if (x !== null && typeof x === 'object') stack.push(x)
+    }
+  }
+  const animations = (raw as { animations?: unknown }).animations
+  const legacyParameters =
+    Array.isArray(animations) &&
+    animations.some((a) => a !== null && typeof a === 'object' && 'parameters' in a)
+  return { extensionNames, protoKey, legacyParameters }
+}
+
 const elementBytes = (type: keyof typeof TYPE_COMPONENTS, component: number) => {
   // Matrix columns are padded to 4 bytes (glTF 2.0, 3.6.2.4).
   if (type === 'MAT2' && component === 1) return 8
@@ -282,7 +326,22 @@ export function inspectEmbeddedGlb(
     fail('bad_json', 'the JSON chunk does not parse')
     return done(null)
   }
-  const parsed = document.safeParse(raw)
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail('schema', 'the JSON chunk is not an object')
+    return done(null)
+  }
+  const unseen = scanRaw(raw)
+  if (unseen.protoKey) fail('schema', 'a key named __proto__ is not accepted')
+  if (unseen.legacyParameters)
+    fail('schema', 'animation parameters are glTF 1.0 and are not accepted')
+  let parsed: ReturnType<typeof document.safeParse>
+  try {
+    parsed = document.safeParse(raw)
+  } catch {
+    // zod can exhaust the stack on a very long array of invalid entries.
+    fail('schema', 'the document is too irregular to check')
+    return done(null)
+  }
   if (!parsed.success) {
     const first = parsed.error.issues[0]
     fail('schema', `${first?.path.join('.') || 'document'}: ${first?.message}`)
@@ -321,6 +380,13 @@ export function inspectEmbeddedGlb(
         )
       if ((v.byteOffset + a.byteOffset) % component)
         fail('accessor', `accessor ${i} is not aligned to its component size`)
+      // three's loader maps an interleaved accessor as whole strides from the start of its slice.
+      const packed = TYPE_COMPONENTS[a.type] * component
+      if (v.byteStride !== undefined && v.byteStride !== packed) {
+        const slice = Math.floor(a.byteOffset / v.byteStride) * v.byteStride
+        if (slice + a.count * v.byteStride > v.byteLength)
+          fail('accessor', `accessor ${i} needs whole strides in bufferView ${a.bufferView}`)
+      }
     }
     if (a.sparse) {
       const { sparse } = a
@@ -337,6 +403,12 @@ export function inspectEmbeddedGlb(
         fail('accessor', `accessor ${i}: sparse indices lie outside their bufferView`)
       if (sparse.values.byteOffset + sparse.count * element > values.byteLength)
         fail('accessor', `accessor ${i}: sparse values lie outside their bufferView`)
+      if (
+        (indices.byteOffset + sparse.indices.byteOffset) %
+          COMPONENT_BYTES[sparse.indices.componentType] ||
+        (values.byteOffset + sparse.values.byteOffset) % component
+      )
+        fail('accessor', `accessor ${i}: sparse indices or values are not aligned`)
     }
   }
 
@@ -347,19 +419,20 @@ export function inspectEmbeddedGlb(
       fail('reference', `${what} uses accessor ${id}, which does not exist`)
     else used.add(id)
   }
-  let primitives = 0
-  let triangles = 0
+  // Counted per node that uses the mesh: the loader builds every instance (contract §5.2).
+  const meshTriangles = model.meshes.map(() => 0)
   model.meshes.forEach((mesh, m) => {
     for (const p of mesh.primitives) {
-      primitives++
+      if (p.material !== undefined && p.material >= (model.materials?.length ?? 0))
+        fail('reference', `mesh ${m} uses material ${p.material}, which does not exist`)
       for (const [name, id] of Object.entries(p.attributes)) useAccessor(id, `mesh ${m} ${name}`)
       if (p.indices !== undefined) useAccessor(p.indices, `mesh ${m} indices`)
       for (const target of p.targets ?? [])
         for (const [name, id] of Object.entries(target))
           useAccessor(id, `mesh ${m} morph target ${name}`)
       const vertices = model.accessors[p.indices ?? p.attributes.POSITION]?.count ?? 0
-      if (p.mode === 4) triangles += Math.floor(vertices / 3)
-      else if (p.mode === 5 || p.mode === 6) triangles += Math.max(vertices - 2, 0)
+      if (p.mode === 4) meshTriangles[m]! += Math.floor(vertices / 3)
+      else if (p.mode === 5 || p.mode === 6) meshTriangles[m]! += Math.max(vertices - 2, 0)
     }
   })
   model.skins?.forEach((s, i) => {
@@ -401,11 +474,17 @@ export function inspectEmbeddedGlb(
   const nodes = model.nodes
   const parent = new Int32Array(nodes.length).fill(-1)
   let hasMesh = false
+  let primitives = 0
+  let triangles = 0
   nodes.forEach((node, i) => {
     if (node.mesh !== undefined) {
-      if (node.mesh >= model.meshes.length)
-        fail('reference', `node ${i} uses mesh ${node.mesh}, which does not exist`)
-      else hasMesh = true
+      const mesh = model.meshes[node.mesh]
+      if (!mesh) fail('reference', `node ${i} uses mesh ${node.mesh}, which does not exist`)
+      else {
+        hasMesh = true
+        primitives += mesh.primitives.length
+        triangles += meshTriangles[node.mesh]!
+      }
     }
     if (node.skin !== undefined && node.skin >= (model.skins?.length ?? 0))
       fail('reference', `node ${i} uses skin ${node.skin}, which does not exist`)
@@ -431,21 +510,33 @@ export function inspectEmbeddedGlb(
     for (const n of path) state[n] = 2
   }
 
+  // Scenes: the loader builds every scene and deep-clones a root it has already placed (one listed
+  // twice, or one that is another node's child), so each node may be a root once, and only if it has
+  // no parent. Each scene is an object too, so scenes count as nodes.
+  const rooted = new Uint8Array(nodes.length)
+  model.scenes?.forEach((scene, i) => {
+    for (const n of scene.nodes ?? []) {
+      if (n >= nodes.length) fail('reference', `scene ${i} uses node ${n}, which does not exist`)
+      else if (parent[n] !== -1)
+        fail('node_graph', `scene ${i} lists node ${n}, which has a parent`)
+      else if (rooted[n]) fail('node_graph', `node ${n} is a scene root more than once`)
+      else rooted[n] = 1
+    }
+  })
+  if (model.scene !== undefined && model.scene >= (model.scenes?.length ?? 0))
+    fail('reference', `the default scene ${model.scene} does not exist`)
+
   // Extensions: what may be required, and compression that nothing here can decode.
+  // Names come from the raw document, so an extension the schema does not model is still seen.
   const names = new Set<string>([
     ...(model.extensionsUsed ?? []),
     ...(model.extensionsRequired ?? []),
+    ...unseen.extensionNames,
   ])
-  const gather = (e?: Record<string, unknown>) => {
-    for (const name of Object.keys(e ?? {})) names.add(name)
-  }
-  gather(model.buffers[0].extensions)
-  for (const v of model.bufferViews) gather(v.extensions)
-  for (const img of model.images ?? []) gather(img.extensions)
-  for (const t of model.textures ?? []) gather(t.extensions)
-  for (const mesh of model.meshes) for (const p of mesh.primitives) gather(p.extensions)
   for (const [name, code] of Object.entries(UNSUPPORTED_COMPRESSION))
     if (names.has(name)) fail(code, `${name} is not accepted for new items`)
+  for (const [name, why] of Object.entries(UNBOUNDED_EXTENSIONS))
+    if (names.has(name)) fail('extension_unsupported', `${name} is not accepted: ${why}`)
   for (const name of model.extensionsRequired ?? [])
     if (!ALLOWED_REQUIRED_EXTENSIONS.has(name) && !(name in UNSUPPORTED_COMPRESSION))
       fail('extension_required_unsupported', `${name} is required but not supported`)
@@ -477,7 +568,7 @@ export function inspectEmbeddedGlb(
   const measured: OutputBudget = {
     maxBytes: bytes.byteLength,
     maxTriangles: triangles,
-    maxNodes: nodes.length,
+    maxNodes: nodes.length + (model.scenes?.length ?? 0),
     maxPrimitives: primitives,
     maxMaterials: model.materials?.length ?? 0,
     maxImageSidePx: maxSide,

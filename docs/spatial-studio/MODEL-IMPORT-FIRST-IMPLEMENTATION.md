@@ -124,7 +124,8 @@ and the corpus check as evidence that it is intended.
 ### Acceptance
 
 - `bun run check`, `bun run check-types` and the new tests pass; the existing
-  `workspace-items.test.ts` passes unchanged.
+  `workspace-items.test.ts` passes. (Implemented with one change: its upload fixture became a
+  non-Draco catalog model, because Draco is now refused for new files.)
 - Every new rejection corresponds to a named finding, with its fixture.
 - Decoded accessor bytes are computed from accessor and attribute sizes as contract §5.2.1 says, and
   a test with morph targets, skinning and additional attributes fails against the old per-vertex
@@ -140,7 +141,11 @@ and the corpus check as evidence that it is intended.
   figure alone fails seven of them. Meeting the gate found a larger gap than the animation one: the
   loader copies every `bufferView` whole, so one-element accessors over shared large views load to
   thousands of times their declared size. The built-in catalog (145 models) peaks at 1.58 MiB on the
-  new figure against 64 MiB, and no model changes verdict.
+  new figure against 64 MiB, and the loader gate changes no catalog verdict. (98 of the 145 are
+  Draco-compressed, so they would be refused as new uploads; the shipped catalog is not re-validated.)
+  The PR's independent review then found four files that passed while the loader built far more
+  (extensions and keys the schema does not model, and scenes); contract §5.2.1 lists the rules added
+  for them.
 - Draco, meshopt and KTX2 are rejected for new files in every position and accepted nowhere; a saved
   Draco item still reads.
 - No file outside `packages/core` changes except the single export line, test fixtures and these

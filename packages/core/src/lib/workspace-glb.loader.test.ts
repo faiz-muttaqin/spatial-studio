@@ -3,6 +3,7 @@ import type {
   BufferAttribute,
   BufferGeometry,
   InterleavedBufferAttribute,
+  Object3D,
   Skeleton,
   TypedArray,
 } from 'three'
@@ -41,9 +42,10 @@ function load(bytes: Uint8Array): Promise<GLTF> {
 }
 
 /**
- * The bytes the loaded result holds: every distinct ArrayBuffer behind its geometry, skeletons and
- * animation tracks (a bufferView copy counts whole, as it is held whole), plus 16 doubles for each
- * Matrix4 of a skeleton.
+ * The bytes the loaded result holds: every distinct ArrayBuffer behind the geometry, instance
+ * attributes and skeletons of every scene (not only the default one) and behind the animation
+ * tracks (a bufferView copy counts whole, as it is held whole), plus 16 doubles for each Matrix4 of
+ * a skeleton.
  */
 function heldBytes(gltf: GLTF): number {
   const buffers = new Set<ArrayBufferLike>()
@@ -53,7 +55,11 @@ function heldBytes(gltf: GLTF): number {
   }
   const attribute = (a: BufferAttribute | InterleavedBufferAttribute) =>
     hold('isInterleavedBufferAttribute' in a ? a.data.array : a.array)
-  gltf.scene.traverse((o) => {
+  const visit = (o: Object3D) => {
+    for (const key of ['instanceMatrix', 'instanceColor'] as const) {
+      const a = (o as Partial<Record<typeof key, BufferAttribute | null>>)[key]
+      if (a) attribute(a)
+    }
     const geometry = (o as { geometry?: BufferGeometry }).geometry
     if (geometry) {
       for (const a of Object.values(geometry.attributes)) attribute(a)
@@ -62,7 +68,8 @@ function heldBytes(gltf: GLTF): number {
     }
     const skeleton = (o as { skeleton?: Skeleton }).skeleton
     if (skeleton) skeletons.add(skeleton)
-  })
+  }
+  for (const scene of gltf.scenes) scene.traverse(visit)
   let bytes = 0
   for (const skeleton of skeletons) {
     if (skeleton.boneMatrices) hold(skeleton.boneMatrices)
@@ -229,6 +236,19 @@ describe('the loader-array figure bounds what three 0.187 GLTFLoader keeps', () 
     expect(bones).toBe(1000)
     expect(held).toBeGreaterThan(1000 * (16 * 8 + 16 * 4))
     expect(measured.maxLoaderArrayBytes).toBeGreaterThanOrEqual(held)
+  })
+
+  test('every scene is held, each root once', async () => {
+    const b = GlbBuilder.triangle()
+    b.node({ mesh: 0 })
+    b.json.scenes = [{ nodes: [0] }, { nodes: [1] }]
+    b.json.scene = 0
+    const bytes = b.build()
+    const inspection = inspectEmbeddedGlb(bytes)
+    expect(inspection.issues).toEqual([])
+    const gltf = await load(bytes)
+    expect(gltf.scenes.length).toBe(2)
+    expect(inspection.measured!.maxLoaderArrayBytes).toBeGreaterThanOrEqual(heldBytes(gltf))
   })
 
   test('small accessors over a large view cost the whole view, once per view', async () => {

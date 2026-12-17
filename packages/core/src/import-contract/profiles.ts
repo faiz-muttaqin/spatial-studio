@@ -38,6 +38,16 @@ export const CustomProfileSchema = z
     reduction: z.enum(['forbidden', 'allowed-and-reported']),
   })
   .superRefine((profile, ctx) => {
+    for (const [path, budget] of [
+      [['master'], profile.master],
+      [['delivery', 'budget'], profile.delivery?.budget],
+    ] as const)
+      if (budget && budget.maxLoaderArrayBytes < budget.maxDecodedAccessorBytes)
+        ctx.addIssue({
+          code: 'custom',
+          path: [...path, 'maxLoaderArrayBytes'],
+          message: 'the loader array ceiling cannot be below the decoded accessor ceiling',
+        })
     if (!withinCeilings(profile.master, MASTER_BUDGET))
       ctx.addIssue({
         code: 'custom',

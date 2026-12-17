@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { collisionKey, compareUtf8, manifestPathProblem } from './paths'
 
+export const MAX_MANIFEST_ENTRIES = 4096
+
 /** Major numbers break consumers; minor numbers only add (contract §2). */
 export const CONVERTER_CONTRACT_VERSION = '1.0' as const
 
@@ -22,7 +24,8 @@ export type ManifestEntry = z.infer<typeof ManifestEntrySchema>
 export const SourceManifestSchema = z
   .strictObject({
     manifestVersion: z.literal(1),
-    entries: z.array(ManifestEntrySchema).min(1),
+    // A bound on parsing only: the 64-file ceiling is reported as source_budget_exceeded.
+    entries: z.array(ManifestEntrySchema).min(1).max(MAX_MANIFEST_ENTRIES),
     manifestSha256: Sha256Schema,
   })
   .superRefine((manifest, ctx) => {

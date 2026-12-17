@@ -12,11 +12,15 @@ export type PathProblem =
   | 'dot_segment'
   | 'empty_segment'
   | 'not_nfc'
+  | 'not_well_formed'
 
 export const MAX_MANIFEST_PATH_LENGTH = 512
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 export function manifestPathProblem(path: string): PathProblem | null {
   if (path.length === 0) return 'empty'
+  // A lone surrogate has no UTF-8 form, so it has no agreed canonical form either.
+  if (LONE_SURROGATE.test(path)) return 'not_well_formed'
   if (path.length > MAX_MANIFEST_PATH_LENGTH) return 'too_long'
   if (path.startsWith('/')) return 'absolute'
   if (/^[A-Za-z]:/.test(path)) return 'drive_prefix'
@@ -31,8 +35,11 @@ export function manifestPathProblem(path: string): PathProblem | null {
   return null
 }
 
-/** Two paths that name the same file on a case-insensitive or normalising filesystem collide. */
-export const collisionKey = (path: string) => path.normalize('NFC').toLowerCase()
+/**
+ * Two paths that name the same file on a case-insensitive or normalising filesystem collide. Upper
+ * then lower case approximates case folding: `ß` and `SS`, `ς` and `σ` meet.
+ */
+export const collisionKey = (path: string) => path.normalize('NFC').toUpperCase().toLowerCase()
 
 const encoder = new TextEncoder()
 

@@ -154,3 +154,28 @@ describe('contract version', () => {
     expect(isSupportedContractVersion('0.9')).toBe(false)
   })
 })
+
+describe('review of PR #37', () => {
+  test('a manifest cannot be arbitrarily long, whatever the file ceiling says', () => {
+    const entries = Array.from({ length: 4097 }, (_, i) =>
+      entry(`f${String(i).padStart(5, '0')}.bin`, i === 0 ? 'primary' : 'dependency'),
+    )
+    const result = SourceManifestSchema.safeParse({
+      manifestVersion: 1,
+      entries,
+      manifestSha256: ZERO,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  test('a lone surrogate is not a path', () => {
+    expect(manifestPathProblem('model\uD800.glb')).toBe('not_well_formed')
+    expect(manifestPathProblem('\uDC00.glb')).toBe('not_well_formed')
+    expect(manifestPathProblem('model-😀.glb')).toBeNull()
+  })
+
+  test('collisions follow case folding, not only lower case', () => {
+    expect(collisionKey('straße.glb')).toBe(collisionKey('STRASSE.glb'))
+    expect(collisionKey('ς.glb')).toBe(collisionKey('σ.glb'))
+  })
+})
