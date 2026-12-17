@@ -237,9 +237,9 @@ are provisional.
 
 A third review showed that counting clones by path keeps missing paths (a light named `"0"` or `[0]`,
 mesh `extras` copied once per primitive, material variants and texture slots). So the source of the
-copies is bounded instead: every `extras` and every payload of an extension the loader does not
-parse, on a mesh, primitive, material, image, camera or light, is at most 1 KiB (`json_budget`; the
-largest in the catalog is 54 bytes), and a node's light must be an integer index. The loader makes at
+copies is bounded instead: the `extras` and the payloads of extensions the loader does not parse,
+together, on each mesh, primitive, material, image, camera or light, are at most 1 KiB
+(`json_budget`; the largest in the catalog is 54 bytes), and a node's light must be an integer index. The loader makes at
 most a bounded number of objects from each such definition (a primitive object per primitive
 instance, at most 1,000; up to 25 variants per material, at most 64 materials; a texture per material
 slot; an object per node using a camera or light, at most 5,000 each), so the copied JSON is at most

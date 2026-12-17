@@ -26,8 +26,8 @@ const MAX_REPORTED_ISSUES = 20
 const MAX_JSON_BYTES = 4 * 1024 * 1024
 const MAX_CLONED_JSON_BYTES = 4 * 1024 * 1024
 /**
- * The loader deep-copies a definition's `extras` and unknown-extension payloads into `userData` for
- * every object it makes from it: each primitive of each instance of a mesh, each material variant
+ * The loader deep-copies a definition's `extras` and unknown-extension payloads (bounded together,
+ * per definition) into `userData` for every object it makes from it: each primitive of each instance of a mesh, each material variant
  * (up to 25), each texture slot using an image, each node using a camera or light. Those counts are
  * bounded by the ceilings, so bounding each payload bounds the copies, whatever the clone path. The
  * largest such payload in the catalog is 54 bytes.
@@ -333,16 +333,16 @@ function oversizedPayloads(raw: Record<string, unknown>): string[] {
     definitions.forEach((d, i) => {
       if (d === null || typeof d !== 'object') return
       const { extras, extensions } = d as { extras?: unknown; extensions?: unknown }
-      const payloads: [string, unknown][] = [['extras', extras]]
+      // Summed per definition: every payload of it is copied into each object made from it.
+      let bytes = extras === undefined ? 0 : (JSON.stringify(extras)?.length ?? 0)
       if (extensions !== null && typeof extensions === 'object')
         for (const [name, value] of Object.entries(extensions))
-          if (!LOADER_EXTENSIONS.has(name)) payloads.push([name, value])
-      for (const [what, value] of payloads) {
-        if (value === undefined) continue
-        const bytes = JSON.stringify(value)?.length ?? 0
-        if (bytes > MAX_COPIED_PAYLOAD_BYTES)
-          found.push(`${kind} ${i} ${what} holds ${bytes} bytes, above ${MAX_COPIED_PAYLOAD_BYTES}`)
-      }
+          if (!LOADER_EXTENSIONS.has(name))
+            bytes += name.length + (JSON.stringify(value)?.length ?? 0)
+      if (bytes > MAX_COPIED_PAYLOAD_BYTES)
+        found.push(
+          `${kind} ${i} carries ${bytes} bytes of extras and unparsed extensions, above ${MAX_COPIED_PAYLOAD_BYTES}`,
+        )
     })
   return found
 }

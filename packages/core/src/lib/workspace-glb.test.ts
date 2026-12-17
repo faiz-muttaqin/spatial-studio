@@ -810,6 +810,12 @@ describe('JSON the loader builds objects from (second review of PR #37)', () => 
       apply(b)
       expect({ what, found: codes(b.build()) }).toEqual({ what, found: ['json_budget'] })
     }
+    // Many small unparsed extensions on one definition add up.
+    const many = GlbBuilder.triangle()
+    many.json.meshes[0].extensions = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [`VENDOR_${i}`, { pad: 'x'.repeat(30) }]),
+    )
+    expect(codes(many.build())).toEqual(['json_budget'])
     const small = GlbBuilder.triangle()
     small.json.meshes[0].extras = { name: 'x'.repeat(900) }
     small.json.materials = [{ extensions: { KHR_materials_specular: { pad: 'x'.repeat(5000) } } }]
