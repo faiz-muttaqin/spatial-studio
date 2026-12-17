@@ -1097,6 +1097,60 @@ describe('caps', () => {
   })
 })
 
+describe('listing', () => {
+  test('a principal sees only its own jobs, newest first, in every state', async () => {
+    let clock = 1_000_000
+    const store = await openStore({ now: () => clock })
+    const declare = async (principal: 'admin' | 'scene-token', name: string) => {
+      clock += 1000
+      const model = bytesOf(100)
+      return expectOk(
+        await store.createImportJob({
+          principal,
+          profile: 'balanced',
+          files: [file(name, model), file('tex.png', bytesOf(20, 3), 'dependency')],
+        }),
+      ) as CreatedImportJob
+    }
+    const first = await declare('admin', 'first.step')
+    const agent = await declare('scene-token', 'agent.dwg')
+    const second = await declare('admin', 'second.ifc')
+    expectOk(await store.cancelImportJob(first.job.id))
+
+    const admin = store.listImportJobs('admin')
+    expect(admin.map((job) => job.id)).toEqual([second.job.id, first.job.id])
+    expect(admin[0]).toEqual({
+      id: second.job.id,
+      state: 'uploading',
+      profile: 'balanced',
+      error: null,
+      createdAt: 1_003_000,
+      updatedAt: 1_003_000,
+      expiresAt: 1_003_000 + IMPORT_LIMITS.uploadTokenTtlMs,
+      primaryPath: 'second.ifc',
+      fileCount: 2,
+      bytes: 120,
+    })
+    expect(admin[1]?.state).toBe('cancelled')
+    expect(store.listImportJobs('scene-token').map((job) => job.id)).toEqual([agent.job.id])
+
+    const listed = JSON.stringify(store.listImportJobs('admin'))
+    for (const upload of [...first.uploads, ...second.uploads])
+      expect(listed).not.toContain(upload.token)
+    expect(listed).not.toContain(dir)
+  })
+
+  test('the limit is clamped and jobs declared in the same millisecond keep their order', async () => {
+    const store = await openStore({ now: () => 5_000 })
+    const ids: string[] = []
+    for (let i = 0; i < 3; i++)
+      ids.push((await createJob(store, [file(`m${i}.obj`, bytesOf(10))])).job.id)
+    expect(store.listImportJobs('admin', 2).map((job) => job.id)).toEqual([ids[2], ids[1]])
+    expect(store.listImportJobs('admin', 0)).toHaveLength(1)
+    expect(store.listImportJobs('admin', 10_000)).toHaveLength(3)
+  })
+})
+
 describe('secrecy', () => {
   test('tokens never reach the database files, the job view or the console', async () => {
     const logged: string[] = []
