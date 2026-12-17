@@ -1,11 +1,21 @@
 #!/usr/bin/env bun
 /**
- * Run what the PR pipeline (.github/workflows/ci.yml) runs, locally, in parallel, and stop at the
- * first failure.
+ * Run locally, in parallel, and stop at the first failure, what a pull request's CI runs.
  *
- *   bun run verify            the jobs a pull request from this branch would run
- *   bun run verify --full     also the packed CLI smoke and the live viewer check, changed or not
+ *   bun run verify                the jobs a pull request from this branch would run
+ *   bun run verify --full         also the skills check, the packed CLI smoke and the live viewer
+ *                                 check, whether or not CI's path filters would run them
  *   bun run verify --keep-going   run every lane to the end instead of stopping at the first failure
+ *
+ * What it mirrors: the jobs of .github/workflows/ci.yml (static, test, build and smoke, the packed
+ * CLI smoke and the packed live viewer) plus the MCP Node smoke from mcp-ci.yml. It does not
+ * mirror android.yml, docker.yml or mcp-registry.yml. The skills, viewer-live and CLI lanes run
+ * only when CI's path filters would run them. CI tests the merge of the branch into main and this
+ * measures against `origin/main`, so run `git fetch origin main` first; the script warns when the
+ * branch is behind it, and when the tree has uncommitted changes (CI only sees what is pushed).
+ *
+ * Every lane runs with CI=true, as GitHub Actions sets it. A local `.env.local` is still loaded by
+ * the apps, and CI has none, so code that reads one can pass here and fail there.
  *
  * Lanes and their order:
  * - install first (`bun install --frozen-lockfile`), as every CI job does;
@@ -16,35 +26,92 @@
  *   the same graph a Next app's `next typegen` and `next build` write its `.next/types` at once,
  *   and without `--only` Turbo would restore the builds' outputs under the lanes reading them),
  *   the render-bundle check, the production editor smoke and the MCP Node smoke;
- * - when CI would run them: the live viewer fixture and, last, the packed CLI smoke (it rebuilds
- *   the editor in portable mode, so nothing may read that build while it runs).
+ * - when CI would run them, on their own: the live viewer fixture, then the packed CLI smoke. The
+ *   fixture starts with `turbo build` of core, viewer and nodes, which can restore their `dist`
+ *   while the lanes above read it, so it waits for all of them (and for the quick lanes, so that
+ *   no other lane's failure stops it half way). The CLI smoke rebuilds the editor in portable
+ *   mode, so nothing may read that build while it runs.
  *
- * Each lane logs to its own file; a failing lane prints its tail and the path.
+ * A lane CI would run but this machine cannot (no Chrome, no Node, npm older than 10) is reported
+ * at the end; the exit code is still 0 when everything that could run passed.
+ *
+ * Each lane logs to its own file; a failing lane prints its tail and the path. A full pass deletes
+ * the log directory, any other outcome keeps it.
+ *
+ * Every command runs in its own process group. A failure, an error in this script, SIGINT,
+ * SIGTERM and SIGHUP stop every group (SIGTERM, then SIGKILL after 5 s), and a last synchronous
+ * pass runs when the process exits. One gap: the viewer fixture starts its Vite server in a group
+ * of its own and removes it, and its `/tmp/pascal-viewer-live-*` directory, in its own `finally`.
+ * Ctrl-C during viewer-live stops the fixture before that runs, so the Vite server and the
+ * directory can be left behind.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { createWriteStream, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import {
+  createWriteStream,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
+import { constants, homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Glob } from 'bun'
 
 const root = join(import.meta.dir, '..')
-const args = new Set(process.argv.slice(2))
-const full = args.has('--full')
-const keepGoing = args.has('--keep-going')
+const warnings: string[] = []
+
+function die(message: string): never {
+  console.error(`verify: ${message}`)
+  process.exit(2)
+}
+
+const validFlags = ['--full', '--keep-going']
+const argv = process.argv.slice(2)
+const unknownFlags = argv.filter((a) => !validFlags.includes(a))
+if (unknownFlags.length > 0)
+  die(`unknown option ${unknownFlags.join(', ')}; the valid options are ${validFlags.join(', ')}`)
+const full = argv.includes('--full')
+const keepGoing = argv.includes('--keep-going')
 
 // The pull request's paths, as `dorny/paths-filter` sees them: everything changed since the
-// merge base with main, plus uncommitted and untracked files.
+// merge base with main, plus uncommitted and untracked files. NUL-separated, so no path is quoted
+// or split.
 function changedFiles(): string[] {
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim()
-  let base = ''
+  const git = (...a: string[]) =>
+    execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const nul = (out: string) => out.split('\0').filter(Boolean)
+  const remedy = 'run `git fetch origin main`, or use --full'
+  let base: string
   try {
-    base = git('merge-base', 'HEAD', 'origin/main')
+    git('rev-parse', '--verify', '--quiet', 'origin/main^{commit}')
   } catch {
+    if (!full) die(`origin/main was not found, so the changed files are unknown: ${remedy}`)
+    warnings.push('origin/main was not found: run `git fetch origin main`')
     return []
   }
-  const tracked = git('diff', '--name-only', base)
-  const untracked = git('ls-files', '--others', '--exclude-standard')
-  return [...new Set(`${tracked}\n${untracked}`.split('\n').filter(Boolean))]
+  try {
+    base = git('merge-base', 'HEAD', 'origin/main').trim()
+  } catch {
+    if (!full)
+      die(
+        `HEAD and origin/main have no merge base (a shallow clone?), so the diff is unknown: ${remedy}`,
+      )
+    warnings.push('HEAD and origin/main have no merge base')
+    return []
+  }
+  const behind = Number.parseInt(git('rev-list', '--count', 'HEAD..origin/main').trim(), 10)
+  if (behind > 0)
+    warnings.push(
+      `this branch is ${behind} commit(s) behind origin/main; CI tests the merge result, so merge origin/main first (after \`git fetch origin main\`)`,
+    )
+  if (nul(git('status', '--porcelain', '-z')).length > 0)
+    warnings.push(
+      'the tree has uncommitted changes: verify runs them, but CI only sees what is pushed',
+    )
+  const tracked = git('diff', '--name-only', '-z', base)
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z')
+  return [...new Set([...nul(tracked), ...nul(untracked)])]
 }
 
 // Mirrors the `changes` job's filters in ci.yml (predicate-quantifier: every).
@@ -115,30 +182,38 @@ const hasBrowser =
 // install, and npm 8 fails those installs, so both lanes use the npm beside the active node.
 const nodeBin = (() => {
   try {
-    return dirname(execFileSync('sh', ['-c', 'command -v node'], { encoding: 'utf8' }).trim())
+    const node = execFileSync('sh', ['-c', 'command -v node'], { encoding: 'utf8' }).trim()
+    return node ? dirname(node) : ''
   } catch {
     return ''
   }
 })()
 const nodeNpmMajor = (() => {
+  if (!nodeBin) return Number.NaN
   try {
     return Number.parseInt(
       execFileSync(join(nodeBin, 'npm'), ['--version'], { encoding: 'utf8' }).trim(),
       10,
     )
   } catch {
-    return 0
+    return Number.NaN
   }
 })()
 
-const npmPath = { PATH: `${nodeBin}:${process.env.PATH ?? ''}` }
-const npmProblem =
-  nodeNpmMajor < 10
-    ? `the active node's npm is ${nodeNpmMajor || 'missing'}; npm 10+ (Node 22) is needed, as in CI`
+const npmPath: Record<string, string> = nodeBin
+  ? { PATH: `${nodeBin}:${process.env.PATH ?? ''}` }
+  : {}
+const nodeProblem = !nodeBin
+  ? 'no node on PATH'
+  : !(nodeNpmMajor >= 10)
+    ? `the active node's npm is ${Number.isNaN(nodeNpmMajor) ? 'missing or unreadable' : nodeNpmMajor}; npm 10+ (Node 22) is needed, as in CI`
     : undefined
 
 // `bun run test` is the Turbo tests and then these root-level test files.
-const testScript: string = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.test
+const testScript: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts
+  ?.test
+if (typeof testScript !== 'string')
+  die('package.json has no `test` script; scripts/verify-pr.ts reads the root-level tests from it')
 // `bun test <path>` treats each path as a filter, so a staged copy of the editor (the CLI smoke
 // leaves one under packages/cli/build/runtime) would run too; `./` makes each an exact file.
 const rootTests = testScript
@@ -147,6 +222,11 @@ const rootTests = testScript
   .join('&&')
   .trim()
   .replace(/(^|\s)(?!\.\/)([\w./-]+\.test\.tsx?)(?=\s|$)/g, '$1./$2')
+if (!rootTests)
+  die(
+    'the `test` script in package.json no longer has root-level tests after its Turbo step ' +
+      '("turbo run test && bun test ..."); it changed shape, so update scripts/verify-pr.ts',
+  )
 
 type Step = {
   cmd: string
@@ -155,7 +235,15 @@ type Step = {
   /** When only tests failed, and by timing out, run them alone before calling it a failure. */
   retryTestTimeouts?: boolean
 }
-type Lane = { name: string; steps: Step[]; after: string[]; skip?: string }
+/** Why a lane is not run: CI would not run it either, or CI would but this machine cannot. */
+type Skip = { why: string; ciWouldRun: boolean }
+type Lane = { name: string; steps: Step[]; after: string[]; skip?: Skip }
+
+const notInPr = (why: string): Skip => ({ why, ciWouldRun: false })
+const unavailable = (why: string): Skip => ({ why, ciWouldRun: true })
+
+// What the CLI smoke job sets for its step, so for all four commands.
+const cliEnv = { PASCAL_PORTABLE_BUILD: '1', NODE_OPTIONS: '--max-old-space-size=5120' }
 
 const lanes: Lane[] = [
   { name: 'install', steps: [{ cmd: 'bun install --frozen-lockfile' }], after: [] },
@@ -165,7 +253,7 @@ const lanes: Lane[] = [
     name: 'skills',
     steps: [{ cmd: 'bun run skills:validate' }],
     after: ['install'],
-    skip: changed('skills') ? undefined : 'no skill or plugin files changed',
+    skip: changed('skills') ? undefined : notInPr('no skill or plugin files changed'),
   },
   { name: 'root-tests', steps: [{ cmd: rootTests }], after: ['install'] },
   {
@@ -203,29 +291,44 @@ const lanes: Lane[] = [
   {
     name: 'viewer-live',
     steps: [{ cmd: 'bun run check:viewer-live', env: npmPath }],
-    after: ['build+test'],
+    // Its fixture runs `turbo build` of core, viewer and nodes first, which can restore their
+    // `dist` under the lanes that read it. The quick lanes are listed so that none of them can
+    // fail, and stop everything, while the fixture's Vite server and temp directory exist.
+    after: [
+      'types',
+      'render-bundle',
+      'editor-smoke',
+      'mcp-node-smoke',
+      'lint',
+      'i18n',
+      'skills',
+      'root-tests',
+    ],
     skip: !changed('viewer')
-      ? 'no viewer, core or nodes files changed'
+      ? notInPr('no viewer, core or nodes files changed')
       : !hasBrowser
-        ? 'no Chrome found: install Google Chrome or run `bunx playwright-core install chromium`'
-        : npmProblem,
+        ? unavailable(
+            'no Chrome found: install Google Chrome or run `bunx playwright-core install chromium`',
+          )
+        : nodeProblem
+          ? unavailable(nodeProblem)
+          : undefined,
   },
   {
     name: 'cli-smoke',
     steps: [
-      {
-        cmd: 'bun run build --filter editor',
-        env: { PASCAL_PORTABLE_BUILD: '1', NODE_OPTIONS: '--max-old-space-size=5120' },
-      },
-      { cmd: 'bun run build', cwd: 'packages/cli' },
-      { cmd: 'bun run stage-runtime', cwd: 'packages/cli' },
-      { cmd: 'bun run smoke-runtime', cwd: 'packages/cli', env: npmPath },
+      { cmd: 'bun run build --filter editor', env: cliEnv },
+      { cmd: 'bun run build', cwd: 'packages/cli', env: cliEnv },
+      { cmd: 'bun run stage-runtime', cwd: 'packages/cli', env: cliEnv },
+      { cmd: 'bun run smoke-runtime', cwd: 'packages/cli', env: { ...cliEnv, ...npmPath } },
     ],
     // The portable rebuild replaces the editor build the other lanes read.
     after: ['types', 'render-bundle', 'editor-smoke', 'mcp-node-smoke', 'viewer-live'],
     skip: !changed('packaging')
-      ? 'nothing that decides how the runtime is packed changed'
-      : npmProblem,
+      ? notInPr('nothing that decides how the runtime is packed changed')
+      : nodeProblem
+        ? unavailable(nodeProblem)
+        : undefined,
   },
 ]
 
@@ -240,20 +343,60 @@ type State = 'waiting' | 'running' | 'passed' | 'failed' | 'skipped' | 'stopped'
 const state = new Map<string, State>(lanes.map((l) => [l.name, 'waiting']))
 const started = new Map<string, number>()
 const took = new Map<string, number>()
-const running = new Map<string, ChildProcess>()
 const t0 = Date.now()
 const secs = (ms: number) => `${Math.round(ms / 1000)}s`
 let failed = false
-const warnings: string[] = []
+let interrupted: { signal: string; code: number } | undefined
 
-function stopAll() {
-  for (const [name, child] of running) {
-    state.set(name, 'stopped')
-    try {
-      // Each lane runs in its own process group, so its whole tree goes.
-      if (child.pid) process.kill(-child.pid, 'SIGTERM')
-    } catch {}
+// What GitHub Actions sets for every step of a job.
+const laneEnv = { ...process.env, FORCE_COLOR: '0', CI: 'true' }
+
+// The process groups (their leaders' pids) of commands that may still have members. A command
+// that has exited can leave a grandchild behind, so a group stays here until it is gone.
+const groups = new Set<number>()
+const signalled = new Set<number>()
+const KILL_AFTER_MS = 5000
+let killTimer: ReturnType<typeof setTimeout> | undefined
+let stopping = false
+
+const groupAlive = (pid: number) => {
+  try {
+    process.kill(-pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
   }
+}
+
+function signalGroups(signal: 'SIGTERM' | 'SIGKILL') {
+  for (const pid of groups) {
+    if (signal === 'SIGTERM' && signalled.has(pid)) continue
+    try {
+      process.kill(-pid, signal)
+      signalled.add(pid)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') groups.delete(pid)
+    }
+  }
+}
+
+async function groupsGone(timeoutMs: number) {
+  const deadline = Date.now() + timeoutMs
+  while (true) {
+    for (const pid of groups) if (!groupAlive(pid)) groups.delete(pid)
+    if (groups.size === 0 || Date.now() >= deadline) return groups.size === 0
+    await Bun.sleep(100)
+  }
+}
+
+// The one way to stop: every lane that is running, with or without a live child at this moment
+// (it can be between two commands), is marked stopped so that it starts nothing more; then each
+// group gets SIGTERM, and SIGKILL if it is still alive after KILL_AFTER_MS.
+function stopAll() {
+  stopping = true
+  for (const lane of lanes) if (state.get(lane.name) === 'running') state.set(lane.name, 'stopped')
+  signalGroups('SIGTERM')
+  killTimer ??= setTimeout(() => signalGroups('SIGKILL'), KILL_AFTER_MS)
 }
 
 // Turbo's summary names the tasks that failed ("Failed:    @pascal-app/editor#test"). Only when
@@ -266,9 +409,19 @@ function failedTestPackages(output: string): string[] | null {
   return [...new Set(tasks.map((task) => task.slice(0, -'#test'.length)))]
 }
 
+// A timeout under load is a failure whose every `(fail)` line is followed by bun's "this test
+// timed out after <n>ms". Turbo prefixes each line with `<pkg>:test: `, so neither is anchored.
+function onlyTimeouts(output: string): boolean {
+  const lines = output.split('\n')
+  const fails = lines.filter((l) => /\(fail\)/.test(l)).length
+  const timeouts = lines.filter((l) => /this test timed out after \d+ms/.test(l)).length
+  return fails > 0 && fails === timeouts
+}
+
 async function runLane(lane: Lane): Promise<void> {
   const logPath = join(logDir, `${lane.name}.log`)
   const log = createWriteStream(logPath)
+  log.on('error', (error) => console.error(`verify: cannot write ${logPath}: ${error.message}`))
   const flushed = () => new Promise<void>((resolve) => log.write('', () => resolve()))
   const stopped = () => state.get(lane.name) === 'stopped'
   state.set(lane.name, 'running')
@@ -277,21 +430,54 @@ async function runLane(lane: Lane): Promise<void> {
 
   const exec = (step: Step) =>
     new Promise<number>((resolve) => {
+      // Fail-fast can land between two commands of a lane, or while it flushes its log before a
+      // retry: nothing may start after it.
+      if (stopped()) {
+        resolve(128 + constants.signals.SIGTERM)
+        return
+      }
       log.write(`$ ${step.cmd}${step.cwd ? `   (in ${step.cwd})` : ''}\n`)
-      const child = spawn(step.cmd, {
+      const child: ChildProcess = spawn(step.cmd, {
         cwd: join(root, step.cwd ?? ''),
-        env: { ...process.env, FORCE_COLOR: '0', ...step.env },
+        env: { ...laneEnv, ...step.env },
         shell: true,
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
-      running.set(lane.name, child)
+      if (child.pid) groups.add(child.pid)
       child.stdout?.pipe(log, { end: false })
       child.stderr?.pipe(log, { end: false })
-      child.on('close', (code) => {
-        running.delete(lane.name)
-        resolve(code ?? 1)
+
+      let settled = false
+      let grace: ReturnType<typeof setTimeout> | undefined
+      const finish = (code: number) => {
+        if (settled) return
+        settled = true
+        clearTimeout(grace)
+        child.stdout?.unpipe(log)
+        child.stderr?.unpipe(log)
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        if (child.pid && !groupAlive(child.pid)) groups.delete(child.pid)
+        resolve(code)
+      }
+      const exitCode = (code: number | null, signal: NodeJS.Signals | null) =>
+        code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : 1)
+
+      // A command that cannot start (no such directory, no shell) is a failed step, not a crash.
+      child.on('error', (error) => {
+        log.write(`\nverify: could not run '${step.cmd}': ${error.message}\n`)
+        console.log(`! ${lane.name}: could not run '${step.cmd}': ${error.message}`)
+        finish(127)
       })
+      // `close` waits for the pipes, and a grandchild in another group can hold them open long
+      // after the command is gone. A stopped lane resolves on `exit`; any other lane gives the
+      // pipes a moment to drain, then does the same.
+      child.on('exit', (code, signal) => {
+        if (stopped()) finish(exitCode(code, signal))
+        else grace = setTimeout(() => finish(exitCode(code, signal)), 2000)
+      })
+      child.on('close', (code, signal) => finish(exitCode(code, signal)))
     })
 
   for (const step of lane.steps) {
@@ -305,7 +491,7 @@ async function runLane(lane: Lane): Promise<void> {
       const text = readFileSync(logPath, 'utf8')
       const output = text.slice(text.lastIndexOf(`$ ${step.cmd}`))
       const packages = failedTestPackages(output)
-      if (!packages || !/timed out after \d+ms/.test(output)) break
+      if (!packages || !onlyTimeouts(output)) break
       console.log(
         `↻ ${lane.name}: ${packages.join(', ')} timed out under local load; running alone`,
       )
@@ -330,6 +516,8 @@ async function runLane(lane: Lane): Promise<void> {
     if (code !== 0) {
       state.set(lane.name, 'failed')
       took.set(lane.name, Date.now() - started.get(lane.name)!)
+      failed = true
+      if (!keepGoing) stopAll()
       await flushed()
       log.end()
       const tail = readFileSync(logPath, 'utf8').trimEnd().split('\n').slice(-40)
@@ -338,8 +526,6 @@ async function runLane(lane: Lane): Promise<void> {
       )
       console.log(tail.map((l) => `  │ ${l}`).join('\n'))
       console.log(`  full log: ${logPath}\n`)
-      failed = true
-      if (!keepGoing) stopAll()
       return
     }
   }
@@ -349,33 +535,48 @@ async function runLane(lane: Lane): Promise<void> {
   log.end()
 }
 
-async function main() {
-  console.log(
-    `verify: ${files.length} changed file(s) against main${full ? ', --full' : ''}${keepGoing ? ', --keep-going' : ''}; logs in ${logDir}`,
-  )
-  for (const lane of lanes) {
-    if (lane.skip) {
-      state.set(lane.name, 'skipped')
-      console.log(`· ${lane.name} skipped: ${lane.skip}`)
-    }
-  }
-  const pending = new Set<Promise<void>>()
-  const ready = (lane: Lane) =>
-    state.get(lane.name) === 'waiting' &&
-    lane.after.every((dep) => state.get(dep) === 'passed' || state.get(dep) === 'skipped')
-  while (true) {
-    if (!(failed && !keepGoing)) {
-      for (const lane of lanes.filter(ready)) {
-        const p = runLane(lane).finally(() => pending.delete(p))
-        pending.add(p)
+async function main(): Promise<number> {
+  try {
+    console.log(
+      `verify: ${full ? 'every lane (--full)' : `${files.length} changed file(s) against origin/main`}${keepGoing ? ', --keep-going' : ''}; logs in ${logDir}`,
+    )
+    for (const warning of warnings) console.log(`! ${warning}`)
+    for (const lane of lanes) {
+      if (lane.skip) {
+        state.set(lane.name, 'skipped')
+        console.log(
+          lane.skip.ciWouldRun
+            ? `! ${lane.name} cannot run here, though CI would run it: ${lane.skip.why}`
+            : `· ${lane.name} skipped, CI would not run it: ${lane.skip.why}`,
+        )
       }
     }
-    if (pending.size === 0) break
-    await Promise.race(pending)
+    const pending = new Set<Promise<void>>()
+    const ready = (lane: Lane) =>
+      state.get(lane.name) === 'waiting' &&
+      lane.after.every((dep) => state.get(dep) === 'passed' || state.get(dep) === 'skipped')
+    while (true) {
+      if (!stopping && !(failed && !keepGoing)) {
+        for (const lane of lanes.filter(ready)) {
+          const p: Promise<void> = runLane(lane).finally(() => pending.delete(p))
+          pending.add(p)
+        }
+      }
+      if (pending.size === 0) break
+      await Promise.race(pending)
+    }
+  } catch (error) {
+    failed = true
+    console.error(`\nverify: error in the script: ${error instanceof Error ? error.stack : error}`)
+  } finally {
+    // Whatever ended the loop, nothing may outlive it: stop what is left and wait for it.
+    stopAll()
+    await groupsGone(KILL_AFTER_MS + 1000)
   }
   for (const lane of lanes) if (state.get(lane.name) === 'waiting') state.set(lane.name, 'stopped')
 
-  console.log(`\nverify ${failed ? 'FAILED' : 'passed'} in ${secs(Date.now() - t0)}`)
+  const outcome = interrupted ? `INTERRUPTED (${interrupted.signal})` : failed ? 'FAILED' : 'passed'
+  console.log(`\nverify ${outcome} in ${secs(Date.now() - t0)}`)
   for (const lane of lanes) {
     const s = state.get(lane.name)!
     const mark = {
@@ -391,12 +592,47 @@ async function main() {
     )
   }
   for (const warning of warnings) console.log(`  ! ${warning}`)
-  process.exit(failed ? 1 : 0)
+
+  const passed = !failed && !interrupted
+  if (passed) rmSync(logDir, { recursive: true, force: true })
+  else console.log(`  logs kept in ${logDir}`)
+
+  const missing = lanes.filter((l) => l.skip?.ciWouldRun)
+  if (missing.length > 0) {
+    const names = missing.map((l) => l.name).join(', ')
+    console.log(
+      passed
+        ? `\nverify passed, but ${missing.length} lane(s) that CI would run could not run here: ${names}`
+        : `\n${missing.length} lane(s) that CI would run could not run here either: ${names}`,
+    )
+    for (const lane of missing) console.log(`  ${lane.name}: ${lane.skip!.why}`)
+  }
+  return interrupted?.code ?? (failed ? 1 : 0)
 }
 
-process.on('SIGINT', () => {
-  stopAll()
-  process.exit(130)
-})
+// A last, synchronous pass for any way out of the process: it cannot wait, so it does not ask.
+process.on('exit', () => signalGroups('SIGKILL'))
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const) {
+  process.on(signal, () => {
+    if (interrupted) {
+      // A second signal: stop waiting for whatever is slow to die.
+      signalGroups('SIGKILL')
+      process.exit(code)
+    }
+    interrupted = { signal, code }
+    console.log(`\nverify: ${signal} received, stopping every lane`)
+    stopAll()
+  })
+}
+for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
+  process.on(event, (error) => {
+    console.error(`verify: ${event}: ${error instanceof Error ? error.stack : error}`)
+    process.exit(1)
+  })
+}
 
-await main()
+process.exit(await main())
