@@ -37,10 +37,18 @@ location / {
 }
 ```
 
-**The live block differs (checked 2026-12-17).** On the VM, `location /` sets only the WebSocket upgrade headers: it sends no `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Forwarded-For`, and it keeps Nginx's default request buffering. Since the upstream sync of 2026-12-17 (pascalorg #1417), the editor reads a client's address only behind trusted proxies.
+**The live server block (re-checked 2026-12-17).** It has changed since the note above was first written:
+- At server level it streams request bodies (`proxy_request_buffering off`), sets no body-size cap (`client_max_body_size 0`) and uses 12-hour timeouts, for large video and 3D data.
+- Its `location /` now sends `Host`, `X-Real-IP`, `X-Forwarded-For $remote_addr`, `X-Forwarded-Proto` and `X-Forwarded-Host`.
+
+**The client address is a Cloudflare edge.** Nginx's error log shows client addresses in Cloudflare's ranges, so the site appears to sit behind Cloudflare. `$remote_addr`, and so the forwarded `X-Forwarded-For`, is then the Cloudflare edge, not the visitor.
+
+**Per-client budgets.** Since the upstream sync (pascalorg #1417), the editor reads a client's address only behind trusted proxies.
 - **Today.** `PASCAL_TRUSTED_PROXY_HOPS` is unset, so every client shares one sign-in budget and one scene API budget per kind of credential. That is safe, but while someone guesses passwords, a browser that has never signed in can be asked to wait.
-- **Per-client budgets.** Setting `X-Forwarded-For $remote_addr` here and `PASCAL_TRUSTED_PROXY_HOPS=1` in `editor.env`, together, gives every client its own budget.
-- **Both or neither.** Do not set the variable without the header: a client could then choose its own address.
+- **To give every visitor its own budget:**
+  1. Nginx restores the visitor's address with the real-IP module: `set_real_ip_from` with Cloudflare's published ranges, and `real_ip_header CF-Connecting-IP`.
+  2. Then set `PASCAL_TRUSTED_PROXY_HOPS=1` in `editor.env`.
+- **Not one without the other.** Setting the variable alone would give every visitor behind one Cloudflare edge the same budget.
 
 This is the owner's choice and has not been made.
 
@@ -104,7 +112,7 @@ The `mcp-stdio` launcher was removed in the move to Compose. Use the HTTP endpoi
 
 ### Model import upload
 
-Status: the editor has the routes (model import phase 2). Nothing on the VM changes for them, and the Nginx location below is a proposal that has **not** been applied. The owner decides.
+Status: the editor has the routes (model import phase 2). The Nginx location below was **applied on 2026-12-17** at the owner's request; see "Applied" at the end of this section.
 
 **The routes.**
 - `POST /api/imports` declares a job. It takes the admin session or the scene API token.
@@ -123,12 +131,9 @@ Status: the editor has the routes (model import phase 2). Nothing on the VM chan
 
 **Inside the editor.** The editor streams the body. Its proxy matcher skips `/api/imports/uploads/`, because Next reads the whole body into memory before the route runs whenever its proxy runs, and cuts it at `proxyClientMaxBodySize`.
 
-**Through Nginx today.** The live `location /` keeps Nginx's default request buffering.
-- Nginx writes each body to its temporary folder on the host and passes it on only once it is complete.
-- Uploads still work, but not streamed end to end. The editor's checks (capability, size, free space) run only after Nginx has taken the whole body.
-- Nginx also refuses a body over the server block's `client_max_body_size`; Nginx's default is 1 MiB when none is set. The live value has not been checked for this note.
+**Through Nginx.** The live server block already streams bodies with no size cap (see "The live server block" above). The location below gives the upload route tighter limits than the rest of the site, which keeps its no-limit settings for video and 3D data.
 
-**Proposed location.** It needs a connection-count zone, declared once in the `http` context (for example in a file under `/etc/nginx/conf.d/`), not inside a `server` block:
+**The location.** It needs a connection-count zone, declared once in the `http` context (for example in a file under `/etc/nginx/conf.d/`), not inside a `server` block:
 
 ```nginx
 # Concurrent model uploads per client address.
@@ -205,3 +210,19 @@ Validate/reload with the host's Caddy installation; if Caddy runs in Docker, use
 
 ## CI/release
 Existing CI: .github/workflows/ci.yml (main push/PR; lint/i18n/types/tests/build etc), docker.yml (image smoke on paths/manual), mcp-ci.yml. Existing release.yml manual dispatch uses upstream npm/OIDC/deploy key and publishing; mcp-registry.yml validates/publishes upstream server identity and remote URL; mcp-registry-deprecate-legacy.yml also inherited. Do not run release or registry publication. Repository Actions activation/settings not verified. Before enabling automation, P1 should guard upstream publishing by repository identity or disable workflows in fork; preserve normal CI and audit full triggers/permissions. No upstream package namespace publishing. Review pinned external plugin licenses and hosted endpoints. Current commit is docs-only; workflow files unchanged.
+
+**Applied (2026-12-17, at the owner's request).**
+- **Files.**
+  - The zone is in `/etc/nginx/conf.d/spatial-studio-imports.conf`.
+  - The location is in the site's HTTPS server block, before `location /`. Its headers match the live `location /`: `Host`, `X-Real-IP`, `X-Forwarded-For $remote_addr`, `X-Forwarded-Proto` and `X-Forwarded-Host`.
+  - A copy of the site file from before the change is in `/root/` (`nginx-spatial-studio-site.bak-<UTC time>`).
+- **Checks.** `nginx -t` passed, and Nginx reloaded without a restart. Checked from outside:
+  - `/api/health` gives 200, `/mcp` gives 401 without a token, `/login` gives 200, and `/` redirects to sign-in.
+  - A PUT to the upload route without a token gives 401 at once.
+  - An 18 MB body gets 413 from Nginx after about 1.8 MB was sent. The error log notes "client intended to send too large body".
+- **The Cloudflare caveat.** The 4-connection cap counts per Cloudflare edge address, not per visitor, until the real-IP module is set up (see "Per-client budgets").
+- **To undo it:**
+  1. Restore the copy from `/root/`.
+  2. Remove the conf.d file.
+  3. Run `nginx -t`, then `systemctl reload nginx`.
+

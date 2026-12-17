@@ -20,7 +20,10 @@
   - Full local pipeline on each head: #42 in 71 s (cached replay of a fresh 220 s run); #43 in 264 s fresh.
   - CI green on #42, and on #43 combined with #42.
 - **Still off or open.**
-  - The Nginx streaming location needs the owner's OK.
+  - **Nginx upload location: applied 2026-12-17** at the owner's request.
+    - It sets a 17 MB cap, a 60 s idle timeout, 4 connections per client address and streaming. The live server block already streamed bodies site-wide.
+    - Verified: health 200, `/mcp` 401, an unauthenticated upload 401 at once, and an 18 MB body refused with 413 by Nginx after 1.8 MB.
+    - The site appears to sit behind Cloudflare, so per-client limits and throttling need the real-IP module first (see DEPLOYMENT.md).
   - The worker loop and reconciler are not started by any process yet.
   - The MCP tools and editor UI are phase 6.
   - Converter adapters (phase 4) wait for the real worker image to pass the isolation gate with P11.
