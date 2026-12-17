@@ -36,6 +36,11 @@
       "import": "./dist/capture/index.js",
       "default": "./dist/capture/index.js"
     },
+    "./import-contract": {
+      "types": "./dist/import-contract/index.d.ts",
+      "import": "./dist/import-contract/index.js",
+      "default": "./dist/import-contract/index.js"
+    },
     "./registry": {
       "types": "./dist/registry/index.d.ts",
       "import": "./dist/registry/index.js",

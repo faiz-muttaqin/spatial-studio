@@ -1,44 +1,192 @@
 import { z } from 'zod'
+import {
+  DESKTOP_DELIVERY_BUDGET,
+  exceededBudgets,
+  type OutputBudget,
+} from '../import-contract/budgets'
+import { type ImageMime, imageSize } from './glb-image-header'
 
 export const MAX_ITEM_BYTES = 16 * 1024 * 1024
 
+/**
+ * What a new item must satisfy to enter the library: the contract's desktop-delivery ceilings
+ * (docs/spatial-studio/MODEL-IMPORT-CONVERTER-CONTRACT.md §5.2). The byte ceiling is the
+ * production limit and has not changed; the rest are provisional and live in one table.
+ */
+export const ADMISSION_BUDGET: OutputBudget = DESKTOP_DELIVERY_BUDGET
+
+const MAX_ACCESSOR_COUNT = 4_000_000
+const MAX_REPORTED_ISSUES = 20
+const ALLOWED_REQUIRED_EXTENSIONS = new Set(['KHR_mesh_quantization'])
+
+// Compression that the upload preview and the storage schema cannot decode or hold (contract §5.3).
+const UNSUPPORTED_COMPRESSION = {
+  KHR_draco_mesh_compression: 'draco_not_supported',
+  EXT_meshopt_compression: 'meshopt_not_supported',
+  KHR_texture_basisu: 'ktx2_not_supported',
+} as const
+
+const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 } as const
+const TYPE_COMPONENTS = {
+  SCALAR: 1,
+  VEC2: 2,
+  VEC3: 3,
+  VEC4: 4,
+  MAT2: 4,
+  MAT3: 9,
+  MAT4: 16,
+} as const
+
+const index = z.number().int().nonnegative()
+const extensions = z.record(z.string(), z.unknown()).optional()
 const embedded = z.object({ uri: z.never().optional() })
+const componentType = z.union([
+  z.literal(5120),
+  z.literal(5121),
+  z.literal(5122),
+  z.literal(5123),
+  z.literal(5125),
+  z.literal(5126),
+])
+
+const accessor = z.object({
+  bufferView: index.optional(),
+  byteOffset: index.default(0),
+  componentType,
+  count: z.number().int().positive().max(MAX_ACCESSOR_COUNT),
+  type: z.enum(['SCALAR', 'VEC2', 'VEC3', 'VEC4', 'MAT2', 'MAT3', 'MAT4']),
+  sparse: z
+    .object({
+      count: z.number().int().positive(),
+      indices: z.object({
+        bufferView: index,
+        byteOffset: index.default(0),
+        componentType: z.union([z.literal(5121), z.literal(5123), z.literal(5125)]),
+      }),
+      values: z.object({ bufferView: index, byteOffset: index.default(0) }),
+    })
+    .optional(),
+})
+
+const primitive = z.object({
+  attributes: z.object({ POSITION: index }).catchall(index),
+  indices: index.optional(),
+  mode: z.number().int().min(0).max(6).default(4),
+  targets: z.array(z.record(z.string(), index)).optional(),
+  extensions,
+})
+
 const document = z.object({
   asset: z.object({ version: z.literal('2.0') }),
-  buffers: z.tuple([embedded.extend({ byteLength: z.number().int().positive() })]),
+  extensionsUsed: z.array(z.string()).optional(),
+  extensionsRequired: z.array(z.string()).optional(),
+  buffers: z.tuple([embedded.extend({ byteLength: z.number().int().positive(), extensions })]),
   images: z
     .array(
       embedded.extend({
-        bufferView: z.number().int().nonnegative(),
+        bufferView: index,
         mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+        extensions,
       }),
     )
     .optional(),
-  meshes: z
+  textures: z.array(z.object({ extensions })).optional(),
+  materials: z.array(z.unknown()).optional(),
+  meshes: z.array(z.object({ primitives: z.array(primitive).nonempty() })).nonempty(),
+  nodes: z
     .array(
       z.object({
-        primitives: z
-          .array(z.object({ attributes: z.object({ POSITION: z.number().int().nonnegative() }) }))
-          .nonempty(),
+        mesh: index.optional(),
+        skin: index.optional(),
+        children: z.array(index).optional(),
       }),
     )
     .nonempty(),
-  nodes: z.array(z.object({ mesh: z.number().int().nonnegative().optional() })).nonempty(),
-  accessors: z.array(z.object({ count: z.number().int().positive().max(4_000_000) })).nonempty(),
+  skins: z.array(z.object({ inverseBindMatrices: index.optional() })).optional(),
+  animations: z
+    .array(z.object({ samplers: z.array(z.object({ input: index, output: index })).default([]) }))
+    .optional(),
+  accessors: z.array(accessor).nonempty(),
   bufferViews: z
     .array(
       z.object({
         buffer: z.literal(0),
-        byteOffset: z.number().int().nonnegative().default(0),
+        byteOffset: index.default(0),
         byteLength: z.number().int().positive(),
+        byteStride: z.number().int().min(4).max(252).optional(),
+        extensions,
       }),
     )
     .nonempty(),
 })
 
-// Check both before the browser resolves any resources and when publishing to the shared library.
-export function isEmbeddedItemGlb(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 28 || bytes.byteLength > MAX_ITEM_BYTES) return false
+export type GlbIssueCode =
+  | 'too_small'
+  | 'too_large'
+  | 'bad_container'
+  | 'bad_json'
+  | 'schema'
+  | 'buffer'
+  | 'buffer_view'
+  | 'accessor'
+  | 'reference'
+  | 'node_graph'
+  | 'extension_required_unsupported'
+  | 'draco_not_supported'
+  | 'meshopt_not_supported'
+  | 'ktx2_not_supported'
+  | 'image_header'
+  | 'budget_exceeded'
+
+export interface GlbIssue {
+  readonly code: GlbIssueCode
+  readonly detail: string
+}
+
+export interface GlbInspection {
+  readonly ok: boolean
+  readonly issues: readonly GlbIssue[]
+  /** Present once the document parsed, even when a ceiling was exceeded. */
+  readonly measured: OutputBudget | null
+}
+
+const elementBytes = (type: keyof typeof TYPE_COMPONENTS, component: number) => {
+  // Matrix columns are padded to 4 bytes (glTF 2.0, 3.6.2.4).
+  if (type === 'MAT2' && component === 1) return 8
+  if (type === 'MAT3' && component === 1) return 12
+  if (type === 'MAT3' && component === 2) return 24
+  return TYPE_COMPONENTS[type] * component
+}
+
+/**
+ * Says why a binary glTF may not enter the library, without decoding anything. It checks the
+ * container, that every accessor really lies inside its view and the buffer, that the node graph
+ * is a forest, which extensions are required, that no compression the preview cannot decode is
+ * present, and the budget's ceilings, computing decoded sizes from every accessor the file uses
+ * (contract §5.2.1). It is not isolation and not a fidelity check.
+ */
+export function inspectEmbeddedGlb(
+  bytes: Uint8Array,
+  budget: OutputBudget = ADMISSION_BUDGET,
+): GlbInspection {
+  const issues: GlbIssue[] = []
+  const fail = (code: GlbIssueCode, detail: string) => {
+    if (issues.length < MAX_REPORTED_ISSUES) issues.push({ code, detail })
+  }
+  const done = (measured: OutputBudget | null): GlbInspection => ({
+    ok: issues.length === 0,
+    issues,
+    measured,
+  })
+
+  if (bytes.byteLength < 28) {
+    fail('too_small', `${bytes.byteLength} bytes is smaller than a GLB container`)
+    return done(null)
+  }
+  if (bytes.byteLength > budget.maxBytes) {
+    fail('too_large', `${bytes.byteLength} bytes exceeds ${budget.maxBytes}`)
+    return done(null)
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const uint = (offset: number) => view.getUint32(offset, true)
   const jsonEnd = 20 + uint(12)
@@ -51,21 +199,214 @@ export function isEmbeddedItemGlb(bytes: Uint8Array): boolean {
     jsonEnd + 8 > bytes.byteLength ||
     uint(jsonEnd + 4) !== 0x004e4942 ||
     jsonEnd + 8 + uint(jsonEnd) !== bytes.byteLength
-  )
-    return false
-  try {
-    const model = document.parse(JSON.parse(new TextDecoder().decode(bytes.subarray(20, jsonEnd))))
-    const length = model.buffers[0].byteLength
-    return (
-      length <= uint(jsonEnd) &&
-      uint(jsonEnd) - length < 4 &&
-      model.bufferViews.every((v) => v.byteOffset + v.byteLength <= length) &&
-      model.nodes.some((n) => n.mesh !== undefined && n.mesh < model.meshes.length) &&
-      model.meshes.every((m) =>
-        m.primitives.every((p) => p.attributes.POSITION < model.accessors.length),
-      )
+  ) {
+    fail(
+      'bad_container',
+      'the GLB header or chunk layout is not a single JSON and a single BIN chunk',
     )
-  } catch {
-    return false
+    return done(null)
   }
+  const binLength = uint(jsonEnd)
+  const bin = bytes.subarray(jsonEnd + 8, jsonEnd + 8 + binLength)
+
+  let raw: unknown
+  try {
+    raw = JSON.parse(new TextDecoder().decode(bytes.subarray(20, jsonEnd)))
+  } catch {
+    fail('bad_json', 'the JSON chunk does not parse')
+    return done(null)
+  }
+  const parsed = document.safeParse(raw)
+  if (!parsed.success) {
+    const first = parsed.error.issues[0]
+    fail('schema', `${first?.path.join('.') || 'document'}: ${first?.message}`)
+    return done(null)
+  }
+  const model = parsed.data
+
+  const length = model.buffers[0].byteLength
+  if (length > binLength || binLength - length >= 4)
+    fail('buffer', `buffer declares ${length} bytes but the BIN chunk holds ${binLength}`)
+  model.bufferViews.forEach((v, i) => {
+    if (v.byteOffset + v.byteLength > length)
+      fail('buffer_view', `bufferView ${i} lies outside the buffer`)
+  })
+
+  // Every accessor must lie inside its view, whatever refers to it.
+  for (const [i, a] of model.accessors.entries()) {
+    const component = COMPONENT_BYTES[a.componentType]
+    const element = elementBytes(a.type, component)
+    if (a.bufferView !== undefined) {
+      const v = model.bufferViews[a.bufferView]
+      if (!v) {
+        fail('accessor', `accessor ${i} uses bufferView ${a.bufferView}, which does not exist`)
+        continue
+      }
+      const stride = v.byteStride ?? element
+      if (stride < element) {
+        fail('accessor', `accessor ${i} is wider than its view's byteStride`)
+        continue
+      }
+      const need = a.byteOffset + (a.count - 1) * stride + element
+      if (need > v.byteLength)
+        fail(
+          'accessor',
+          `accessor ${i} needs ${need} bytes but its bufferView ${a.bufferView} holds ${v.byteLength}`,
+        )
+      if ((v.byteOffset + a.byteOffset) % component)
+        fail('accessor', `accessor ${i} is not aligned to its component size`)
+    }
+    if (a.sparse) {
+      const { sparse } = a
+      const indices = model.bufferViews[sparse.indices.bufferView]
+      const values = model.bufferViews[sparse.values.bufferView]
+      if (sparse.count > a.count)
+        fail('accessor', `accessor ${i} has more sparse entries than elements`)
+      if (!indices || !values) {
+        fail('accessor', `accessor ${i}: sparse bufferView does not exist`)
+        continue
+      }
+      const indexBytes = sparse.count * COMPONENT_BYTES[sparse.indices.componentType]
+      if (sparse.indices.byteOffset + indexBytes > indices.byteLength)
+        fail('accessor', `accessor ${i}: sparse indices lie outside their bufferView`)
+      if (sparse.values.byteOffset + sparse.count * element > values.byteLength)
+        fail('accessor', `accessor ${i}: sparse values lie outside their bufferView`)
+    }
+  }
+
+  // References, and the set of accessors that loading will materialise (contract §5.2.1).
+  const used = new Set<number>()
+  const useAccessor = (id: number, what: string) => {
+    if (id >= model.accessors.length)
+      fail('reference', `${what} uses accessor ${id}, which does not exist`)
+    else used.add(id)
+  }
+  let primitives = 0
+  let triangles = 0
+  model.meshes.forEach((mesh, m) => {
+    for (const p of mesh.primitives) {
+      primitives++
+      for (const [name, id] of Object.entries(p.attributes)) useAccessor(id, `mesh ${m} ${name}`)
+      if (p.indices !== undefined) useAccessor(p.indices, `mesh ${m} indices`)
+      for (const target of p.targets ?? [])
+        for (const [name, id] of Object.entries(target))
+          useAccessor(id, `mesh ${m} morph target ${name}`)
+      const vertices = model.accessors[p.indices ?? p.attributes.POSITION]?.count ?? 0
+      if (p.mode === 4) triangles += Math.floor(vertices / 3)
+      else if (p.mode === 5 || p.mode === 6) triangles += Math.max(vertices - 2, 0)
+    }
+  })
+  model.skins?.forEach((s, i) => {
+    if (s.inverseBindMatrices !== undefined) useAccessor(s.inverseBindMatrices, `skin ${i}`)
+  })
+  model.animations?.forEach((a, i) => {
+    for (const s of a.samplers) {
+      useAccessor(s.input, `animation ${i} sampler input`)
+      useAccessor(s.output, `animation ${i} sampler output`)
+    }
+  })
+  let decodedAccessorBytes = 0
+  for (const id of used) {
+    const a = model.accessors[id]
+    if (!a) continue
+    // A sparse accessor is counted dense: the loader materialises it.
+    decodedAccessorBytes += a.count * TYPE_COMPONENTS[a.type] * COMPONENT_BYTES[a.componentType]
+  }
+
+  // The node graph must be a forest.
+  const nodes = model.nodes
+  const parent = new Int32Array(nodes.length).fill(-1)
+  let hasMesh = false
+  nodes.forEach((node, i) => {
+    if (node.mesh !== undefined) {
+      if (node.mesh >= model.meshes.length)
+        fail('reference', `node ${i} uses mesh ${node.mesh}, which does not exist`)
+      else hasMesh = true
+    }
+    if (node.skin !== undefined && node.skin >= (model.skins?.length ?? 0))
+      fail('reference', `node ${i} uses skin ${node.skin}, which does not exist`)
+    for (const child of node.children ?? []) {
+      if (child >= nodes.length)
+        fail('node_graph', `node ${i} has child ${child}, which does not exist`)
+      else if (parent[child] !== -1) fail('node_graph', `node ${child} has more than one parent`)
+      else parent[child] = i
+    }
+  })
+  if (!hasMesh) fail('reference', 'no node uses a mesh')
+  const state = new Uint8Array(nodes.length)
+  for (let start = 0; start < nodes.length; start++) {
+    const path: number[] = []
+    let at = start
+    while (at !== -1 && state[at] === 0) {
+      state[at] = 1
+      path.push(at)
+      at = parent[at] as number
+    }
+    if (at !== -1 && state[at] === 1)
+      fail('node_graph', `the node graph has a cycle through node ${at}`)
+    for (const n of path) state[n] = 2
+  }
+
+  // Extensions: what may be required, and compression that nothing here can decode.
+  const names = new Set<string>([
+    ...(model.extensionsUsed ?? []),
+    ...(model.extensionsRequired ?? []),
+  ])
+  const gather = (e?: Record<string, unknown>) => {
+    for (const name of Object.keys(e ?? {})) names.add(name)
+  }
+  gather(model.buffers[0].extensions)
+  for (const v of model.bufferViews) gather(v.extensions)
+  for (const img of model.images ?? []) gather(img.extensions)
+  for (const t of model.textures ?? []) gather(t.extensions)
+  for (const mesh of model.meshes) for (const p of mesh.primitives) gather(p.extensions)
+  for (const [name, code] of Object.entries(UNSUPPORTED_COMPRESSION))
+    if (names.has(name)) fail(code, `${name} is not accepted for new items`)
+  for (const name of model.extensionsRequired ?? [])
+    if (!ALLOWED_REQUIRED_EXTENSIONS.has(name) && !(name in UNSUPPORTED_COMPRESSION))
+      fail('extension_required_unsupported', `${name} is required but not supported`)
+
+  // Images: dimensions from the header only.
+  let maxSide = 0
+  let pixels = 0
+  let decodedTextureBytes = 0
+  for (const [i, image] of (model.images ?? []).entries()) {
+    const v = model.bufferViews[image.bufferView]
+    if (!v) {
+      fail('image_header', `image ${i} uses bufferView ${image.bufferView}, which does not exist`)
+      continue
+    }
+    if (v.byteOffset + v.byteLength > bin.byteLength) continue
+    const size = imageSize(
+      image.mimeType as ImageMime,
+      bin.subarray(v.byteOffset, v.byteOffset + v.byteLength),
+    )
+    if (!size) {
+      fail('image_header', `image ${i} has no readable ${image.mimeType} header`)
+      continue
+    }
+    maxSide = Math.max(maxSide, size.width, size.height)
+    pixels += size.width * size.height
+    decodedTextureBytes += Math.ceil((size.width * size.height * 4 * 4) / 3)
+  }
+
+  const measured: OutputBudget = {
+    maxBytes: bytes.byteLength,
+    maxTriangles: triangles,
+    maxNodes: nodes.length,
+    maxPrimitives: primitives,
+    maxMaterials: model.materials?.length ?? 0,
+    maxImageSidePx: maxSide,
+    maxTotalImagePixels: pixels,
+    maxDecodedTextureBytes: decodedTextureBytes,
+    maxDecodedAccessorBytes: decodedAccessorBytes,
+  }
+  for (const e of exceededBudgets(budget, measured))
+    fail('budget_exceeded', `${e.dimension}: ${e.measured} > ${e.allowed}`)
+  return done(measured)
+}
+
+// Check both before the browser resolves any resources and when publishing to the shared library.
+export function isEmbeddedItemGlb(bytes: Uint8Array): boolean {
+  return inspectEmbeddedGlb(bytes).ok
 }
