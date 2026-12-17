@@ -24,20 +24,22 @@ import {
   InteractiveSystem,
   PERF_OVERLAY_ENABLED,
   recordPerfSample,
+  requestViewerFrame,
   SceneEnvironment,
   useViewer,
   Viewer,
   type ViewerBreadcrumbHandler,
   type ViewerImmersiveSession,
   ViewerPresentations,
+  type ViewportTelemetryHandler,
 } from '@pascal-app/viewer'
 import { CaptureRuntime, type CaptureRuntimeErrorContext } from '@pascal-app/viewer/capture'
 import { useViewerUiSounds } from '@pascal-app/viewer/sfx'
 import {
   type ActionMenuPlacement,
+  FLOATING_SURFACE,
   ParametricViewerRooms,
   SceneLoader,
-  SceneLoadFailed,
   SKY_DOCK_HEIGHT,
   SkyControl,
   Tooltip,
@@ -86,11 +88,13 @@ import {
   type LocalProjectPresentationPersistence,
 } from '../../lib/local-project-presentation-persistence'
 import { type ActivePaintMaterial, hasActivePaintMaterial } from '../../lib/material-paint'
+import { usePaintIsolation } from '../../lib/paint-isolation'
 import { usePaintRegionHovering } from '../../lib/paint-region-hover'
 import { resetPaintMode, usePaintRegionMode } from '../../lib/paint-region-mode'
 import {
   applySceneGraphToEditor,
-  loadSceneFromLocalStorage,
+  applySceneGraphToEditorChunked,
+  loadSceneTextFromLocalStorage,
   type SceneGraph,
   writePersistedSelection,
 } from '../../lib/scene'
@@ -116,6 +120,7 @@ import { ActionMenu } from '../ui/action-menu'
 import { TOP_MENU_CLEARANCE } from '../ui/action-menu/placement'
 import { CommandPalette, type CommandPaletteEmptyAction } from '../ui/command-palette'
 import { EditorCommands } from '../ui/command-palette/editor-commands'
+import { useSwatchImage } from '../ui/controls/material-swatch-fill'
 import { FloatingLevelSelector } from '../ui/floating-level-selector'
 import { HelperManager } from '../ui/helpers/helper-manager'
 import { PanelManager } from '../ui/panels/panel-manager'
@@ -151,6 +156,7 @@ import { NodeArrowHandles } from './node-arrow-handles'
 import { QuickMeasurementHud } from './quick-measurement-hud'
 import { RiserDiagramPanel } from './riser-diagram-panel'
 import { RoomLabels3D } from './room-labels'
+import { SceneLoadFailure, SceneUpgradeNotice } from './scene-upgrade-notice'
 import { SelectionManager } from './selection-manager'
 import { SiteEdgeLabels } from './site-edge-labels'
 import { SlabHoleHighlights } from './slab-hole-highlights'
@@ -182,8 +188,9 @@ const PAINT_CURSOR_BADGE_OFFSET_Y = 14
 const PRESENTATION_PROJECT_NOT_RESTORED = Symbol('presentation-project-not-restored')
 const useClientLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 // `aim`: a region sub-mode off what it draws on — the HUD says where to go; no
-// forbidden sign, since nothing is refused.
-type PaintCursorBadgeState = 'empty' | 'ready' | 'aim' | 'blocked'
+// forbidden sign, since nothing is refused. `isolate`: isolated painting waits
+// for the click that picks its object — any object takes it.
+type PaintCursorBadgeState = 'empty' | 'ready' | 'aim' | 'blocked' | 'isolate'
 const recordEditorRender: ProfilerOnRenderCallback = (_id, _phase, actualDuration) => {
   if (PERF_OVERLAY_ENABLED) recordPerfSample('react-render', actualDuration)
 }
@@ -310,7 +317,11 @@ export interface EditorProps {
 
   // Persistence — defaults to localStorage when omitted
   guardAgainstSceneWipe?: boolean
-  onLoad?: () => Promise<SceneGraph | null>
+  onLoad?: () => Promise<SceneGraph | string | null>
+  onSaveSerialized?: (
+    scene: import('@pascal-app/core/document').SerializedScene,
+    options?: { keepalive?: boolean },
+  ) => Promise<void>
   onSave?: (scene: SceneGraph, options?: { keepalive?: boolean }) => Promise<void>
   /**
    * Cmd/Ctrl+S. Return true when the host handled the save (the community
@@ -344,6 +355,13 @@ export interface EditorProps {
 
   /** Viewer diagnostics for the host's error-reporter trail; see `<Viewer onBreadcrumb>`. */
   onViewerBreadcrumb?: ViewerBreadcrumbHandler
+
+  /**
+   * Field performance telemetry from the 3D viewport, aggregated: frame pacing
+   * while the view moves, input-to-change delay, load time and the device's
+   * coarse context. See `<Viewer onTelemetry>`. Nothing is collected without it.
+   */
+  onViewerTelemetry?: ViewportTelemetryHandler
 
   /**
    * When true, skip the viewer post-FX pipeline (same as `?disable=postFx`).
@@ -657,7 +675,7 @@ function ShortcutSequence({ keys }: { keys: ShortcutKey[] }) {
     <div className="flex flex-wrap items-center gap-1">
       {keys.map((key, index) => (
         <div className="flex items-center gap-1" key={`${key.value}-${index}`}>
-          {index > 0 ? <span className="text-[10px] text-muted-foreground/70">+</span> : null}
+          {index > 0 ? <span className="text-[10px] text-dim-foreground">+</span> : null}
           <InlineShortcutKey shortcutKey={key} />
         </div>
       ))}
@@ -669,14 +687,14 @@ function CameraControlHintItem({ hint }: { hint: CameraControlHint }) {
   const i18n = usePascalI18n()
   return (
     <div className="flex min-w-0 flex-col items-center gap-1.5 px-4 text-center first:pl-0 last:pr-0">
-      <span className="font-medium text-[10px] text-muted-foreground/60 tracking-[0.03em]">
+      <span className="font-medium text-[11px] text-dim-foreground">
         {i18n._(CAMERA_HINT_ACTION_LABELS[hint.action])}
       </span>
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         <ShortcutSequence keys={hint.keys} />
         {hint.alternativeKeys ? (
           <>
-            <span className="text-[10px] text-muted-foreground/40">/</span>
+            <span className="text-[10px] text-dim-foreground">/</span>
             <ShortcutSequence keys={hint.alternativeKeys} />
           </>
         ) : null}
@@ -713,10 +731,13 @@ function ViewerCanvasControlsHint({
     >
       <section
         aria-label={i18n._({ id: 'editor.cameraControlsHint', message: 'Camera controls hint' })}
-        className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-border/35 bg-background/90 px-3.5 py-2.5 shadow-elevation-4 backdrop-blur-xl"
+        className={cn(
+          'pointer-events-auto flex items-start gap-3 rounded-[12px] px-3.5 py-2.5',
+          FLOATING_SURFACE,
+        )}
       >
         <div
-          className="grid min-w-0 flex-1 items-start divide-x divide-border/18"
+          className="grid min-w-0 flex-1 items-start divide-x divide-border"
           style={{ gridTemplateColumns: `repeat(${hints.length}, minmax(0, 1fr))` }}
         >
           {hints.map((hint) => (
@@ -730,7 +751,7 @@ function ViewerCanvasControlsHint({
                 id: 'editor.dismissCameraControlsHint',
                 message: 'Dismiss camera controls hint',
               })}
-              className="flex h-5 shrink-0 items-center justify-center self-center border-border/18 border-l pl-3 text-muted-foreground/70 transition-colors hover:text-foreground"
+              className="flex h-5 shrink-0 items-center justify-center self-center border-border border-l pl-3 text-dim-foreground transition-colors hover:text-foreground"
               onClick={onDismiss}
               type="button"
             >
@@ -855,12 +876,19 @@ function PaintCursorBadge({
   isPicker?: boolean
 }) {
   const accentColor =
-    state === 'ready'
-      ? isEraser
-        ? ERASE_CURSOR_BADGE_COLOR
-        : swatchColor
-      : PAINT_CURSOR_BADGE_DISABLED_COLOR
-  const iconOpacity = state === 'ready' ? 1 : state === 'blocked' || state === 'aim' ? 0.62 : 0.42
+    state === 'isolate'
+      ? ERASE_CURSOR_BADGE_COLOR
+      : state === 'ready'
+        ? isEraser
+          ? ERASE_CURSOR_BADGE_COLOR
+          : swatchColor
+        : PAINT_CURSOR_BADGE_DISABLED_COLOR
+  const iconOpacity =
+    state === 'ready' || state === 'isolate'
+      ? 1
+      : state === 'blocked' || state === 'aim'
+        ? 0.62
+        : 0.42
   const lineHeight = 18
 
   return (
@@ -868,7 +896,9 @@ function PaintCursorBadge({
       aria-hidden="true"
       className="pointer-events-none absolute z-40"
       data-paint-cursor-state={state}
-      data-paint-cursor-tool={isEraser ? 'erase' : isPicker ? 'pick' : 'paint'}
+      data-paint-cursor-tool={
+        state === 'isolate' ? 'isolate' : isEraser ? 'erase' : isPicker ? 'pick' : 'paint'
+      }
       style={{
         left: position.x,
         top: position.y,
@@ -890,14 +920,21 @@ function PaintCursorBadge({
           transform: `translate(-50%, calc(-100% - ${lineHeight}px))`,
         }}
       >
-        {isPicker || isEraser ? (
-          // The eyedropper and the eraser carry their own tool, never a paint colour.
+        {state === 'isolate' || isPicker || isEraser ? (
+          // Picking the isolated object, the eyedropper and the eraser carry
+          // their own tool, never a paint colour.
           <Icon
             aria-hidden="true"
             className="text-white"
             color="currentColor"
             height={18}
-            icon={isEraser ? 'mdi:eraser-variant' : 'lucide:pipette'}
+            icon={
+              state === 'isolate'
+                ? 'lucide:focus'
+                : isEraser
+                  ? 'mdi:eraser-variant'
+                  : 'lucide:pipette'
+            }
             style={{ opacity: iconOpacity }}
             width={18}
           />
@@ -928,7 +965,7 @@ function PaintCursorBadge({
               }}
             />
           )
-        ) : state === 'blocked' ? (
+        ) : state === 'isolate' ? null : state === 'blocked' ? (
           <span className="-right-1 -bottom-1 absolute flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/30 bg-zinc-950 text-rose-300 shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
             <Icon
               aria-hidden="true"
@@ -1127,6 +1164,7 @@ function PaintCursorLayer({
   const paintEraser = paintMode === 'erase'
   const picking = paintMode === 'pick'
   const paintHover = useEditor((s) => s.paintHover)
+  const awaitingIsolation = usePaintIsolation((s) => s.enabled && s.targetId === null)
   const sceneMaterials = useScene((s) => s.materials)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const active = mode === 'material-paint' && !isVersionPreviewMode
@@ -1181,22 +1219,28 @@ function PaintCursorLayer({
   // A region sub-mode reads its own surfaces (walls, floors), not the whole-surface hover.
   const regionMode = paintMode === 'rectangle' || paintMode === 'polygon'
   const regionHovering = usePaintRegionHovering()
-  const badgeState: PaintCursorBadgeState = !hasPaint
-    ? 'empty'
-    : picking
-      ? picked
-        ? 'ready'
-        : 'aim'
-      : regionMode
-        ? regionHovering
+  const badgeState: PaintCursorBadgeState = awaitingIsolation
+    ? 'isolate'
+    : !hasPaint
+      ? 'empty'
+      : picking
+        ? picked
           ? 'ready'
           : 'aim'
-        : paintHover != null
-          ? 'ready'
-          : 'blocked'
+        : regionMode
+          ? regionHovering
+            ? 'ready'
+            : 'aim'
+          : paintHover != null
+            ? 'ready'
+            : 'blocked'
   const swatchMaterial = picking ? picked : activePaintMaterial
   const swatchColor = getActivePaintMaterialSwatchColor(swatchMaterial, sceneMaterials)
-  const swatchImageUrl = getActivePaintMaterialSwatchImageUrl(swatchMaterial, sceneMaterials)
+  // Found where the swatch tiles find it (the host, else the asset base).
+  const swatchImage = useSwatchImage(
+    getActivePaintMaterialSwatchImageUrl(swatchMaterial, sceneMaterials),
+  )
+  const swatchImageUrl = swatchImage.url ?? undefined
   const swatchTinted = isActivePaintMaterialSwatchTinted(swatchMaterial)
 
   if (!active || !position) return null
@@ -1255,6 +1299,7 @@ const ViewerCanvas = memo(function ViewerCanvas({
   onSceneReadyChange,
   onThumbnailCapture,
   onViewerBreadcrumb,
+  onViewerTelemetry,
   presentationsReady,
   sceneDataPending,
   viewerSceneSlot,
@@ -1277,6 +1322,7 @@ const ViewerCanvas = memo(function ViewerCanvas({
   onSceneReadyChange: (ready: boolean) => void
   onThumbnailCapture?: (blob: Blob, cameraData: SnapshotCameraData) => void
   onViewerBreadcrumb?: ViewerBreadcrumbHandler
+  onViewerTelemetry?: ViewportTelemetryHandler
   presentationsReady: boolean
   sceneDataPending: boolean
   viewerSceneSlot?: ReactNode
@@ -1306,6 +1352,13 @@ const ViewerCanvas = memo(function ViewerCanvas({
   useEditorLevelDisplay(wholeBuilding)
   const presetIsolation = useEditor((s) =>
     s.captureMode.mode === 'preset' ? s.captureMode.isolated : null,
+  )
+  // Isolated painting shows only its object (the viewer keeps its subtree:
+  // a wall's doors and windows stay).
+  const paintIsolationTarget = usePaintIsolation((s) => s.targetId)
+  const paintIsolation = useMemo(
+    () => (paintIsolationTarget ? [paintIsolationTarget] : null),
+    [paintIsolationTarget],
   )
 
   const [isCameraControlsHintVisible, setIsCameraControlsHintVisible] = useState<boolean | null>(
@@ -1362,6 +1415,9 @@ const ViewerCanvas = memo(function ViewerCanvas({
   const pane2d = paneOfView(layout, VIEW_2D)
   const pane3d = paneOfView(layout, VIEW_3D)
   const show3d = pane3d !== null
+  const keepMotion = useEditor((state) => state.keepMotion)
+  // Tools, modes and overlays live in the editor store: a change there asks the resting 3D view for frames.
+  useEffect(() => useEditor.subscribe(() => requestViewerFrame('editor')), [])
   // Panes are grid cells placed by `gridColumn`, in a fixed DOM order: moving a
   // view to the other pane restyles it rather than reparenting it, so the 3D
   // canvas keeps its WebGL context and the plan its session through a swap.
@@ -1443,13 +1499,15 @@ const ViewerCanvas = memo(function ViewerCanvas({
                 defaultRender={EDITOR_DEFAULT_RENDER}
                 disablePostFx={disablePostFx}
                 hoverStyles={EDITOR_HOVER_STYLES}
-                isolate={presetIsolation}
+                isolate={presetIsolation ?? paintIsolation}
                 // Preset captures isolate one subtree and keep the exterior transparent.
                 // Other modes retain the viewer's configured background policy.
                 transparent={presetIsolation === null ? undefined : true}
                 onSceneReadyChange={onSceneReadyChange}
                 onBreadcrumb={onViewerBreadcrumb}
+                onTelemetry={onViewerTelemetry}
                 renderContext="editor"
+                renderMode={keepMotion ? 'continuous' : 'on-demand'}
                 renderPaused={!show3d && !showLoader}
                 sceneReadyKey={sceneReadyKey}
                 immersive={immersive}
@@ -1483,7 +1541,7 @@ const ViewerCanvas = memo(function ViewerCanvas({
                 // Beside the compass (which moves to the plan's corner when the plan is on the right).
                 <SkyControl
                   height={SKY_DOCK_HEIGHT.editor}
-                  style={{ left: planOnRight ? 12 : 52 }}
+                  style={{ left: planOnRight ? 12 : 48 }}
                 />
               ) : null}
             </div>
@@ -1633,6 +1691,7 @@ function EditorContent({
   projectId,
   onLoad,
   onSave,
+  onSaveSerialized,
   onSaveShortcut,
   onDirty,
   onSaveStatusChange,
@@ -1643,6 +1702,7 @@ function EditorContent({
   onLoaderChange,
   onThumbnailCapture,
   onViewerBreadcrumb,
+  onViewerTelemetry,
   disablePostFx = false,
   immersive,
   sidebarOverlay,
@@ -1690,6 +1750,7 @@ function EditorContent({
   const { beginSceneLoad, completeSceneLoad, saveNow } = useAutoSave({
     guardAgainstSceneWipe,
     onSave,
+    onSaveSerialized,
     onDirty,
     onSaveStatusChange,
     isVersionPreviewMode,
@@ -1701,6 +1762,7 @@ function EditorContent({
   }, [onSaveShortcut, saveNow])
   useSaveShortcut(handleSaveShortcut)
 
+  const [hasPublishedScene, setHasPublishedScene] = useState(false)
   const [isSceneLoading, setIsSceneLoading] = useState(false)
   const [hasLoadedInitialScene, setHasLoadedInitialScene] = useState(false)
   // The `onLoad` the store's graph came from: a new one is pending from the
@@ -1781,9 +1843,10 @@ function EditorContent({
   // Load on mount, project switches, and explicit retry attempts.
   useEffect(() => {
     let cancelled = false
+    const loadController = new AbortController()
     // The shell stays usable while loading; scene commands must not edit the
-    // unloaded graph. Release synchronously before hydration so its normal
-    // migrations and derived geometry can write, and retain the lock on error.
+    // unloaded graph. Document hydration publishes stages while commands stay
+    // locked; retain the lock on error.
     let releaseLoadingLock = acquireSceneReadOnlyLease()
 
     async function load(attempt: number) {
@@ -1793,6 +1856,7 @@ function EditorContent({
       setHasLoadedInitialScene(false)
       setIsViewerSceneReady(false)
       setIsSceneLoading(true)
+      setHasPublishedScene(false)
       useScene.getState().unloadScene()
       useViewer.getState().resetSelection()
       // Session groups are not scene-graph state — clear on every load/switch.
@@ -1800,10 +1864,14 @@ function EditorContent({
 
       let failed = false
       try {
-        const sceneGraph = onLoad ? await onLoad() : loadSceneFromLocalStorage()
+        const sceneGraph = onLoad ? await onLoad() : loadSceneTextFromLocalStorage()
         if (!cancelled && attempt === sceneLoadAttempt) {
+          await applySceneGraphToEditorChunked(sceneGraph, loadController.signal, () =>
+            setHasPublishedScene(true),
+          )
           releaseLoadingLock()
-          applySceneGraphToEditor(sceneGraph)
+          if (cancelled) return
+          if (useScene.document.nodeCount === 0) applySceneGraphToEditor(null)
           // The store holds the loaded graph: autosave resumes now, not on a
           // frame — a tab loaded while hidden never gets one.
           completeSceneLoad()
@@ -1821,6 +1889,7 @@ function EditorContent({
           releaseLoadingLock()
           releaseLoadingLock = acquireSceneReadOnlyLease()
           console.error('[editor] scene load failed', error)
+          setHasPublishedScene(false)
           setSceneLoadError(error ?? new Error('Scene load failed'))
         }
       } finally {
@@ -1842,6 +1911,7 @@ function EditorContent({
 
     return () => {
       cancelled = true
+      loadController.abort()
       releaseLoadingLock()
     }
   }, [onLoad, beginSceneLoad, completeSceneLoad, sceneLoadAttempt])
@@ -1905,6 +1975,7 @@ function EditorContent({
 
   const visibleLoader =
     showLoader &&
+    !hasPublishedScene &&
     !(
       isPreviewMode &&
       previewStageMode === '2d' &&
@@ -1970,6 +2041,7 @@ function EditorContent({
       disablePostFx={disablePostFx}
       hoverStyles={EDITOR_HOVER_STYLES}
       onBreadcrumb={onViewerBreadcrumb}
+      onTelemetry={onViewerTelemetry}
       renderContext="editor"
       selectionManager="custom"
     >
@@ -1992,7 +2064,7 @@ function EditorContent({
   const loadingOverlay = showLoader ? (
     <div className="absolute inset-0 z-50" data-scene-loading>
       {sceneLoadError ? (
-        <SceneLoadFailed className="bg-background" onRetry={retrySceneLoad} />
+        <SceneLoadFailure error={sceneLoadError} onRetry={retrySceneLoad} />
       ) : (
         (loadingSlot ?? <SceneLoader className="bg-background" />)
       )}
@@ -2014,6 +2086,7 @@ function EditorContent({
       onSceneReadyChange={handleSceneReadyChange}
       onThumbnailCapture={onThumbnailCapture}
       onViewerBreadcrumb={onViewerBreadcrumb}
+      onViewerTelemetry={onViewerTelemetry}
       presentationsReady={presentationsReady}
       sceneDataPending={!showLoader && sceneData === 'loading'}
       sceneReadyKey={sceneReadyKey}
@@ -2068,7 +2141,7 @@ function EditorContent({
 
     const tabBarTabs = [
       ...(sidebarTabs?.map(
-        ({ id, label, mobileDefaultSnap, mobileIcon, icon, noPanel, section }) => ({
+        ({
           id,
           label,
           mobileDefaultSnap,
@@ -2076,6 +2149,18 @@ function EditorContent({
           icon,
           noPanel,
           section,
+          menuActions,
+          menuNested,
+        }) => ({
+          id,
+          label,
+          mobileDefaultSnap,
+          mobileIcon,
+          icon,
+          noPanel,
+          section,
+          menuActions,
+          menuNested,
         }),
       ) ?? []),
       // Host panels appear after the explicit tabs in the rail. The icon
@@ -2087,6 +2172,10 @@ function EditorContent({
           ? {
               id: p.id,
               label: p.label,
+              menuOwnLabel: i18n._({
+                id: 'editor.sidebar.plugins.browse',
+                message: 'Browse plugins',
+              }),
               section: pluginsMenuSection ?? p.section,
               mobileDefaultSnap: 0.5,
               mobileIcon: p.icon,
@@ -2171,6 +2260,7 @@ function EditorContent({
                     />
                   )}
                   {viewerBanner}
+                  <SceneUpgradeNotice />
                   {projectId ? <SnapshotCaptureOverlay projectId={projectId} /> : null}
                 </>
               }

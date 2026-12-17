@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sha256Hex } from '../lib/sha256'
 import { collisionKey, compareUtf8, manifestPathProblem } from './paths'
 
 export const MAX_MANIFEST_ENTRIES = 4096
@@ -84,14 +85,11 @@ export const manifestCanonicalForm = (
   manifest: Pick<SourceManifest, 'manifestVersion' | 'entries'>,
 ) => canonicalJson({ manifestVersion: manifest.manifestVersion, entries: manifest.entries })
 
-const hex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
-
 export async function computeManifestSha256(
   manifest: Pick<SourceManifest, 'manifestVersion' | 'entries'>,
 ): Promise<string> {
   const bytes = new TextEncoder().encode(manifestCanonicalForm(manifest))
-  return hex(await crypto.subtle.digest('SHA-256', bytes))
+  return sha256Hex(bytes)
 }
 
 /** The first check an adapter makes after the contract major: the manifest's own hash. */

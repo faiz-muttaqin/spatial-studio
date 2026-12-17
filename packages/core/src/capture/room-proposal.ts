@@ -1,5 +1,6 @@
 import {
   type BoundaryKind,
+  BoundaryKindSchema,
   type BoundaryMark,
   type MarkedBoundary,
   markedBoundaries,
@@ -517,7 +518,8 @@ function markHeight(
   marked: readonly MarkedBoundary[],
   scale: number,
 ): { height: NonNullable<RoomProposal['height']>; note: string } | null {
-  const walls = marked.filter((mark) => mark.kind === 'wall')
+  // A boundary mark's kind is the capture contract's vocabulary, not a scene node kind.
+  const walls = marked.filter((mark) => mark.kind === BoundaryKindSchema.enum.wall)
   const heightsFrom = (source: 'typed' | 'ceiling-plane') =>
     walls.flatMap((mark) =>
       mark.height.source === source && mark.height.metres !== null ? [mark.height.metres] : [],

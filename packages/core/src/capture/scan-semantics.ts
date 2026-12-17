@@ -525,6 +525,9 @@ function thin<T>(items: readonly T[], max: number): T[] {
   return Array.from({ length: max }, (_, i) => items[Math.floor((i * items.length) / max)]!)
 }
 
+/** Detections whose bottom edge belongs on the floor when it is that close to it. */
+const STANDS_ON_FLOOR: ReadonlySet<SemanticKind> = new Set(['door', 'opening', 'furniture'])
+
 function liftOpening(
   detection: SemanticDetection,
   frame: LiftFrame,
@@ -596,7 +599,7 @@ function liftOpening(
   const height = Math.max(...up) - Math.min(...up)
   let sill = Math.min(...up) - floorY
   // A door whose bottom edge is within a few centimetres of the floor stands on it.
-  if (detection.kind !== 'window' && sill < 0.1) sill = 0
+  if (STANDS_ON_FLOOR.has(detection.kind) && sill < 0.1) sill = 0
   const validFraction = ring.points.length / ring.total
   const doubts: string[] = []
   if (Math.abs(best.offset) > MAX_WALL_OFFSET) {
@@ -915,8 +918,13 @@ const normalise = (label: string) => {
   return SYNONYMS[clean] ?? clean
 }
 /** A door and a leafless opening at the same spot are one thing. */
-const openingFamily = (kind: SemanticKind) =>
-  kind === 'door' || kind === 'opening' ? 'door' : kind
+const OPENING_FAMILY: Record<SemanticKind, SemanticKind> = {
+  door: 'door',
+  opening: 'door',
+  window: 'window',
+  furniture: 'furniture',
+}
+const openingFamily = (kind: SemanticKind) => OPENING_FAMILY[kind]
 
 type Cluster = { members: Array<LiftedDetection & { ok: true }> }
 

@@ -16,6 +16,7 @@
     "**/*.test.tsx",
     "**/*.test-helpers.ts",
     "src/contracts/metadata-scan.ts",
+    "src/lib/__fixtures__/incremental-oracle",
     "src/systems/wall/__fixtures__/wall-assembly-ws5.ts"
   ]
 }
