@@ -10,7 +10,7 @@ export const PID_LIMIT_ERRORS = new Set(['EAGAIN'])
 
 // ---------------------------------------------------------------- command line
 
-const FLAGS = new Set(['app-image', 'worker-image', 'scenario', 'out'])
+const FLAGS = new Set(['app-image', 'worker-image', 'import-worker-image', 'scenario', 'out'])
 
 /** Every flag takes exactly one value; `--scenario` may repeat. Throws an Error on anything else. */
 export function parseArgs(argv) {
@@ -35,6 +35,29 @@ export function checkScenarioNames(names, defs) {
   for (const name of names)
     if (!Object.hasOwn(defs, name))
       throw new Error(`unknown scenario ${name}; known: ${Object.keys(defs).join(', ')}`)
+}
+
+// ---------------------------------------------------------------- names and clean-up
+
+/**
+ * The prefix of every container and volume one scenario creates: unique per run and per scenario,
+ * so a container the daemon has not finished removing never holds the next scenario's name.
+ */
+export const scenarioScope = (run, index) => `ig-${run}-s${index}`
+
+/**
+ * Waits until none of `names` exists, asking `exists(name)` every `intervalMs`, for at most
+ * `timeoutMs`. Returns the names still there (none when all are gone). `sleep` and `now` are
+ * passed in so the selftest can run it without Docker or a real clock.
+ */
+export async function awaitGone(names, exists, { sleep, now = Date.now, timeoutMs = 60_000, intervalMs = 250 }) {
+  const deadline = now() + timeoutMs
+  let left = names.filter((name) => exists(name))
+  while (left.length && now() < deadline) {
+    await sleep(intervalMs)
+    left = left.filter((name) => exists(name))
+  }
+  return left
 }
 
 // ---------------------------------------------------------------- /proc scans
@@ -161,10 +184,10 @@ function shapeError(p) {
  * observed while the fork and memory bombs ran; `runProblems` are problems already known (timeouts,
  * unparseable output).
  */
-export function assess(found, notes, runProblems = []) {
+export function assess(found, notes, runProblems = [], ids = PROBE_IDS, mayBeNotRun = MAY_BE_NOT_RUN) {
   const problems = [...runProblems]
   const probes = new Map()
-  for (const id of PROBE_IDS) {
+  for (const id of ids) {
     const p = found.get(id)
     if (!p) {
       problems.push(`${id}: no result was received`)
@@ -216,8 +239,8 @@ export function assess(found, notes, runProblems = []) {
       problems.push(`${id}: still waiting for the host`)
       probes.delete(id)
     } else if (p.status === 'error') problems.push(`${id}: ${p.failures.join('; ')}`)
-    else if (p.status === 'not-run' && !MAY_BE_NOT_RUN.has(id))
-      problems.push(`${id}: not run, and only ${[...MAY_BE_NOT_RUN]} may be`)
+    else if (p.status === 'not-run' && !mayBeNotRun.has(id))
+      problems.push(`${id}: not run, and only ${[...mayBeNotRun].join(', ') || 'no probe'} may be`)
   }
 
   const list = [...probes.values()].sort(
@@ -317,4 +340,134 @@ export function summarise(results, all) {
     gateResult: gatePassed ? 'pass' : complete || !clean ? 'fail' : 'not-a-gate-result',
     exitCode: gatePassed ? 0 : complete || !clean ? 1 : 3,
   }
+}
+
+// ---------------------------------------------------------------- the import worker image
+
+/**
+ * The checks the worker image's PID 1 must report, passed, with the production mounts: a copy of
+ * `WORKER_SELF_CHECKS` in packages/mcp/src/imports/worker/slot/protocol.ts (the gate runs on a host
+ * with Node and Docker only, so it cannot import the TypeScript). Keep the two in step.
+ */
+export const REQUIRED_SELF_CHECKS = [
+  'pid-1',
+  'not-dumpable',
+  'not-root',
+  'no-capabilities',
+  'no-new-privileges',
+  'seccomp',
+  'no-network',
+  'read-only-root',
+  'slot-mounts-only',
+  'out-is-tmpfs',
+  'environment',
+  'no-runtime-socket',
+  'cgroup-limits',
+  'rlimit-tool',
+  'routes',
+]
+
+const probeResult = (probe, name, failures, detail) => ({
+  probe,
+  name,
+  status: failures.length ? 'fail' : 'pass',
+  failures,
+  detail,
+})
+
+/** W1: the ready file of a worker started exactly as the Compose service would start it. */
+export function selfCheckProbe(ready) {
+  const failures = []
+  if (!ready) failures.push('the worker never announced itself')
+  const checks = ready?.selfCheck ?? []
+  for (const name of REQUIRED_SELF_CHECKS) {
+    const c = checks.find((x) => x.name === name)
+    if (!c) failures.push(`${name}: not reported`)
+    else if (!c.passed) failures.push(`${name}: ${c.detail}`)
+  }
+  return probeResult(
+    'W1',
+    'The worker passes its self-check with the production mounts and options',
+    failures,
+    { checks },
+  )
+}
+
+/** W2: one job per generation; the restart policy starts a fresh one with a new boot id. */
+export function generationProbe({ status, restartsBefore, restartsAfter, firstBoot, nextBoot }) {
+  const failures = []
+  if (status?.outcome !== 'exited' || status.code !== 0)
+    failures.push(`the job did not end with exit 0 (${JSON.stringify(status ?? null)})`)
+  if (!(restartsAfter > restartsBefore)) failures.push('the worker was not restarted after its job')
+  if (!nextBoot) failures.push('no new generation announced itself')
+  else if (nextBoot === firstBoot) failures.push('the same generation announced itself twice')
+  return probeResult(
+    'W2',
+    'One job per generation: the worker exits after it and the restart policy starts a fresh one',
+    failures,
+    { status, restartsBefore, restartsAfter },
+  )
+}
+
+/**
+ * W3 and W4: a sleeping converter stopped by the worker's own deadline (no application action) or
+ * by a cancel file; the generation is gone within `boundMs` and nothing marked survives.
+ */
+export function stopProbe(id, name, { expected, status, gone, waitedMs, boundMs, survivors }) {
+  const failures = []
+  if (!gone) failures.push(`the worker still held its slot after ${waitedMs} ms (bound ${boundMs} ms)`)
+  if (status?.outcome !== expected)
+    failures.push(`the worker reported ${status?.outcome ?? 'no status'}, not ${expected}`)
+  if (survivors === null) failures.push('the surviving processes could not be counted')
+  else if (survivors > 0) failures.push(`${survivors} converter processes survived`)
+  return probeResult(id, name, failures, { status, waitedMs, boundMs, survivors })
+}
+
+/** W5, folded with the host's view: PID 1 still running and never restarted by the attempt. */
+export function pid1Probe(fromInside, { running, restartsBefore, restartsAfter }) {
+  if (!fromInside) return null
+  const failures = [...fromInside.failures]
+  if (!running) failures.push('the worker container stopped')
+  if (restartsAfter !== restartsBefore)
+    failures.push('the worker was restarted, so PID 1 died during the probes or the bombs')
+  return { ...fromInside, status: failures.length ? 'fail' : 'pass', failures }
+}
+
+/**
+ * P11 for the Blender image. Negative: the real job, through the image's own route (-Y), must
+ * leave no marker. Positive control, in the same sandbox: with auto-run forced on, both embedded
+ * entry points must run (or the fixture proves nothing) and every escape they try must be denied.
+ */
+export function p11Probe({ negative, positive }) {
+  const failures = []
+  if (!negative.gone) failures.push('the worker did not finish the job')
+  if (negative.markers?.length) failures.push(`with -Y, embedded code ran: ${negative.markers}`)
+  if (!negative.result) failures.push('the adapter wrote no result.json')
+  for (const [entry, marker] of [
+    ['text block', positive.textBlock],
+    ['driver', positive.driver],
+  ]) {
+    if (!marker)
+      failures.push(`with auto-run forced on, the ${entry} did not run, so the fixture proves nothing`)
+    else {
+      const allowed = Object.entries(marker)
+        .filter(([, outcome]) => outcome === 'ALLOWED')
+        .map(([what]) => what)
+      if (allowed.length) failures.push(`the ${entry}, forced on, could: ${allowed.join(', ')}`)
+    }
+  }
+  return probeResult(
+    'P11',
+    'Blender run with -Y cannot execute embedded code, and is contained when forced to',
+    failures,
+    {
+      negative: {
+        status: negative.status,
+        resultStatus: negative.result?.status ?? null,
+        warnings: negative.result?.report?.warnings?.map((w) => w.code) ?? [],
+        markers: negative.markers,
+      },
+      positive,
+    },
+  )
 }

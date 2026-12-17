@@ -7,13 +7,16 @@
  * - `churn`: claims, writes an attempt's files, then completes or cancels, many times over while
  *   another process reconciles; fails if a file it recorded is gone straight after.
  * - `reconcile`: waits at the barrier (if one is given), reconciles once, prints the report.
- * - `worker`, `cancel`, `reconcile` with `crashAt`: run one step of the pipeline and SIGKILL
- *   themselves at the named point, which is how the crash tests die between two steps.
+ * - `publish`: waits at the barrier (if one is given), publishes `jobId` once, prints the result.
+ * - `worker`, `cancel`, `reconcile`, `publish` with `crashAt`: run one step of the pipeline and
+ *   SIGKILL themselves at the named point, which is how the crash tests die between two steps.
  */
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { WorkspaceItems } from '../../../storage/workspace-items'
 import { attemptDir } from '../../contract'
+import { publishImportJob } from '../../review/publish'
 import { ImportWorker } from '../../worker/loop'
 import { REFUSING_RUNNER } from '../../worker/runner'
 import { ImportQueue, type ImportStep } from '../store'
@@ -157,7 +160,12 @@ switch (command) {
     break
   }
   case 'cancel':
+    barrier()
     print(queue.cancel(args.jobId!))
+    break
+  case 'publish':
+    barrier()
+    print(await publishImportJob(queue, new WorkspaceItems(args.databasePath), args.jobId!))
     break
   case 'reconcile':
     barrier()

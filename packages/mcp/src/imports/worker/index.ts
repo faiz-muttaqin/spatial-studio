@@ -16,11 +16,22 @@ export {
   type ConversionSetting,
   type ConverterRunner,
   conversionSetting,
+  conversionSlot,
   ISOLATION_UNAVAILABLE_DETAIL,
+  NO_SLOT_DETAIL,
   REFUSING_RUNNER,
   type RunningConversion,
+  refusingRunner,
+  SLOT_IN_SETTING,
+  SLOT_OUT_SETTING,
   selectRunner,
 } from './runner'
+export {
+  createSlotRunner,
+  SLOT_CHECKS,
+  type SlotDirectories,
+  type SlotRunnerOptions,
+} from './slot-runner'
 export {
   collectResult,
   LOG_WALK_LIMITS,

@@ -33,6 +33,24 @@ export {
   projectToKeyframe,
 } from './brush-dataset'
 export {
+  CAPTURE_BUNDLE_ARTIFACT_DIR,
+  CAPTURE_BUNDLE_CAPTURE_MANIFEST,
+  CAPTURE_BUNDLE_EXTENSION,
+  CAPTURE_BUNDLE_FORMAT,
+  CAPTURE_BUNDLE_MANIFEST,
+  CaptureBundleError,
+  type CaptureBundleErrorCode,
+  type CaptureBundleManifest,
+  CaptureBundleManifestSchema,
+  type CaptureBundleSkipReason,
+  type CaptureBundleSource,
+  DEPTH_RANGE_FACTOR_MAX,
+  DEPTH_RANGE_FACTOR_MIN,
+  type PackCaptureBundleOptions,
+  type PackedCaptureBundle,
+  packCaptureBundle,
+} from './capture-bundle'
+export {
   type CloudSummary,
   type PathSummary,
   pathPositions,
@@ -311,3 +329,4 @@ export {
   SensorPermissionSchema,
   Sha256HexSchema,
 } from './streams'
+export { crc32, type ZipEntry, zipStoreStream } from './zip-store'

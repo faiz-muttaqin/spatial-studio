@@ -10,12 +10,17 @@ import {
 } from '@modelcontextprotocol/client'
 import { createSessionBridge } from '../bridge/session-scene'
 import { IMPORT_LIMITS, importsRoot, sourcePath, transitionJob } from '../imports/contract'
+import { ImportQueue } from '../imports/queue'
+import { GIT_SHA, insertQueuedJob } from '../imports/queue/test-support/fixtures'
+import { cannedRunner, MODEL_BYTES } from '../imports/queue/test-support/runners'
 import { ImportUploadStore, type ImportUploadStoreOptions } from '../imports/upload'
+import { ImportWorker } from '../imports/worker'
 import { createPascalMcpServer } from '../server'
 import { openSqliteDatabase, type SqliteDatabase } from '../storage/sqlite-driver'
+import { WorkspaceItems } from '../storage/workspace-items'
 import { connectHttp, type HttpTransportHandle } from '../transports/http'
 import type { ImportToolsHost } from './import-jobs'
-import { mcpImportPrincipal } from './import-store'
+import { type ImportReviewHost, mcpImportPrincipal } from './import-store'
 
 const MiB = 1024 * 1024
 const PLENTY = async () => 1024 * 1024 * MiB
@@ -28,6 +33,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
   if (dir) rmSync(dir, { recursive: true, force: true })
   dir = ''
+  reviewing = null
 })
 
 const databasePath = () => join(dir, 'pascal.db')
@@ -52,10 +58,22 @@ async function inspect(): Promise<SqliteDatabase> {
   return db
 }
 
+/** The queue's database and the library, on the same database, as the MCP binary opens them. */
+let reviewing: Promise<ImportReviewHost> | null = null
+function review(): Promise<ImportReviewHost> {
+  reviewing ??= ImportQueue.open({ databasePath: databasePath(), freeBytes: () => 1024 ** 4 }).then(
+    (queue) => {
+      cleanups.push(() => queue.close())
+      return { queue, library: new WorkspaceItems(databasePath()) }
+    },
+  )
+  return reviewing
+}
+
 function serverFor(host: Partial<ImportToolsHost> & Pick<ImportToolsHost, 'store'>) {
   return createPascalMcpServer({
     bridge: createSessionBridge(),
-    imports: { principal: 'scene-token', env: PUBLIC, ...host },
+    imports: { principal: 'scene-token', env: PUBLIC, review, ...host },
   })
 }
 
@@ -404,6 +422,7 @@ describe('get_import_job', () => {
         'id',
         'manifestSha256',
         'profile',
+        'review',
         'state',
         'updatedAt',
       ].toSorted(),
@@ -737,6 +756,96 @@ describe('over the HTTP transport', () => {
     const direct = await declare()
     expect(direct.uploads[0].url).toBe(`/api/imports/uploads/${direct.uploads[0].uploadId}`)
     expect(direct.note).toContain('EDITOR_URL')
+  })
+})
+
+describe('publish_import_job', () => {
+  const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+
+  /** A job the canned runner (a test runner; no converter runs) took to review_ready. */
+  async function reviewedJob() {
+    await openStore()
+    const { queue } = await review()
+    const { jobId } = await insertQueuedJob(queue, {
+      files: [{ path: 'Desk lamp.blend', content: 'source bytes' }],
+    })
+    await new ImportWorker({
+      queue,
+      runner: cannedRunner('succeed'),
+      applicationGitSha: GIT_SHA,
+    }).runOnce()
+    return jobId
+  }
+
+  test('get_import_job shows the reviewed model and its missing preview, then the published item', async () => {
+    const jobId = await reviewedJob()
+    const client = await connect({ store: async () => openStore() })
+    const before = await call(client, 'get_import_job', { jobId })
+    expect(before.value.job.state).toBe('review_ready')
+    expect(before.value.job.review).toEqual({
+      publishedItemId: null,
+      outputs: [
+        {
+          path: 'model.glb',
+          role: 'master',
+          bytes: MODEL_BYTES.byteLength,
+          sha256: sha(MODEL_BYTES),
+          publishes: true,
+          measured: expect.objectContaining({ maxTriangles: 12 }),
+          bounds: { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] },
+          preview: {
+            state: 'missing',
+            reason: 'renderer_unavailable',
+            detail: expect.stringContaining('no preview renderer'),
+          },
+        },
+      ],
+      report: {
+        units: { system: 'm', metresPerUnit: 1, evidence: 'file-header', normalizations: [] },
+        hierarchy: 'none',
+        coverage: [],
+        warnings: [],
+        truncated: false,
+      },
+    })
+    expect(before.value.next).toContain('publish_import_job')
+
+    const published = await call(client, 'publish_import_job', { jobId })
+    expect(published.isError).toBe(false)
+    const itemId = published.value.job.itemId
+    expect(published.value).toMatchObject({
+      job: { id: jobId, state: 'published' },
+      already: false,
+    })
+    const again = await call(client, 'publish_import_job', { jobId })
+    expect(again.value).toMatchObject({ job: { itemId }, already: true })
+
+    const after = await call(client, 'get_import_job', { jobId })
+    expect(after.value.job).toMatchObject({
+      state: 'published',
+      review: { publishedItemId: itemId },
+    })
+    expect(after.text).not.toContain(dir)
+    const { library } = await review()
+    expect((await library.list()).map((item) => [item.id, item.name, item.src])).toEqual([
+      [itemId, 'Desk lamp', `artifact://${sha(MODEL_BYTES)}`],
+    ])
+  })
+
+  test('refuses with the codes of the editor route: not_found and not_publishable with the state', async () => {
+    await openStore()
+    const { queue } = await review()
+    const { jobId } = await insertQueuedJob(queue)
+    const client = await connect({ store: async () => openStore() })
+    const missing = await call(client, 'publish_import_job', { jobId: 'z'.repeat(32) })
+    expect([missing.isError, missing.value.code]).toEqual([true, 'not_found'])
+    const queued = await call(client, 'publish_import_job', { jobId })
+    expect([queued.isError, queued.value.code, queued.value.state]).toEqual([
+      true,
+      'not_publishable',
+      'queued',
+    ])
+    expect((await call(client, 'get_import_job', { jobId })).value.job.review).toBeNull()
   })
 })
 

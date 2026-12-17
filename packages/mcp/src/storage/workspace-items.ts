@@ -35,6 +35,16 @@ const storedItem = z.object({
   thumbnail: z.string(),
 })
 const READ_BATCH = 32
+/** A listing's picture: a JPEG (the editor's upload) or a PNG (an import's preview). */
+export const MAX_PICTURE_BYTES = 256 * 1024
+const JPEG = [0xff, 0xd8, 0xff]
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+const pictureType = (bytes: Uint8Array) =>
+  JPEG.every((b, i) => bytes[i] === b)
+    ? 'image/jpeg'
+    : PNG.every((b, i) => bytes[i] === b)
+      ? 'image/png'
+      : null
 
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex')
 
@@ -87,14 +97,7 @@ export class WorkspaceItems {
   async save(input: z.infer<typeof workspaceItemInput>, model: Uint8Array, picture?: Uint8Array) {
     const parsed = workspaceItemInput.safeParse(input)
     if (!parsed.success || !isEmbeddedItemGlb(model)) return null
-    if (
-      picture &&
-      (picture.byteLength > 256 * 1024 ||
-        picture[0] !== 255 ||
-        picture[1] !== 216 ||
-        picture[2] !== 255)
-    )
-      return null
+    if (picture && (picture.byteLength > MAX_PICTURE_BYTES || !pictureType(picture))) return null
     const { name, dimensions, offset, scale } = parsed.data
     const modelHash = hash(model)
     const id = `workspace_${hash(JSON.stringify([modelHash, parsed.data])).slice(0, 32)}`
@@ -155,7 +158,7 @@ export class WorkspaceItems {
       picture: async (url) => {
         const bytes = await this.artifacts.read(localHash(url))
         if (!bytes) throw new Error('Missing item picture')
-        return `data:image/jpeg;base64,${Buffer.from(bytes).toString('base64')}`
+        return `data:${pictureType(bytes) ?? 'image/jpeg'};base64,${Buffer.from(bytes).toString('base64')}`
       },
     })
   }

@@ -1,0 +1,114 @@
+{
+  "preserve-detail": {
+    "id": "preserve-detail",
+    "master": {
+      "budget": {
+        "maxBytes": 67108864,
+        "maxTriangles": 2750000,
+        "maxNodes": 20000,
+        "maxPrimitives": 5000,
+        "maxMaterials": 256,
+        "maxImageSidePx": 4096,
+        "maxTotalImagePixels": 50331648,
+        "maxDecodedTextureBytes": 268435456,
+        "maxDecodedAccessorBytes": 268435456,
+        "maxAnimationChannels": 40000,
+        "maxLoaderArrayBytes": 268435456
+      },
+      "tessellation": {
+        "linearDeflectionMm": 0.01,
+        "angularDeflectionDeg": 5
+      }
+    },
+    "compression": "none",
+    "reduction": "forbidden"
+  },
+  "balanced": {
+    "id": "balanced",
+    "master": {
+      "budget": {
+        "maxBytes": 67108864,
+        "maxTriangles": 2750000,
+        "maxNodes": 20000,
+        "maxPrimitives": 5000,
+        "maxMaterials": 256,
+        "maxImageSidePx": 4096,
+        "maxTotalImagePixels": 50331648,
+        "maxDecodedTextureBytes": 268435456,
+        "maxDecodedAccessorBytes": 268435456,
+        "maxAnimationChannels": 40000,
+        "maxLoaderArrayBytes": 268435456
+      },
+      "tessellation": {
+        "linearDeflectionMm": 0.01,
+        "angularDeflectionDeg": 5
+      }
+    },
+    "delivery": {
+      "tier": "desktop",
+      "budget": {
+        "maxBytes": 16777216,
+        "maxTriangles": 300000,
+        "maxNodes": 5000,
+        "maxPrimitives": 1000,
+        "maxMaterials": 64,
+        "maxImageSidePx": 2048,
+        "maxTotalImagePixels": 16777216,
+        "maxDecodedTextureBytes": 134217728,
+        "maxDecodedAccessorBytes": 67108864,
+        "maxAnimationChannels": 10000,
+        "maxLoaderArrayBytes": 67108864
+      },
+      "tessellation": {
+        "linearDeflectionMm": 0.1,
+        "angularDeflectionDeg": 20
+      }
+    },
+    "compression": "quantize",
+    "reduction": "allowed-and-reported"
+  },
+  "lightweight-mobile": {
+    "id": "lightweight-mobile",
+    "master": {
+      "budget": {
+        "maxBytes": 67108864,
+        "maxTriangles": 2750000,
+        "maxNodes": 20000,
+        "maxPrimitives": 5000,
+        "maxMaterials": 256,
+        "maxImageSidePx": 4096,
+        "maxTotalImagePixels": 50331648,
+        "maxDecodedTextureBytes": 268435456,
+        "maxDecodedAccessorBytes": 268435456,
+        "maxAnimationChannels": 40000,
+        "maxLoaderArrayBytes": 268435456
+      },
+      "tessellation": {
+        "linearDeflectionMm": 0.01,
+        "angularDeflectionDeg": 5
+      }
+    },
+    "delivery": {
+      "tier": "mobile",
+      "budget": {
+        "maxBytes": 8388608,
+        "maxTriangles": 100000,
+        "maxNodes": 2000,
+        "maxPrimitives": 200,
+        "maxMaterials": 32,
+        "maxImageSidePx": 1024,
+        "maxTotalImagePixels": 4194304,
+        "maxDecodedTextureBytes": 33554432,
+        "maxDecodedAccessorBytes": 25165824,
+        "maxAnimationChannels": 4000,
+        "maxLoaderArrayBytes": 25165824
+      },
+      "tessellation": {
+        "linearDeflectionMm": 1,
+        "angularDeflectionDeg": 30
+      }
+    },
+    "compression": "quantize",
+    "reduction": "allowed-and-reported"
+  }
+}

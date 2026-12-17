@@ -173,6 +173,25 @@ export interface ImportJobView {
   }[]
 }
 
+/** One row of a caller's recent imports: what a list shows, with no per-file detail. */
+export interface ImportJobSummary {
+  id: string
+  state: JobState
+  profile: string
+  error: { code: string; detail: string | null } | null
+  createdAt: number
+  updatedAt: number
+  expiresAt: number | null
+  /** The declared path of the job's primary file. */
+  primaryPath: string
+  fileCount: number
+  /** Declared bytes of every file. */
+  bytes: number
+}
+
+/** The most jobs one list answers. */
+export const MAX_LISTED_IMPORT_JOBS = 50
+
 /** Where a body's bytes go. Injectable so tests can make the disk fill up. */
 export interface UploadSink {
   write(chunk: Uint8Array): Promise<void>
@@ -936,6 +955,44 @@ export class ImportUploadStore {
         }
       }),
     }
+  }
+
+  /**
+   * The jobs one principal declared, newest first, in every state: a session never sees the scene
+   * token's jobs or the other way round. Bounded metadata only, like `getImportJob`.
+   */
+  listImportJobs(principal: ImportPrincipal, limit = 20): ImportJobSummary[] {
+    const count = Math.min(Math.max(Math.trunc(limit), 1), MAX_LISTED_IMPORT_JOBS)
+    const rows = this.db
+      .query(
+        `SELECT j.id, j.state, j.profile, j.error_code, j.error_detail,
+                j.created_at, j.updated_at, j.expires_at,
+                (SELECT f.manifest_path FROM import_files f
+                 WHERE f.job_id = j.id AND f.role = 'source') AS primary_path,
+                (SELECT count(*) FROM import_files f
+                 WHERE f.job_id = j.id AND f.${USER_ROLES}) AS file_count,
+                (SELECT coalesce(sum(f.bytes), 0) FROM import_files f
+                 WHERE f.job_id = j.id AND f.${USER_ROLES}) AS bytes
+         FROM import_jobs j WHERE j.principal = ?
+         ORDER BY j.created_at DESC, j.rowid DESC LIMIT ?`,
+      )
+      .all(principal, count) as (Omit<JobRow, 'manifest_sha256'> & {
+      primary_path: string | null
+      file_count: number
+      bytes: number
+    })[]
+    return rows.map((job) => ({
+      id: job.id,
+      state: job.state,
+      profile: job.profile,
+      error: job.error_code ? { code: job.error_code, detail: job.error_detail } : null,
+      createdAt: job.created_at,
+      updatedAt: job.updated_at,
+      expiresAt: job.expires_at,
+      primaryPath: job.primary_path ?? '',
+      fileCount: job.file_count,
+      bytes: job.bytes,
+    }))
   }
 
   /**

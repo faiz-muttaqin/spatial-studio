@@ -5,13 +5,23 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
+import { ImportQueue } from '../../../../../packages/mcp/src/imports/queue/store'
+import {
+  GIT_SHA,
+  insertQueuedJob,
+} from '../../../../../packages/mcp/src/imports/queue/test-support/fixtures'
+import { cannedRunner } from '../../../../../packages/mcp/src/imports/queue/test-support/runners'
 import {
   ImportUploadStore,
   type ImportUploadStoreOptions,
 } from '../../../../../packages/mcp/src/imports/upload/store'
+import { ImportWorker } from '../../../../../packages/mcp/src/imports/worker/loop'
+import { WorkspaceItems } from '../../../../../packages/mcp/src/storage/workspace-items'
 import { issueSession, SESSION_COOKIE } from '../../../lib/self-host-auth'
 import { config, gateRequest } from '../../../proxy'
+import { __setImportReviewForTests } from './_lib/review'
 import { __setImportUploadStoreForTests } from './_lib/store'
+import * as publishRoute from './[jobId]/publish/route'
 import * as jobRoute from './[jobId]/route'
 import * as reissueRoute from './[jobId]/uploads/route'
 import * as createRoute from './route'
@@ -29,6 +39,7 @@ const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]))
 
 let dir = ''
 const stores: ImportUploadStore[] = []
+const queues: ImportQueue[] = []
 
 beforeAll(() => {
   process.env.PASCAL_ADMIN_PASSWORD = 'secret'
@@ -45,7 +56,9 @@ afterAll(() => {
 
 afterEach(() => {
   __setImportUploadStoreForTests(null)
+  __setImportReviewForTests(null)
   for (const store of stores.splice(0)) store.close()
+  for (const queue of queues.splice(0)) queue.close()
   if (dir) rmSync(dir, { recursive: true, force: true })
   dir = ''
 })
@@ -59,6 +72,13 @@ async function useStore(options: ImportUploadStoreOptions = {}) {
   })
   stores.push(store)
   __setImportUploadStoreForTests(store)
+  // The review view and publication read the same database, with the library beside it.
+  const queue = await ImportQueue.open({
+    databasePath: join(dir, 'pascal.db'),
+    freeBytes: () => 1024 ** 4,
+  })
+  queues.push(queue)
+  __setImportReviewForTests({ queue, library: new WorkspaceItems(join(dir, 'pascal.db')) })
   return store
 }
 
@@ -140,7 +160,7 @@ const put = (
 
 describe('route config', () => {
   test('every import route runs on Node and is never cached', () => {
-    for (const route of [createRoute, jobRoute, reissueRoute, uploadRoute]) {
+    for (const route of [createRoute, jobRoute, publishRoute, reissueRoute, uploadRoute]) {
       expect(route.runtime).toBe('nodejs')
       expect(route.dynamic).toBe('force-dynamic')
     }
@@ -153,11 +173,13 @@ describe('route config', () => {
       '/api/imports',
       '/api/imports/abcdefghijklmnop',
       '/api/imports/abcdefghijklmnop/uploads',
+      '/api/imports/abcdefghijklmnop/publish',
       '/api/importsx/uploads/abc',
     ])
       expect([path, unstable_doesMiddlewareMatch({ config, url: path })]).toEqual([path, true])
     for (const path of ['/api/imports', '/api/imports/abcdefghijklmnop'])
       expect(gateRequest(plain(path, 'GET'))).toBeNull()
+    expect(gateRequest(plain('/api/imports/abcdefghijklmnop/publish', 'POST'))).toBeNull()
     // Whole path segments only: a look-alike prefix is gated like any other API path.
     for (const path of ['/api/importsx', '/api/importsx/uploads/abc', '/api/scenesx'])
       expect([path, gateRequest(plain(path, 'GET'))?.status]).toEqual([path, 401])
@@ -405,6 +427,67 @@ describe('load caps', () => {
     )
     expect([response.status, response.headers.get('retry-after')]).toEqual([429, '5'])
     expect(feed.pulls).toBe(0)
+  })
+})
+
+describe('publishing a reviewed job', () => {
+  /** A job the canned runner (a test runner; no converter runs) took to review_ready. */
+  async function reviewed() {
+    await useStore()
+    const queue = queues.at(-1)!
+    const { jobId } = await insertQueuedJob(queue, {
+      files: [{ path: 'Desk lamp.blend', content: 'source bytes' }],
+    })
+    await new ImportWorker({
+      queue,
+      runner: cannedRunner('succeed'),
+      applicationGitSha: GIT_SHA,
+    }).runOnce()
+    return jobId
+  }
+  const publish = (id: string, headers: Record<string, string>) =>
+    publishRoute.POST(plain(`/api/imports/${id}/publish`, 'POST', headers), params({ jobId: id }))
+  const read = async (id: string) =>
+    (
+      await (
+        await jobRoute.GET(plain(`/api/imports/${id}`, 'GET', cookie()), params({ jobId: id }))
+      ).json()
+    ).job
+
+  test('needs the session or the scene token, lists the model once, and the view follows', async () => {
+    const id = await reviewed()
+    expect((await read(id)).review).toMatchObject({
+      publishedItemId: null,
+      outputs: [
+        { path: 'model.glb', role: 'master', publishes: true, preview: { state: 'missing' } },
+      ],
+    })
+    for (const headers of [{}, { authorization: 'Bearer not-the-token' }])
+      expect((await publish(id, headers)).status).toBe(401)
+    const first = await publish(id, sceneBearer)
+    expect(first.status).toBe(200)
+    const { job, already } = await first.json()
+    expect([job.state, already]).toEqual(['published', false])
+    const again = await publish(id, cookie())
+    expect([again.status, await again.json()]).toEqual([200, { job, already: true }])
+    expect((await read(id)).review).toEqual({
+      publishedItemId: job.itemId,
+      outputs: [],
+      report: null,
+    })
+  })
+
+  test('answers 404 for an unknown job and 409 with the state for one not in review', async () => {
+    await useStore()
+    const { jobId } = await insertQueuedJob(queues.at(-1)!)
+    const missing = await publish('zzzzzzzzzzzzzzzz', cookie())
+    expect([missing.status, await missing.json()]).toEqual([404, { error: 'not_found' }])
+    const queued = await publish(jobId, cookie())
+    expect([queued.status, await queued.json()]).toEqual([
+      409,
+      { error: 'not_publishable', detail: 'queued' },
+    ])
+    expect((await read(jobId)).review).toBeNull()
   })
 })
 

@@ -1,11 +1,12 @@
 import type { ImportQueueOptions, ReconcileReport } from '@pascal-app/mcp/imports/queue'
-import type { ImportWorkerOptions } from '@pascal-app/mcp/imports/worker'
+import type { ImportWorkerOptions, SlotRunnerOptions } from '@pascal-app/mcp/imports/worker'
 
 /**
  * The model import worker in the editor's Node server: one `ImportWorker` loop over the shared
- * SQLite database, with one conversion slot and the refusing runner. It reconciles at start and
- * on its own timers (abandoned uploads expire, retention runs, orphans are removed) and claims
- * queued jobs, which end `failed` with `isolation_unavailable` while conversion is disabled.
+ * SQLite database, with one conversion slot. It reconciles at start and on its own timers
+ * (abandoned uploads expire, retention runs, orphans are removed) and claims queued jobs. They
+ * convert through the worker slot only when `PASCAL_IMPORT_CONVERSION=enabled` and the slot's two
+ * directories are configured; otherwise they end `failed` with `isolation_unavailable`.
  */
 
 /** `PASCAL_IMPORT_WORKER=off` keeps the loop from starting. Unset, empty or `on` starts it. */
@@ -31,7 +32,11 @@ const formatDelay = (ms: number) =>
 /** A started loop. `stop` lets its current step finish, stops claiming and closes the database. */
 export interface RunningImportWorker {
   stop(): Promise<void>
+  /** What the loop does with a queued job, for the start log line (no path, no name). */
+  readonly conversion?: string
 }
+
+const CONVERSION_DISABLED = 'conversion is disabled, so a queued job ends failed'
 
 export type ImportWorkerLog = (message: string) => void
 
@@ -146,7 +151,7 @@ function createHandle(
       async (worker) => {
         if (stopping) return worker.stop()
         running = worker
-        log('started (one slot; conversion is disabled, so a queued job ends failed)')
+        log(`started (one slot; ${worker.conversion ?? CONVERSION_DISABLED})`)
       },
       (error) => {
         if (stopping) return
@@ -206,10 +211,11 @@ function holdExit(host: HostProcess, until: Promise<void>) {
   }) as HostProcess['exit']
 }
 
-/** What a test may change about the real loop: its clock and timers. */
+/** What a test may change about the real loop: its clock and timers, and the slot runner's waits. */
 export interface ImportWorkerOverrides {
   queue?: Partial<Omit<ImportQueueOptions, 'databasePath'>>
   worker?: Partial<Omit<ImportWorkerOptions, 'queue' | 'runner' | 'applicationGitSha'>>
+  slot?: Omit<SlotRunnerOptions, 'slot' | 'requiredChecks'>
 }
 
 /** Git's all-zero id: the request's provenance when the deployment did not name its commit. */
@@ -217,8 +223,9 @@ const NO_COMMIT = '0'.repeat(40)
 
 /**
  * Opens the queue on the scene database (`resolveDefaultDatabasePath`) with one slot and starts
- * the loop with the runner `PASCAL_IMPORT_CONVERSION` selects, which in this build only refuses
- * (any other value than unset or `disabled` makes the start fail).
+ * the loop with the runner the settings select: the worker slot's when `PASCAL_IMPORT_CONVERSION`
+ * is `enabled` and `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT` name its directories,
+ * otherwise one that refuses. A value the settings do not accept makes the start fail.
  */
 export async function launchImportWorker(
   env: NodeJS.ProcessEnv,
@@ -230,15 +237,29 @@ export async function launchImportWorker(
     import('@pascal-app/mcp/imports/worker'),
     import('@pascal-app/mcp/storage'),
   ])
-  let runner: ImportWorkerOptions['runner']
+  let setting: ReturnType<typeof worker.conversionSetting>
+  let slot: ReturnType<typeof worker.conversionSlot>
   try {
-    runner = worker.selectRunner(worker.conversionSetting(env))
+    setting = worker.conversionSetting(env)
   } catch {
     // Logged by this code: the setting's own message quotes the value.
     throw Object.assign(new Error('conversion setting refused'), {
       code: worker.CONVERSION_SETTING,
     })
   }
+  try {
+    slot = worker.conversionSlot(env)
+  } catch {
+    // The paths are not logged.
+    throw Object.assign(new Error('slot setting refused'), { code: worker.SLOT_IN_SETTING })
+  }
+  const runner = worker.selectRunner(setting, slot, overrides.slot)
+  const conversion =
+    setting !== 'enabled'
+      ? CONVERSION_DISABLED
+      : slot
+        ? 'conversion is enabled, through worker slot 1'
+        : 'conversion is enabled but no worker slot is configured, so a queued job ends failed'
   const queue = await ImportQueue.open({
     ...overrides.queue,
     databasePath: resolveDefaultDatabasePath(env),
@@ -263,6 +284,7 @@ export async function launchImportWorker(
     })
     loop.start()
     return {
+      conversion,
       async stop() {
         await loop.stop()
         queue.close()
@@ -274,26 +296,18 @@ export async function launchImportWorker(
   }
 }
 
-/** SQLite's own error strings ("database is locked", "unable to open database file"). */
-const PLAIN_REASON = /^[a-z][a-z ]{2,79}$/
+const ERROR_CODE = /^[A-Z][A-Z0-9_]*$/
 
 /**
- * What went wrong, without anything a message may carry (paths, names): the error's code (errno,
- * or SQLite's with its fixed error string), else its cause's, else its class name with the last
- * clause of its message when that is plain words. The SQLite driver wraps a failed open in an
- * Error with no code, ending its message with SQLite's reason.
+ * An error's code, or the first code down its causes: errno, SQLite's (with the numeric result
+ * code `node:sqlite` adds), or `PASCAL_IMPORT_CONVERSION` for a refused setting. `unknown` when
+ * there is none. Never message text, which can hold a path or a name.
  */
 export function errorCode(error: unknown, depth = 0): string {
-  const { code, errstr, name, message, cause } = (error ?? {}) as Record<string, unknown>
-  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code))
-    return typeof errstr === 'string' && PLAIN_REASON.test(errstr) ? `${code}: ${errstr}` : code
-  if (cause !== undefined && depth < 4) {
-    const inner = errorCode(cause, depth + 1)
-    if (inner.includes(':') || /^[A-Z][A-Z0-9_]*$/.test(inner)) return inner
-  }
-  const kind = typeof name === 'string' && /^\w+$/.test(name) ? name : 'unknown'
-  const reason = typeof message === 'string' ? message.split(': ').at(-1) : undefined
-  return reason && PLAIN_REASON.test(reason) ? `${kind}: ${reason}` : kind
+  const { code, errcode, cause } = (error ?? {}) as Record<string, unknown>
+  if (typeof code === 'string' && ERROR_CODE.test(code))
+    return Number.isInteger(errcode) ? `${code} ${errcode}` : code
+  return cause !== undefined && depth < 4 ? errorCode(cause, depth + 1) : 'unknown'
 }
 
 const PASSES = new Set([

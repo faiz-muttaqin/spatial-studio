@@ -147,6 +147,474 @@ msgstr "Rename project"
 msgid "app.editorNavbar.share"
 msgstr "Share"
 
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.back"
+msgstr "All imports"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.cancel"
+msgstr "Cancel import"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.choose"
+msgstr "Choose files"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.chooseAgain"
+msgstr "Choose other files"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.clear"
+msgstr "Clear"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.notReceived"
+msgstr "Not received"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.notSent"
+msgstr "Not received yet"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.received"
+msgstr "Received"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.receiving"
+msgstr "Receiving {sent} of {total}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.removed"
+msgstr "Removed"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.retry"
+msgstr "Try again"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.sending"
+msgstr "Sending {sent} of {total}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.file.waiting"
+msgstr "Waiting to send"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.intro"
+msgstr "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.introPlain"
+msgstr "Upload a model and the files it needs, such as textures."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.loading"
+msgstr "Reading the import…"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.mainFile"
+msgstr "Main model file"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.newTitle"
+msgstr "Import CAD or 3D files"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.none"
+msgstr "No imports yet."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.already"
+msgstr "It had been added before, so it is listed once, not twice."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.expired"
+msgstr "The files did not all arrive in time. Start a new import to try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.failed"
+msgstr "The import failed ({code})."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.mismatch"
+msgstr "The files on the server did not match what was sent. Start a new import."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.notConverted"
+msgstr "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.published"
+msgstr "The model is in the workspace library. Place it in a project from there or here."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.queued"
+msgstr "Your files arrived and passed their checks."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.review"
+msgstr "Check the converted model below, then add it to the workspace library."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.note.unsupported"
+msgstr "This file format cannot be converted."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.place"
+msgstr "Place"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.problem.duplicateName"
+msgstr "{name} has the same name as another file you chose."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.problem.fileTooLarge"
+msgstr "{name} is {size}; each file may be at most {max}."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.problem.invalidName"
+msgstr "{name} has a name the server cannot store. Rename it first."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.problem.jobTooLarge"
+msgstr "The files add up to {size}; one import takes at most {max}."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.problem.tooManyFiles"
+msgstr "You chose {count} files; one import takes at most {max}."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.profile"
+msgstr "Conversion profile"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.profileBalanced"
+msgstr "Balanced"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.profileDetail"
+msgstr "Keep detail"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.profileMobile"
+msgstr "Light for phones"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.publish"
+msgstr "Publish to the library"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.recent"
+msgstr "Recent imports"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.recentLine"
+msgstr "{state} · {when}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refresh"
+msgstr "Refresh imports"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refreshJob"
+msgstr "Refresh this import"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.busy"
+msgstr "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.changed"
+msgstr "The file changed after you chose it. Start a new import."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.closed"
+msgstr "This import no longer takes files."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.declaredTooLarge"
+msgstr "The files are over the server limit (413). Choose smaller files."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.expired"
+msgstr "The upload link expired or was already used. Try again to get a new one."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.inProgress"
+msgstr "This file is still being received. Wait a moment, then try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.interrupted"
+msgstr "The upload was interrupted. Try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.itemMissing"
+msgstr "This item is no longer in the workspace library."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.libraryUnavailable"
+msgstr "The library could not be written ({code}). The import is still ready for review: try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.network"
+msgstr "The connection failed. Check your network, then try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.notCancellable"
+msgstr "This import can no longer be cancelled."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.notFound"
+msgstr "This import no longer exists."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.notPublishable"
+msgstr "Only an import ready for review can be added to the library. This one is: {state}."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.other"
+msgstr "The server refused the request ({code}, {status})."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.publishInProgress"
+msgstr "Another request is already adding this model to the library. This page shows the result when it ends."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.publishRefused"
+msgstr "The converted files changed or were refused when read again ({code}), so the import failed and was not added. Start a new import."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.stalled"
+msgstr "The upload stopped because no data arrived for too long (408). Try again."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.stopped"
+msgstr "Stopped."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.storage"
+msgstr "The server is short of disk space (507). Try again later."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.tooLarge"
+msgstr "The server refused the file as too large (413)."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.tooManyFiles"
+msgstr "Too many files for one import. Choose fewer files."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.refusal.unauthorized"
+msgstr "You are not signed in, or your session ended. Sign in again, then retry."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.coverage"
+msgstr "What was converted"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.coverageLine"
+msgstr "{kind}: {count}, {accounting}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.dropped"
+msgstr "left out, as reported"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.evidenceAssumed"
+msgstr "assumed: check the size"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.evidenceFile"
+msgstr "read from the file"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.evidenceOverride"
+msgstr "set by hand"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.hierarchyEntities"
+msgstr "One part per top-level object"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.hierarchyNone"
+msgstr "One single part"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.hierarchySource"
+msgstr "The source file's own structure"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.kept"
+msgstr "kept"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.missing"
+msgstr "The conversion report is not available."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.noCoverage"
+msgstr "The converter listed nothing by kind."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.nonVisual"
+msgstr "not visible by nature"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.normalization"
+msgstr "Corrected {kind}: {value}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.noWarnings"
+msgstr "No warnings."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.severityBlock"
+msgstr "Serious"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.severityInfo"
+msgstr "Note"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.severityReview"
+msgstr "Check"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.structure"
+msgstr "Structure"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.truncated"
+msgstr "The report is long; only its first entries are shown."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.unaccounted"
+msgstr "not accounted for"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.units"
+msgstr "{system}, 1 unit = {length} ({evidence})"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.unitsLabel"
+msgstr "Units"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.unitsPlain"
+msgstr "{system} ({evidence})"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.warningLine"
+msgstr "{severity}: {message} ({code})"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.report.warnings"
+msgstr "Warnings"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.dimensions"
+msgstr "Width {width}, height {height}, depth {depth}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.facts"
+msgstr "{size} · {triangles, plural, one {# triangle} other {# triangles}} · {materials, plural, one {# material} other {# materials}}"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.listed"
+msgstr "Goes into the library"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.previewMissing"
+msgstr "The preview picture could not be drawn, so the library shows this one."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.previewNoRenderer"
+msgstr "This server does not draw preview pictures yet, so the library shows this one."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.previewReady"
+msgstr "A preview picture was drawn; the library uses it as the item's picture."
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.roleDesktop"
+msgstr "Model for desktops"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.roleMaster"
+msgstr "Full-detail model"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.roleMobile"
+msgstr "Model for phones"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.review.title"
+msgstr "Converted model"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.showItem"
+msgstr "Show in Workspace"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.sizeKiB"
+msgstr "{size} KiB"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.sizeMiB"
+msgstr "{size} MiB"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.start"
+msgstr "Start import"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.cancelled"
+msgstr "Cancelled"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.expired"
+msgstr "Expired"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.failed"
+msgstr "Failed"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.notConverted"
+msgstr "Not converted"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.published"
+msgstr "In the library"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.publishing"
+msgstr "Adding to the library"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.queued"
+msgstr "Waiting to convert"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.reviewReady"
+msgstr "Ready for review"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.running"
+msgstr "Converting"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.uploading"
+msgstr "Uploading"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.state.validating"
+msgstr "Checking files"
+
+#: apps/editor/components/model-imports.tsx
+msgid "app.imports.unavailable"
+msgstr "Conversion is not yet available on this server: uploads are received and checked, but not converted."
+
 #: apps/editor/components/workspace-items.tsx
 msgid "app.items.builtIn"
 msgstr "Built-in"
@@ -166,6 +634,10 @@ msgstr "Add a model up to 16 MiB to reuse it in any project."
 #: apps/editor/components/workspace-items.tsx
 msgid "app.items.failure"
 msgstr "Could not update the library. Try again."
+
+#: apps/editor/components/workspace-items.tsx
+msgid "app.items.imports"
+msgstr "Imports"
 
 #: apps/editor/components/workspace-items.tsx
 msgid "app.items.invalid"

@@ -151,10 +151,20 @@ bytes pass through it.
 - `cancel_import_job` cancels a job while it is `uploading` or `validating`. From `queued` on the
   job is the import worker's and cannot be cancelled here.
 - `reissue_import_upload` replaces the capability of a file whose body failed.
+- `publish_import_job` lists a `review_ready` job's model in the workspace library (the delivery
+  file, else the master), sized from its bounds, named after the primary file and with its preview
+  as its picture when one was drawn. It does so once: a published job answers its item again
+  (`already: true`), and a crash part way is finished by publishing again once housekeeping has
+  returned the job to review (30 minutes). The editor's `POST /api/imports/<job>/publish` is the
+  same operation with the same refusals. From review on, `get_import_job` shows `review`: the
+  converted models (what admission measured, their bounds, each preview's state: `ready`, or
+  `missing` with its reason), a bounded summary of the converter's report (units, structure,
+  coverage, warnings) and the published item's id.
 
 Limits are the editor's: 64 files and 16 MiB per file and per job. A queued job is processed only
-while the editor runs the import worker, and stays `queued` without one. Conversion is not enabled
-yet: the worker ends a queued job `failed` with `isolation_unavailable`. Times are ISO 8601 strings
+while the editor runs the import worker, and stays `queued` without one. Conversion runs only where
+the deployment has enabled it; elsewhere the worker ends a queued job `failed` with
+`isolation_unavailable`. Times are ISO 8601 strings
 here; the editor's HTTP routes give the same times as epoch milliseconds. Refusals carry the
 store's codes, as the editor's routes answer them; `imports_unavailable` when the store cannot be
 opened and `import_failed` (with an errno-style `reason`) when it fails, neither with the store's

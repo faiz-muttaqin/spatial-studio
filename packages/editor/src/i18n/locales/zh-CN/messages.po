@@ -363,6 +363,942 @@ msgstr "重命名项目"
 msgid "app.editorNavbar.share"
 msgstr "分享"
 
+# Source-Hash: 59e27c0da8fb201a
+# Review: required
+# English: "All imports"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.back"
+msgstr "全部导入"
+
+# Source-Hash: 4a06bf678debc8f2
+# Review: required
+# English: "Cancel import"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.cancel"
+msgstr "取消导入"
+
+# Source-Hash: 16b1420460be6021
+# Review: required
+# English: "Choose files"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.choose"
+msgstr "选择文件"
+
+# Source-Hash: 03bb79b087097a84
+# Review: required
+# English: "Choose other files"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.chooseAgain"
+msgstr "选择其他文件"
+
+# Source-Hash: d0f86d2093269896
+# Review: required
+# English: "Clear"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.clear"
+msgstr "清除"
+
+# Source-Hash: d432339017a65295
+# Review: required
+# English: "Not received"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.notReceived"
+msgstr "未收到"
+
+# Source-Hash: 67bdcbfea7b56e18
+# Review: required
+# English: "Not received yet"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.notSent"
+msgstr "尚未收到"
+
+# Source-Hash: 3a2c9140010ee1d4
+# Review: required
+# English: "Received"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.received"
+msgstr "已收到"
+
+# Source-Hash: 52247e1b7bf19b6b
+# Review: required
+# English: "Receiving {sent} of {total}"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.receiving"
+msgstr "正在接收 {sent} / {total}"
+
+# Source-Hash: 647e98cce4691499
+# Review: required
+# English: "Removed"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.removed"
+msgstr "已删除"
+
+# Source-Hash: 514c63428de25cfb
+# Review: required
+# English: "Try again"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.retry"
+msgstr "重试"
+
+# Source-Hash: 9cd6a8691a45d043
+# Review: required
+# English: "Sending {sent} of {total}"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.sending"
+msgstr "正在发送 {sent} / {total}"
+
+# Source-Hash: f4e58992238174f5
+# Review: required
+# English: "Waiting to send"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.file.waiting"
+msgstr "等待发送"
+
+# Source-Hash: 18ce53844576f57c
+# Review: required
+# English: "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.intro"
+msgstr "上传模型及其所需文件（如纹理）。每次导入最多 {count} 个文件、{size}。"
+
+# Source-Hash: 9e1224e719eabecd
+# Review: required
+# English: "Upload a model and the files it needs, such as textures."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.introPlain"
+msgstr "上传模型及其所需文件（如纹理）。"
+
+# Source-Hash: d22e3433ab4caf70
+# Review: required
+# English: "Reading the import…"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.loading"
+msgstr "正在读取导入…"
+
+# Source-Hash: 4f3f67cde66ac2df
+# Review: required
+# English: "Main model file"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.mainFile"
+msgstr "主模型文件"
+
+# Source-Hash: 7f26faf40663339b
+# Review: required
+# English: "Import CAD or 3D files"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.newTitle"
+msgstr "导入 CAD 或 3D 文件"
+
+# Source-Hash: 5e358d34fccc7f60
+# Review: required
+# English: "No imports yet."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.none"
+msgstr "还没有导入。"
+
+# English: "It had been added before, so it is listed once, not twice."
+# Source-Hash: 0eca7ba2a85090b3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.already"
+msgstr "它之前已添加过，因此只列出一次，不会重复。"
+
+# Source-Hash: 3378699ac8a285c5
+# Review: required
+# English: "The files did not all arrive in time. Start a new import to try again."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.expired"
+msgstr "部分文件未能按时送达。请开始新的导入后重试。"
+
+# Source-Hash: 93d16d3ca5aa8404
+# Review: required
+# English: "The import failed ({code})."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.failed"
+msgstr "导入失败（{code}）。"
+
+# Source-Hash: 115f66e0b65e92c1
+# Review: required
+# English: "The files on the server did not match what was sent. Start a new import."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.mismatch"
+msgstr "服务器上的文件与发送的文件不一致。请开始新的导入。"
+
+# Source-Hash: 21b96894fd7643c5
+# Review: required
+# English: "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.notConverted"
+msgstr "此服务器尚不支持转换。你的文件已送达并通过检查，你的操作没有问题。"
+
+# English: "The model is in the workspace library. Place it in a project from there or here."
+# Source-Hash: d9040033ed0a3536
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.published"
+msgstr "模型已在工作区库中。可从那里或从这里将其放置到项目中。"
+
+# Source-Hash: 23eef4190b930798
+# Review: required
+# English: "Your files arrived and passed their checks."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.queued"
+msgstr "你的文件已送达并通过检查。"
+
+# English: "Check the converted model below, then add it to the workspace library."
+# Source-Hash: 6ccf9e75c245ad40
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.review"
+msgstr "请检查下方转换后的模型，然后将其添加到工作区库。"
+
+# Source-Hash: bc32a2a8ea83593d
+# Review: required
+# English: "This file format cannot be converted."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.unsupported"
+msgstr "无法转换此文件格式。"
+
+# English: "Place"
+# Source-Hash: 722741535b346e09
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.place"
+msgstr "放置"
+
+# Source-Hash: dca5a9e18c0b2590
+# Review: required
+# English: "{name} has the same name as another file you chose."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.problem.duplicateName"
+msgstr "{name} 与你选择的另一个文件同名。"
+
+# Source-Hash: 377e7b0c082c340b
+# Review: required
+# English: "{name} is {size}; each file may be at most {max}."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.problem.fileTooLarge"
+msgstr "{name} 大小为 {size}；每个文件最多 {max}。"
+
+# Source-Hash: 6164533052cfd149
+# Review: required
+# English: "{name} has a name the server cannot store. Rename it first."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.problem.invalidName"
+msgstr "服务器无法保存 {name} 的文件名。请先重命名。"
+
+# Source-Hash: 264a79676132fc39
+# Review: required
+# English: "The files add up to {size}; one import takes at most {max}."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.problem.jobTooLarge"
+msgstr "文件合计 {size}；每次导入最多 {max}。"
+
+# Source-Hash: a8bc0746dc3bcdcc
+# Review: required
+# English: "You chose {count} files; one import takes at most {max}."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.problem.tooManyFiles"
+msgstr "你选择了 {count} 个文件；每次导入最多 {max} 个。"
+
+# Source-Hash: 12ccc4a69c483853
+# Review: required
+# English: "Conversion profile"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.profile"
+msgstr "转换配置"
+
+# Source-Hash: dd70c6e91b381996
+# Review: required
+# English: "Balanced"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.profileBalanced"
+msgstr "均衡"
+
+# Source-Hash: fdd3dfab1f43dd81
+# Review: required
+# English: "Keep detail"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.profileDetail"
+msgstr "保留细节"
+
+# Source-Hash: f4acab3035868ae3
+# Review: required
+# English: "Light for phones"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.profileMobile"
+msgstr "手机轻量"
+
+# English: "Publish to the library"
+# Source-Hash: 92e2444e276899fd
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.publish"
+msgstr "发布到库"
+
+# Source-Hash: 503b60370d279dec
+# Review: required
+# English: "Recent imports"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.recent"
+msgstr "最近的导入"
+
+# Source-Hash: 88589275f8d6494d
+# Review: required
+# English: "{state} · {when}"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.recentLine"
+msgstr "{state} · {when}"
+
+# Source-Hash: 0a1f30e034f3d0e1
+# Review: required
+# English: "Refresh imports"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refresh"
+msgstr "刷新导入"
+
+# Source-Hash: a2588b4b34919527
+# Review: required
+# English: "Refresh this import"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refreshJob"
+msgstr "刷新此导入"
+
+# Source-Hash: e7519c8b6cf5c3a9
+# Review: required
+# English: "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.busy"
+msgstr "服务器繁忙（429）。请在 {seconds, plural, other {# 秒}}后重试。"
+
+# Source-Hash: ee273393aad2ac03
+# Review: required
+# English: "The file changed after you chose it. Start a new import."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.changed"
+msgstr "选择后文件已更改。请开始新的导入。"
+
+# Source-Hash: 435015e89d740b53
+# Review: required
+# English: "This import no longer takes files."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.closed"
+msgstr "此导入已不再接收文件。"
+
+# Source-Hash: eecf64f066b635b8
+# Review: required
+# English: "The files are over the server limit (413). Choose smaller files."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.declaredTooLarge"
+msgstr "文件超出服务器限制（413）。请选择更小的文件。"
+
+# Source-Hash: 18e359cbc9548d5f
+# Review: required
+# English: "The upload link expired or was already used. Try again to get a new one."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.expired"
+msgstr "上传链接已过期或已被使用。重试即可获取新链接。"
+
+# Source-Hash: 49838bd3dc37522b
+# Review: required
+# English: "This file is still being received. Wait a moment, then try again."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.inProgress"
+msgstr "此文件仍在接收中。请稍候再重试。"
+
+# Source-Hash: 5b818de62e716ec9
+# Review: required
+# English: "The upload was interrupted. Try again."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.interrupted"
+msgstr "上传已中断。请重试。"
+
+# English: "This item is no longer in the workspace library."
+# Source-Hash: fac303ab004984c7
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.itemMissing"
+msgstr "此项目已不在工作区库中。"
+
+# English: "The library could not be written ({code}). The import is still ready for review: try again."
+# Source-Hash: 0b7046bd548a782d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.libraryUnavailable"
+msgstr "无法写入库（{code}）。此导入仍待审核：请重试。"
+
+# Source-Hash: 6d5717a10373782d
+# Review: required
+# English: "The connection failed. Check your network, then try again."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.network"
+msgstr "连接失败。请检查网络后重试。"
+
+# Source-Hash: 0e693b11e5254ee7
+# Review: required
+# English: "This import can no longer be cancelled."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.notCancellable"
+msgstr "此导入已无法取消。"
+
+# Source-Hash: 78dfc1c280452c17
+# Review: required
+# English: "This import no longer exists."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.notFound"
+msgstr "此导入已不存在。"
+
+# English: "Only an import ready for review can be added to the library. This one is: {state}."
+# Source-Hash: 0a62ef200560ca61
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.notPublishable"
+msgstr "只有待审核的导入才能添加到库。此导入的状态：{state}。"
+
+# Source-Hash: a4c28a46b38b5558
+# Review: required
+# English: "The server refused the request ({code}, {status})."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.other"
+msgstr "服务器拒绝了请求（{code}，{status}）。"
+
+# English: "Another request is already adding this model to the library. This page shows the result when it ends."
+# Source-Hash: cbef086a9cc7bee4
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishInProgress"
+msgstr "另一个请求已在将此模型添加到库。完成后此页面会显示结果。"
+
+# English: "The converted files changed or were refused when read again ({code}), so the import failed and was not added. Start a new import."
+# Source-Hash: 93974615ee3dac7c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishRefused"
+msgstr "转换后的文件已更改或在重新读取时被拒绝（{code}），因此导入失败，未添加。请开始新的导入。"
+
+# Source-Hash: 678ea535c37f1260
+# Review: required
+# English: "The upload stopped because no data arrived for too long (408). Try again."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.stalled"
+msgstr "长时间没有收到数据，上传已停止（408）。请重试。"
+
+# Source-Hash: de55916dafc95842
+# Review: required
+# English: "Stopped."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.stopped"
+msgstr "已停止。"
+
+# Source-Hash: e021230a55051015
+# Review: required
+# English: "The server is short of disk space (507). Try again later."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.storage"
+msgstr "服务器磁盘空间不足（507）。请稍后重试。"
+
+# Source-Hash: 93fe6ee2b736f773
+# Review: required
+# English: "The server refused the file as too large (413)."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.tooLarge"
+msgstr "服务器以文件过大为由拒绝了该文件（413）。"
+
+# Source-Hash: bd1016b4677995e4
+# Review: required
+# English: "Too many files for one import. Choose fewer files."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.tooManyFiles"
+msgstr "一次导入的文件过多。请减少文件数量。"
+
+# Source-Hash: 57fe7e5e740b7fc0
+# Review: required
+# English: "You are not signed in, or your session ended. Sign in again, then retry."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.unauthorized"
+msgstr "你尚未登录或会话已结束。请重新登录后重试。"
+
+# English: "What was converted"
+# Source-Hash: 8444cc913ccb3798
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverage"
+msgstr "已转换的内容"
+
+# English: "{kind}: {count}, {accounting}"
+# Source-Hash: fe111a827d541f98
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverageLine"
+msgstr "{kind}：{count}，{accounting}"
+
+# English: "left out, as reported"
+# Source-Hash: 92fe1129e31d7589
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.dropped"
+msgstr "已省略（报告中已说明）"
+
+# English: "assumed: check the size"
+# Source-Hash: ad1c1eea65d5f599
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceAssumed"
+msgstr "推定：请检查尺寸"
+
+# English: "read from the file"
+# Source-Hash: 226b607343756eaa
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceFile"
+msgstr "读取自文件"
+
+# English: "set by hand"
+# Source-Hash: c1d2e3b31edbd63a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceOverride"
+msgstr "手动设置"
+
+# English: "One part per top-level object"
+# Source-Hash: 4ce5a234f5262bcf
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyEntities"
+msgstr "每个顶层对象一个部件"
+
+# English: "One single part"
+# Source-Hash: f94a90dd706064a6
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyNone"
+msgstr "单一部件"
+
+# English: "The source file's own structure"
+# Source-Hash: 7225b04011c33cc8
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchySource"
+msgstr "源文件自身的结构"
+
+# English: "kept"
+# Source-Hash: 4cb7a5ce5c08a575
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.kept"
+msgstr "已保留"
+
+# English: "The conversion report is not available."
+# Source-Hash: 461add913d373a93
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.missing"
+msgstr "转换报告不可用。"
+
+# English: "The converter listed nothing by kind."
+# Source-Hash: e4635115e0b9e82e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noCoverage"
+msgstr "转换器未按类型列出任何内容。"
+
+# English: "not visible by nature"
+# Source-Hash: c787f0031eca1fdc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.nonVisual"
+msgstr "本身不可见"
+
+# English: "Corrected {kind}: {value}"
+# Source-Hash: da04864ff412459a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.normalization"
+msgstr "已校正 {kind}：{value}"
+
+# English: "No warnings."
+# Source-Hash: 59b961e2a1005f48
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noWarnings"
+msgstr "没有警告。"
+
+# English: "Serious"
+# Source-Hash: 38329e64620f128e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityBlock"
+msgstr "严重"
+
+# English: "Note"
+# Source-Hash: a267073a51431756
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityInfo"
+msgstr "提示"
+
+# English: "Check"
+# Source-Hash: 25b62665d5983328
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityReview"
+msgstr "需检查"
+
+# English: "Structure"
+# Source-Hash: a20c89205a4448d2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.structure"
+msgstr "结构"
+
+# English: "The report is long; only its first entries are shown."
+# Source-Hash: 4cf6e7ce63c4ef58
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.truncated"
+msgstr "报告较长，仅显示前面的条目。"
+
+# English: "not accounted for"
+# Source-Hash: ca303e07e47fd0a1
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unaccounted"
+msgstr "未说明"
+
+# English: "{system}, 1 unit = {length} ({evidence})"
+# Source-Hash: 2f6734b2a9511ab2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.units"
+msgstr "{system}，1 单位 = {length}（{evidence}）"
+
+# English: "Units"
+# Source-Hash: b404dded35241274
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsLabel"
+msgstr "单位"
+
+# English: "{system} ({evidence})"
+# Source-Hash: 5543edd653b9b8ad
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsPlain"
+msgstr "{system}（{evidence}）"
+
+# English: "{severity}: {message} ({code})"
+# Source-Hash: 2cbed1c697536285
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warningLine"
+msgstr "{severity}：{message}（{code}）"
+
+# English: "Warnings"
+# Source-Hash: 7e1647f9ce51509e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warnings"
+msgstr "警告"
+
+# English: "Width {width}, height {height}, depth {depth}"
+# Source-Hash: 8860b198ac91c74d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.dimensions"
+msgstr "宽 {width}，高 {height}，深 {depth}"
+
+# English: "{size} · {triangles, plural, one {# triangle} other {# triangles}} · {materials, plural, one {# material} other {# materials}}"
+# Source-Hash: 481570027b49f6de
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.facts"
+msgstr "{size} · {triangles, plural, other {# 个三角形}} · {materials, plural, other {# 种材质}}"
+
+# English: "Goes into the library"
+# Source-Hash: a6f210ae46d8788c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.listed"
+msgstr "将加入库"
+
+# English: "The preview picture could not be drawn, so the library shows this one."
+# Source-Hash: 60bae8db669eb3dc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewMissing"
+msgstr "无法绘制预览图，因此库中显示此图。"
+
+# English: "This server does not draw preview pictures yet, so the library shows this one."
+# Source-Hash: f0558cf7bd6bc012
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewNoRenderer"
+msgstr "此服务器尚不绘制预览图，因此库中显示此图。"
+
+# English: "A preview picture was drawn; the library uses it as the item's picture."
+# Source-Hash: 0fb66eda7841e826
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewReady"
+msgstr "已绘制预览图；库将其用作项目图片。"
+
+# English: "Model for desktops"
+# Source-Hash: ed50afb4f2d9d40f
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleDesktop"
+msgstr "桌面版模型"
+
+# English: "Full-detail model"
+# Source-Hash: a445bdb4b03247d3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMaster"
+msgstr "完整细节模型"
+
+# English: "Model for phones"
+# Source-Hash: 6c3410c2b638066c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMobile"
+msgstr "手机版模型"
+
+# English: "Converted model"
+# Source-Hash: f777d758e015b369
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.title"
+msgstr "转换后的模型"
+
+# English: "Show in Workspace"
+# Source-Hash: 475afa065a217542
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.showItem"
+msgstr "在工作区中显示"
+
+# Source-Hash: f468d43d2abae1cd
+# Review: required
+# English: "{size} KiB"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.sizeKiB"
+msgstr "{size} KiB"
+
+# Source-Hash: aacb82ce80fc2c5a
+# Review: required
+# English: "{size} MiB"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.sizeMiB"
+msgstr "{size} MiB"
+
+# Source-Hash: 92f61b3d16ff05d2
+# Review: required
+# English: "Start import"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.start"
+msgstr "开始导入"
+
+# Source-Hash: 5818a573ef661fa0
+# Review: required
+# English: "Cancelled"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.cancelled"
+msgstr "已取消"
+
+# Source-Hash: 410f271708e0c3d5
+# Review: required
+# English: "Expired"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.expired"
+msgstr "已过期"
+
+# Source-Hash: a4364c1ff0695334
+# Review: required
+# English: "Failed"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.failed"
+msgstr "失败"
+
+# Source-Hash: f88cc6ea10f768cc
+# Review: required
+# English: "Not converted"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.notConverted"
+msgstr "未转换"
+
+# Source-Hash: 9190cf99349e610a
+# Review: required
+# English: "In the library"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.published"
+msgstr "已在库中"
+
+# Source-Hash: 035c342db8690663
+# Review: required
+# English: "Adding to the library"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.publishing"
+msgstr "正在添加到库"
+
+# Source-Hash: dab8182ef6268f5b
+# Review: required
+# English: "Waiting to convert"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.queued"
+msgstr "等待转换"
+
+# Source-Hash: 23d64b84f8ab3134
+# Review: required
+# English: "Ready for review"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.reviewReady"
+msgstr "待审核"
+
+# Source-Hash: 22de3030d3d67df6
+# Review: required
+# English: "Converting"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.running"
+msgstr "正在转换"
+
+# Source-Hash: 760282e4e0e235ab
+# Review: required
+# English: "Uploading"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.uploading"
+msgstr "正在上传"
+
+# Source-Hash: d4a83491bc86b4b3
+# Review: required
+# English: "Checking files"
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.state.validating"
+msgstr "正在检查文件"
+
+# Source-Hash: 1f185c3daecf8dcb
+# Review: required
+# English: "Conversion is not yet available on this server: uploads are received and checked, but not converted."
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.unavailable"
+msgstr "此服务器尚不支持转换：上传的文件会被接收和检查，但不会被转换。"
+
 # Source-Hash: caaeda9d02d381cc
 # Review: required
 # English: "Built-in"
@@ -402,6 +1338,14 @@ msgstr "添加不超过 16 MiB 的模型，即可在任意项目中重复使用�
 #, fuzzy
 msgid "app.items.failure"
 msgstr "无法更新资源库，请重试。"
+
+# Source-Hash: f88faa5f43c9f164
+# Review: required
+# English: "Imports"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.imports"
+msgstr "导入"
 
 # Source-Hash: 8b5f4444e5d7dd08
 # Review: required

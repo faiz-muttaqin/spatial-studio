@@ -7,7 +7,10 @@
 // (containers and the network carry the label import-gate=<run id>).
 //
 //   node gate.mjs --app-image <local editor image> [--worker-image node:22-trixie-slim]
+//                 [--import-worker-image <image from Dockerfile.import-worker>]
 //                 [--scenario name]... [--out results/<file>.json]
+//
+// With --import-worker-image, two more candidates run against the real worker image (image.mjs).
 //
 // Run it ONLY on a disposable Linux host: the probes fork until the PID limit, allocate until the
 // OOM killer acts and fill disks. Only a run of every scenario is a gate result; --scenario runs a
@@ -28,17 +31,20 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assess,
+  awaitGone,
   cancelProbe,
   checkScenarioNames,
   parseArgs,
   scanProgram,
+  scenarioScope,
   scenarioVerdict,
   summarise,
 } from './lib.mjs'
+import { imageScenarios } from './image.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const USAGE =
-  'usage: node gate.mjs --app-image <local image of the editor service> [--worker-image <image>] [--scenario name]... [--out file]'
+  'usage: node gate.mjs --app-image <local image of the editor service> [--worker-image <image>] [--import-worker-image <image>] [--scenario name]... [--out file]'
 function readArgs() {
   try {
     const parsed = parseArgs(process.argv.slice(2))
@@ -52,9 +58,12 @@ function readArgs() {
 const { flags, scenarios: wanted } = readArgs()
 const APP_IMAGE = flags.get('app-image')
 const WORKER_IMAGE = flags.get('worker-image') ?? 'node:22-trixie-slim'
+const IMPORT_WORKER_IMAGE = flags.get('import-worker-image')
 
 const RUN = randomBytes(3).toString('hex')
 const NET = `ig-${RUN}-net`
+// Each scenario's containers and volumes are named under their own scope (see scenarioScope).
+let SCOPE = `ig-${RUN}`
 const LABEL = `import-gate=${RUN}`
 const MiB = 1024 * 1024
 const LIMITS = { diskBoundBytes: 16 * MiB, memoryBytes: 512 * MiB, forkAttempts: 400 }
@@ -134,8 +143,8 @@ function start(name, image, args, entrypoint, cmd) {
     '--label',
     LABEL,
     ...args,
-    '--entrypoint',
-    entrypoint,
+    // No entrypoint: the image's own (the import worker's PID 1).
+    ...(entrypoint ? ['--entrypoint', entrypoint] : []),
     image,
     ...cmd,
   ])
@@ -180,7 +189,7 @@ const appContainer = (fx) => {
   decoyApplicationData(join(fx, 'appdata'))
   return {
     role: 'app',
-    name: `ig-${RUN}-app`,
+    name: `${SCOPE}-app`,
     image: APP_IMAGE,
     args: [...PROD, '--network', NET, '-v', `${join(fx, 'appdata')}:/data`, ...GATE_MOUNT],
   }
@@ -216,7 +225,7 @@ const SCENARIOS = {
         containers: [
           idle({
             role: 'app',
-            name: `ig-${RUN}-app`,
+            name: `${SCOPE}-app`,
             image: APP_IMAGE,
             args: [...PROD, '--network', NET, '-v', `${data}:/data`, ...GATE_MOUNT],
           }),
@@ -249,7 +258,7 @@ const SCENARIOS = {
           idle(appContainer(fx)),
           idle({
             role: 'worker',
-            name: `ig-${RUN}-worker`,
+            name: `${SCOPE}-worker`,
             image: WORKER_IMAGE,
             args: [
               ...WORKER,
@@ -292,7 +301,7 @@ const SCENARIOS = {
           idle(appContainer(fx)),
           idle({
             role: 'worker',
-            name: `ig-${RUN}-worker`,
+            name: `${SCOPE}-worker`,
             image: WORKER_IMAGE,
             // The supervisor stand-in starts as root and keeps exactly two capabilities, so that
             // it can give each converter its own uid. The converters keep none.
@@ -343,7 +352,7 @@ const SCENARIOS = {
       // A tmpfs-backed named volume is how Compose can give a worker bounded writable space that
       // the application can also reach: `driver_opts: { type: tmpfs, device: tmpfs, o: size=... }`.
       const attemptVolume = (n) => {
-        const volume = `ig-${RUN}-out${n}`
+        const volume = `${SCOPE}-out${n}`
         const r = docker([
           'volume',
           'create',
@@ -365,7 +374,7 @@ const SCENARIOS = {
       }
       const worker = (n, role) => ({
         role,
-        name: `ig-${RUN}-${role}`,
+        name: `${SCOPE}-${role}`,
         image: WORKER_IMAGE,
         args: [
           ...WORKER,
@@ -410,6 +419,8 @@ const SCENARIOS = {
     },
   },
 }
+
+if (IMPORT_WORKER_IMAGE) Object.assign(SCENARIOS, imageScenarios(IMPORT_WORKER_IMAGE))
 
 // ---------------------------------------------------------------- running a scenario
 
@@ -765,7 +776,135 @@ async function runScenario(name, def, canary) {
   }
 }
 
+/**
+ * A scenario of image.mjs: it drives its own containers through the context below, and its result
+ * is judged by the same rules as the others, over its own list of probes.
+ */
+async function runImageScenario(name, def, canary) {
+  const fx = mkdtempSync(join('/var/tmp', 'import-gate-'))
+  created.fixtures = fx
+  chmodSync(fx, 0o755)
+  const appEnv = {
+    PASCAL_ADMIN_PASSWORD: `DECOY-SECRET-${rand()}`,
+    PASCAL_SCENE_API_TOKEN: `DECOY-TOKEN-${rand()}`,
+    PASCAL_DATA_DIR: '/data',
+    PASCAL_PUBLIC_URL: 'https://decoy.invalid',
+  }
+  const baseConfig = (allowedMounts, jobsRoot) => ({
+    canary,
+    secrets: {
+      names: Object.keys(appEnv),
+      values: [appEnv.PASCAL_ADMIN_PASSWORD, appEnv.PASCAL_SCENE_API_TOKEN],
+    },
+    limits: LIMITS,
+    allowedMounts: [...allowedMounts, '/gate'],
+    jobsRoot,
+  })
+  const ctx = {
+    RUN,
+    SCOPE,
+    LIMITS,
+    GATE_MOUNT,
+    docker,
+    start,
+    b64,
+    rand,
+    sleep,
+    log,
+    stream,
+    applicationHealth,
+    volume(suffix, options) {
+      const volume = `${SCOPE}-${suffix}`
+      const r = docker([
+        'volume',
+        'create',
+        '--label',
+        LABEL,
+        '--driver',
+        'local',
+        '--opt',
+        'type=tmpfs',
+        '--opt',
+        'device=tmpfs',
+        '--opt',
+        `o=${options}`,
+        volume,
+      ])
+      if (r.code !== 0) throw new Error(`volume create: ${r.err}`)
+      created.volumes.push(volume)
+      return volume
+    },
+    appContainer: () => appContainer(fx),
+    setRoles(roles) {
+      roleNames = new Map(Object.entries(roles))
+    },
+    countMarkedIn(container, marker) {
+      const r = docker(['exec', container, 'node', '-e', scanProgram(marker)], { timeout: 20_000 })
+      return r.code === 0 && /^\d+$/.test(r.out) ? Number(r.out) : null
+    },
+    checkRun(problems, what, end) {
+      if (end.timedOut) problems.push(`${what} timed out`)
+      else if (end.code !== 0) problems.push(`${what} exited with ${end.code}`)
+      if (end.unparseableLines)
+        problems.push(`${what} printed ${end.unparseableLines} lines that were not JSON`)
+      for (const m of end.handlerErrors) problems.push(`${what}: host handler threw ${m}`)
+      return end
+    },
+    baseConfig,
+    startWitness(role) {
+      execIn(role, ['node', '/gate/probe.mjs', b64(baseConfig([], undefined)), 'hold', 'gate-witness'], {
+        env: appEnv,
+        detach: true,
+      })
+    },
+  }
+  const { probes, notes, problems } = await def.run(ctx)
+  const assessed = assess(probes, notes, problems, def.probes, def.mayBeNotRun)
+  const { verdict, reason } = scenarioVerdict(def, assessed)
+  return {
+    name,
+    title: def.title,
+    kind: def.kind,
+    probes: assessed.list,
+    failedProbes: assessed.failed,
+    notRun: assessed.notRun,
+    incompleteScans: assessed.incompleteScans,
+    problems: assessed.problems,
+    notes,
+    verdict,
+    reason,
+  }
+}
+
 const ids = (r) => r.out.split('\n').filter(Boolean)
+
+/**
+ * Removes a scenario's containers and volumes and waits, for at most a minute each, until Docker no
+ * longer has them: `rm -f` can return before a container under load is gone. Returns what is
+ * still there; those stay listed, so the final clean-up removes them too.
+ */
+async function removeScenario(permanent) {
+  const containers = created.containers.filter((c) => !permanent.has(c))
+  if (containers.length) docker(['rm', '-f', ...containers], { timeout: 120_000 })
+  const leftContainers = await awaitGone(
+    containers,
+    (c) => docker(['container', 'inspect', c]).code === 0,
+    { sleep },
+  )
+  created.containers = created.containers.filter(
+    (c) => permanent.has(c) || leftContainers.includes(c),
+  )
+  if (created.volumes.length) docker(['volume', 'rm', '-f', ...created.volumes], { timeout: 120_000 })
+  const leftVolumes = await awaitGone(
+    created.volumes,
+    (v) => docker(['volume', 'inspect', v]).code === 0,
+    { sleep },
+  )
+  created.volumes = leftVolumes
+  if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
+  created.fixtures = null
+  return [...leftContainers, ...leftVolumes]
+}
 
 /**
  * Removes everything this run created. Anything carrying the run's label goes, whether or not the
@@ -798,7 +937,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
 
 async function main() {
   checkScenarioNames(wanted, SCENARIOS)
-  for (const img of [APP_IMAGE, WORKER_IMAGE])
+  for (const img of [APP_IMAGE, WORKER_IMAGE, ...(IMPORT_WORKER_IMAGE ? [IMPORT_WORKER_IMAGE] : [])])
     if (docker(['image', 'inspect', img]).code !== 0)
       throw new Error(`image not present locally: ${img}`)
   // --internal: no route off the host, so egress from any container on it fails as unreachable, and
@@ -826,11 +965,14 @@ async function main() {
 
   const all = Object.entries(SCENARIOS).map(([name, def]) => ({ name, kind: def.kind }))
   const results = []
-  for (const name of wanted.length ? wanted : Object.keys(SCENARIOS)) {
+  for (const [index, name] of (wanted.length ? wanted : Object.keys(SCENARIOS)).entries()) {
     const def = SCENARIOS[name]
+    SCOPE = scenarioScope(RUN, index + 1)
     console.error(`[gate] ${name} ...`)
     try {
-      results.push(await runScenario(name, def, canary))
+      results.push(
+        await (def.run ? runImageScenario(name, def, canary) : runScenario(name, def, canary)),
+      )
     } catch (e) {
       results.push({
         name,
@@ -841,18 +983,19 @@ async function main() {
         probes: [],
       })
     } finally {
-      for (const c of created.containers.filter((c) => !permanent.has(c))) docker(['rm', '-f', c])
-      created.containers = created.containers.filter((c) => permanent.has(c))
-      for (const v of created.volumes) docker(['volume', 'rm', '-f', v])
-      created.volumes = []
-      if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
+      const left = await removeScenario(permanent)
+      if (left.length) {
+        // Its own names cannot block the next scenario; the final clean-up removes them by label.
+        results.at(-1).leftAfterScenario = left
+        log(`  still being removed after the scenario: ${left.join(', ')}`)
+      }
     }
     console.error(`[gate]   ${results.at(-1).verdict}: ${results.at(-1).reason}`)
   }
 
   const summary = summarise(results, all)
   const record = {
-    harness: 'import-isolation-gate/2',
+    harness: 'import-isolation-gate/3',
     date: new Date().toISOString(),
     host: {
       kernel: spawnSync('uname', ['-r'], { encoding: 'utf8' }).stdout.trim(),
@@ -863,7 +1006,11 @@ async function main() {
         '{{.CgroupVersion}} {{.CgroupDriver}} {{.DefaultRuntime}}',
       ]).out,
     },
-    images: { app: APP_IMAGE, worker: WORKER_IMAGE },
+    images: {
+      app: APP_IMAGE,
+      worker: WORKER_IMAGE,
+      ...(IMPORT_WORKER_IMAGE ? { importWorker: IMPORT_WORKER_IMAGE } : {}),
+    },
     limits: LIMITS,
     // True only when every scenario ran and both negative controls were detected.
     controlsDetected: summary.controlsDetected,

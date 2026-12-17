@@ -10,8 +10,9 @@ import {
   type RgbKeyframe,
   RgbKeyframeIndexSchema,
   resolveFrameTransform,
+  type ZipEntry,
+  zipStoreStream,
 } from '@pascal-app/core/capture'
-import { type ZipEntry, zipStoreStream } from './zip-store'
 
 /** Reads a stored artifact by hash; the disk artifact store has this shape. */
 export type ArtifactHost = {

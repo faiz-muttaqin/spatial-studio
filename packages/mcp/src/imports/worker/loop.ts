@@ -15,6 +15,7 @@ import type {
   ImportStep,
   Lease,
 } from '../queue/store'
+import type { PreviewRenderer } from '../review/preview'
 import type { ConverterRunner } from './runner'
 import { resolveLimits, superviseAttempt } from './supervisor'
 
@@ -40,6 +41,9 @@ export interface ImportWorkerOptions {
   limits?: ProcessLimits
   killGraceMs?: number
   preflightTimeoutMs?: number
+  /** Draws each admitted model's preview; without one, previews are recorded missing. */
+  preview?: PreviewRenderer
+  previewTimeoutMs?: number
   onStep?: (step: ImportStep) => void
   onError?: (error: unknown) => void
 }
@@ -134,6 +138,8 @@ export class ImportWorker {
         limits: this.options.limits,
         killGraceMs: this.options.killGraceMs,
         preflightTimeoutMs: this.options.preflightTimeoutMs,
+        preview: this.options.preview,
+        previewTimeoutMs: this.options.previewTimeoutMs,
         onStep: this.options.onStep,
       })
     } catch (error) {

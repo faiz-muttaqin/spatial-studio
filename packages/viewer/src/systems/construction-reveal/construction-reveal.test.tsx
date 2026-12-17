@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import {
   type AnyNode,
   type AnyNodeDefinition,
@@ -3751,6 +3751,16 @@ describe('undo plays the build in reverse', () => {
 })
 
 describe('a warm start', () => {
+  // The geometry system stops building for the frame once 6 ms have gone, and one slow build (a busy
+  // runner, a garbage collection) can spend them before the first wall is reached. These cases count
+  // frames to the first draw, not that budget, so the clock stands still and each frame builds what
+  // has mounted.
+  let clock: ReturnType<typeof spyOn>
+  beforeEach(() => {
+    clock = spyOn(performance, 'now').mockReturnValue(0)
+  })
+  afterEach(() => clock.mockRestore())
+
   const meshesOf = (object: Object3D) => {
     const meshes: Mesh[] = []
     object.traverse((child) => {

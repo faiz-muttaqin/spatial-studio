@@ -192,6 +192,15 @@ const TOOL_POLICIES = [
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    tools: ['publish_import_job'],
+  },
+  {
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -243,7 +252,7 @@ describe('MCP tool annotations', () => {
       services: unused,
       files: unused,
       workspaceItems,
-      imports: { store: unused, principal: 'scene-token' },
+      imports: { store: unused, review: unused, principal: 'scene-token' },
     })
     const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'annotation-test-client', version: '0.0.0' })
