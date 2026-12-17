@@ -13,3 +13,6 @@ node_modules
 
 # Android companion: built by its own Gradle workflow, never part of the web image.
 apps/android
+
+# A local build of the acadrust CLI; the image builds its own.
+tools/import-worker/acadrust/target

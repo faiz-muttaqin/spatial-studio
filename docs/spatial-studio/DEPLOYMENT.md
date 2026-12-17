@@ -228,8 +228,20 @@ other two images:
     docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
 
 It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint and
-an empty route table: no converter yet. It runs as 1000:1000, has no package manager, and its `node`
-is execute-only so that PID 1 cannot be traced by a converter of the same uid.
+one route: acadrust for `.dwg` and `.dxf`. It runs as 1000:1000, has no package manager, and its
+`node` is execute-only so that PID 1 cannot be traced by a converter of the same uid.
+
+**acadrust.** The `acadrust-import` CLI (`tools/import-worker/acadrust`) is built in its own stage
+with Rust 1.100.1 (pinned by digest): the crates `Cargo.lock` names are fetched, then the build runs
+with no network. Only the binary (about 11 MB) reaches the image. On this Mac, emulating amd64, the
+build took [TIME]; natively on arm64, 2 min 13 s with two jobs.
+
+Licences (background, not legal advice): acadrust is MPL-2.0, a file-level copyleft on its own
+source files; the 74 other crates the binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense,
+0BSD or BSL-1.0 (one also Unicode-3.0), checked from `cargo metadata` on 2026-12-17. Building the
+image on the VM is not distribution. Giving the image to anyone is, and the MPL then asks that
+acadrust's source (the pinned revision) be available to them. Ask the relevant adviser before an
+image leaves the VM.
 
 **The service, for one slot.** Values for the contract's process maxima (§6); lower ones need a
 smaller `out` volume too, or the runner's `slot-bounded` check refuses the slot.
