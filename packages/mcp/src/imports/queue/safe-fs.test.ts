@@ -5,13 +5,14 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { attemptDir, jobDir } from '../contract'
 import { isQuiet } from './housekeeping'
-import { newTally, removeIfEmpty, removeManaged } from './safe-fs'
+import { newTally, pruneManaged, removeIfEmpty, removeManaged } from './safe-fs'
 import type { ImportQueue, ImportStep } from './store'
 import {
   insertQueuedJob,
@@ -110,6 +111,35 @@ describe('a directory swapped for a link after it was checked', () => {
       'must survive',
       'must survive',
     ])
+  })
+})
+
+describe('another reconciler got there first', () => {
+  test('a job directory it removes while this sweep is inside it is not reported', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const job = jobDir(queue.root, jobId)
+    // The sweep lists the job, then removes this before it reaches the source: at that moment
+    // the other reconciler removes the whole job directory.
+    mkdirSync(join(job, 'attempts', 'leftover'), { recursive: true })
+    let removedJob = false
+    swap = (step) => {
+      if (step !== 'reconcile:removing' || removedJob) return
+      removedJob = true
+      rmSync(job, { recursive: true, force: true })
+    }
+    const report = await queue.reconcile()
+    expect(removedJob).toBe(true)
+    expect(report.errors).toEqual([])
+  })
+
+  test('a link in place of the job directory is still reported, and nothing behind it is touched', () => {
+    const root = join(dir, 'root')
+    mkdirSync(root)
+    symlinkSync(outside, join(root, 'job'))
+    const tally = newTally()
+    pruneManaged(root, join(root, 'job', 'deeper'), new Set(), tally)
+    expect(tally.errors).toEqual(['job/deeper: reached through a link; left alone'])
+    expect(walkFiles(outside).length).toBe(2)
   })
 })
 
