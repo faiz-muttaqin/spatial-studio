@@ -202,7 +202,7 @@ Scenes, artifacts and the rest of the volume are not touched. Names under `pasca
 
 **Logs.** Lines start with `import worker:` and hold counts, job ids and error codes, never file names, tokens or disk paths. To read them: `sudo docker compose -f /etc/spatial-studio/compose.yml logs editor | grep 'import worker'`.
 - `started ...`: once, when the loop is running.
-- `not started (<code>); trying again in <wait>`: the start failed, for example `not started (Error: database is locked)` or `not started (PASCAL_IMPORT_CONVERSION)`. The next try comes a minute later, and each further failure doubles the wait, up to an hour.
+- `not started (<code>); trying again in <wait>`: the start failed, for example `not started (ERR_SQLITE_ERROR 5)` (SQLite's result code 5: the database is locked) or `not started (PASCAL_IMPORT_CONVERSION)`. An error that carries no code is logged as `unknown`, never by its message. The next try comes a minute later, and each further failure doubles the wait, up to an hour.
 - `full reconcile: ...` or `recent reconcile: ...`: one line for each reconcile that changed or reported something, for example `full reconcile: uploads expired 1, files released 1, ...`.
 - `error (<code>)`: a claim or attempt step failed; the loop goes on.
 - `stopped` at shutdown, or `still busy after 3000 ms; exiting anyway (the next start reconciles)` when the current step did not end in time.
