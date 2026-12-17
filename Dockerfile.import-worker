@@ -2,8 +2,9 @@
 
 # The model import worker: one slot of the slot-per-worker layout (converter contract §9.1), with
 # two routes: Blender 5.0.1 and its adapter for .blend files, and acadrust and its adapter for .dwg
-# and .dxf. A job for any other format ends with exit 127 and a worker.log line saying so. Nothing
-# in the application selects it; conversion stays disabled.
+# and .dxf. A job for any other format ends with exit 127 and a worker.log line saying so. The
+# editor uses it only when the deployment enables conversion (PASCAL_IMPORT_CONVERSION and the slot
+# settings in DEPLOYMENT.md); it is off by default.
 #
 # linux/amd64 only: Blender publishes Linux builds for x64 and no other architecture.
 #
