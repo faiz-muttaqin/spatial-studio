@@ -31,10 +31,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assess,
+  awaitGone,
   cancelProbe,
   checkScenarioNames,
   parseArgs,
   scanProgram,
+  scenarioScope,
   scenarioVerdict,
   summarise,
 } from './lib.mjs'
@@ -60,6 +62,8 @@ const IMPORT_WORKER_IMAGE = flags.get('import-worker-image')
 
 const RUN = randomBytes(3).toString('hex')
 const NET = `ig-${RUN}-net`
+// Each scenario's containers and volumes are named under their own scope (see scenarioScope).
+let SCOPE = `ig-${RUN}`
 const LABEL = `import-gate=${RUN}`
 const MiB = 1024 * 1024
 const LIMITS = { diskBoundBytes: 16 * MiB, memoryBytes: 512 * MiB, forkAttempts: 400 }
@@ -185,7 +189,7 @@ const appContainer = (fx) => {
   decoyApplicationData(join(fx, 'appdata'))
   return {
     role: 'app',
-    name: `ig-${RUN}-app`,
+    name: `${SCOPE}-app`,
     image: APP_IMAGE,
     args: [...PROD, '--network', NET, '-v', `${join(fx, 'appdata')}:/data`, ...GATE_MOUNT],
   }
@@ -221,7 +225,7 @@ const SCENARIOS = {
         containers: [
           idle({
             role: 'app',
-            name: `ig-${RUN}-app`,
+            name: `${SCOPE}-app`,
             image: APP_IMAGE,
             args: [...PROD, '--network', NET, '-v', `${data}:/data`, ...GATE_MOUNT],
           }),
@@ -254,7 +258,7 @@ const SCENARIOS = {
           idle(appContainer(fx)),
           idle({
             role: 'worker',
-            name: `ig-${RUN}-worker`,
+            name: `${SCOPE}-worker`,
             image: WORKER_IMAGE,
             args: [
               ...WORKER,
@@ -297,7 +301,7 @@ const SCENARIOS = {
           idle(appContainer(fx)),
           idle({
             role: 'worker',
-            name: `ig-${RUN}-worker`,
+            name: `${SCOPE}-worker`,
             image: WORKER_IMAGE,
             // The supervisor stand-in starts as root and keeps exactly two capabilities, so that
             // it can give each converter its own uid. The converters keep none.
@@ -348,7 +352,7 @@ const SCENARIOS = {
       // A tmpfs-backed named volume is how Compose can give a worker bounded writable space that
       // the application can also reach: `driver_opts: { type: tmpfs, device: tmpfs, o: size=... }`.
       const attemptVolume = (n) => {
-        const volume = `ig-${RUN}-out${n}`
+        const volume = `${SCOPE}-out${n}`
         const r = docker([
           'volume',
           'create',
@@ -370,7 +374,7 @@ const SCENARIOS = {
       }
       const worker = (n, role) => ({
         role,
-        name: `ig-${RUN}-${role}`,
+        name: `${SCOPE}-${role}`,
         image: WORKER_IMAGE,
         args: [
           ...WORKER,
@@ -798,6 +802,7 @@ async function runImageScenario(name, def, canary) {
   })
   const ctx = {
     RUN,
+    SCOPE,
     LIMITS,
     GATE_MOUNT,
     docker,
@@ -809,7 +814,7 @@ async function runImageScenario(name, def, canary) {
     stream,
     applicationHealth,
     volume(suffix, options) {
-      const volume = `ig-${RUN}-${suffix}`
+      const volume = `${SCOPE}-${suffix}`
       const r = docker([
         'volume',
         'create',
@@ -874,6 +879,34 @@ async function runImageScenario(name, def, canary) {
 const ids = (r) => r.out.split('\n').filter(Boolean)
 
 /**
+ * Removes a scenario's containers and volumes and waits, for at most a minute each, until Docker no
+ * longer has them: `rm -f` can return before a container under load is gone. Returns what is
+ * still there; those stay listed, so the final clean-up removes them too.
+ */
+async function removeScenario(permanent) {
+  const containers = created.containers.filter((c) => !permanent.has(c))
+  if (containers.length) docker(['rm', '-f', ...containers], { timeout: 120_000 })
+  const leftContainers = await awaitGone(
+    containers,
+    (c) => docker(['container', 'inspect', c]).code === 0,
+    { sleep },
+  )
+  created.containers = created.containers.filter(
+    (c) => permanent.has(c) || leftContainers.includes(c),
+  )
+  if (created.volumes.length) docker(['volume', 'rm', '-f', ...created.volumes], { timeout: 120_000 })
+  const leftVolumes = await awaitGone(
+    created.volumes,
+    (v) => docker(['volume', 'inspect', v]).code === 0,
+    { sleep },
+  )
+  created.volumes = leftVolumes
+  if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
+  created.fixtures = null
+  return [...leftContainers, ...leftVolumes]
+}
+
+/**
  * Removes everything this run created. Anything carrying the run's label goes, whether or not the
  * harness got as far as recording its name (a `docker run` that failed half way, a volume made just
  * before an error); the tracked names are a second pass. Safe to call more than once.
@@ -932,8 +965,9 @@ async function main() {
 
   const all = Object.entries(SCENARIOS).map(([name, def]) => ({ name, kind: def.kind }))
   const results = []
-  for (const name of wanted.length ? wanted : Object.keys(SCENARIOS)) {
+  for (const [index, name] of (wanted.length ? wanted : Object.keys(SCENARIOS)).entries()) {
     const def = SCENARIOS[name]
+    SCOPE = scenarioScope(RUN, index + 1)
     console.error(`[gate] ${name} ...`)
     try {
       results.push(
@@ -949,11 +983,12 @@ async function main() {
         probes: [],
       })
     } finally {
-      for (const c of created.containers.filter((c) => !permanent.has(c))) docker(['rm', '-f', c])
-      created.containers = created.containers.filter((c) => permanent.has(c))
-      for (const v of created.volumes) docker(['volume', 'rm', '-f', v])
-      created.volumes = []
-      if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
+      const left = await removeScenario(permanent)
+      if (left.length) {
+        // Its own names cannot block the next scenario; the final clean-up removes them by label.
+        results.at(-1).leftAfterScenario = left
+        log(`  still being removed after the scenario: ${left.join(', ')}`)
+      }
     }
     console.error(`[gate]   ${results.at(-1).verdict}: ${results.at(-1).reason}`)
   }

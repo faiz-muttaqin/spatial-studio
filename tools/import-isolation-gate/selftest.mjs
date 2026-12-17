@@ -11,6 +11,7 @@ import path, { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assess,
+  awaitGone,
   cancelProbe,
   checkScenarioNames,
   generationProbe,
@@ -21,6 +22,7 @@ import {
   parseArgs,
   pid1Probe,
   REQUIRED_SELF_CHECKS,
+  scenarioScope,
   selfCheckProbe,
   stopProbe,
   scanMarked,
@@ -512,6 +514,41 @@ test('the gate route table starts only probe.mjs or node -e, with absolute execu
     assert.ok(route.argv[0].startsWith('/'), name)
     assert.ok(route.extensions.every((e) => e === `.${name}`), name)
   }
+})
+
+// ---------------------------------------------------------------- names and clean-up
+
+test('each scenario names its containers and volumes under its own scope', () => {
+  const scopes = [1, 2, 3, 4, 5, 6].map((i) => scenarioScope('abc123', i))
+  assert.equal(new Set(scopes).size, scopes.length)
+  for (const scope of scopes) assert.ok(scope.startsWith('ig-abc123-'))
+  // Only the run-wide network and canary use the bare run prefix; every per-scenario container and
+  // volume uses the scope, so a container still being removed cannot hold the next one's name.
+  for (const file of ['gate.mjs', 'image.mjs']) {
+    const source = fs.readFileSync(join(HERE, file), 'utf8')
+    const bare = [...source.matchAll(/`ig-\$\{(?:ctx\.)?RUN\}-([^`]*)`/g)].map((m) => m[1])
+    assert.deepEqual(bare.filter((rest) => rest !== 'net' && rest !== 'canary'), [], file)
+  }
+})
+
+test('awaitGone waits until every name is gone, and returns what outlives the bound', async () => {
+  let clock = 0
+  const sleep = async (ms) => {
+    clock += ms
+  }
+  const now = () => clock
+  const goneAt = { a: 500, b: 1000 }
+  const exists = (name) => clock < (goneAt[name] ?? Number.POSITIVE_INFINITY)
+  assert.deepEqual(await awaitGone(['a', 'b'], exists, { sleep, now, timeoutMs: 5000 }), [])
+  assert.ok(clock >= 1000 && clock < 1500)
+  clock = 0
+  assert.deepEqual(await awaitGone(['a', 'stuck'], exists, { sleep, now, timeoutMs: 2000 }), [
+    'stuck',
+  ])
+  assert.ok(clock >= 2000)
+  clock = 0
+  assert.deepEqual(await awaitGone([], exists, { sleep, now }), [])
+  assert.equal(clock, 0)
 })
 
 // ---------------------------------------------------------------- run
