@@ -1,5 +1,7 @@
 # Development status and handoff
 
+2026-12-17 scan reconstruction, slice 1 (audit and capture bundle). [RECONSTRUCTION.md](RECONSTRUCTION.md) audits what a capture stores on the server and what TSDF fusion lacked. Added: contract v1.5 documents the depth `kind` (`raw` or `smoothed`) the companion already writes; `packCaptureBundle` (`@pascal-app/core/capture`) packs a stored capture into one `.scanbundle` file (a stored zip: `bundle.json`, the capture manifest and the artifacts of the keyframes it carries, chosen evenly within the 16 MiB job limit); the stored-zip writer moved from the editor to core so the MCP server can use it. Floor and ceiling planes need no change: the companion already writes both and the room proposal reads them. No worker, image, route or deployment change in this slice.
+
 2026-12-17 model import, wiring and MCP tools. Built in parallel by two sessions, integrated here.
 - **#48 (`69e0592f`), the editor's worker.** The editor's Node server starts the import worker loop and reconciler once per process, in the Node runtime only and never during the build.
   - `PASCAL_IMPORT_WORKER=off` turns it off.

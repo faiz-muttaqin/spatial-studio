@@ -1,6 +1,6 @@
 # Capture contract: providers, scan bundle and Android bridge
 
-Status: contract v1 proposed 2026-11-25; v1.1 (sensor streams) proposed 2026-11-25; v1.2 (boundary marks) proposed 2026-11-25; v1.3 (torch flag per keyframe, scan guard metadata) proposed 2026-11-25. Shared by the web `/scan` route (`apps/editor`) and the Android companion (`apps/android`). Change it in its own commit before changing either side. Nothing here is implemented until STATUS.md records evidence.
+Status: contract v1 proposed 2026-11-25; v1.1 (sensor streams) proposed 2026-11-25; v1.2 (boundary marks) proposed 2026-11-25; v1.3 (torch flag per keyframe, scan guard metadata) proposed 2026-11-25; v1.5 (depth kind, a field the companion already writes) 2026-12-17. Shared by the web `/scan` route (`apps/editor`) and the Android companion (`apps/android`). Change it in its own commit before changing either side. Nothing here is implemented until STATUS.md records evidence.
 
 ## Providers
 
@@ -39,7 +39,7 @@ A bundle is one `CaptureSessionManifest` schema version 2 (`packages/core/src/ca
 | `device-motion` | `deviceMotion` | inline `DeviceMotionTrajectory`, `coordinateSystem: "arcore-world"` | Existing viewer layer renders it. Tracking loss starts a new `segment`. |
 | `point-cloud` | `pointCloud` | artifact `application/json`, `PointCloudPayload` | Existing viewer layer renders it. ARCore feature points with confidence at least 0.5 and within 8 m of the camera when seen (recorded in the stream `metadata` as `minConfidence` and `maxDistanceFromCameraM`), voxel downsampled. |
 | `rgb-keyframes` | `photos` | artifact `application/json` index `{ frames: [entry, ...] }`, plus one `image/jpeg` artifact per frame | Entry: `{ id, timestamp, image: { uri, sha256 }, width, height, intrinsics: { fx, fy, cx, cy } | null, pose: number[16] | null, trackingState: "tracking" | "paused" | "stopped" | "none", torch?: boolean }`. `torch` is v1.3, see "Torch flag and scan guards (v1.3)". Browser-photo frames have `intrinsics` and `pose` null and `trackingState: "none"`. At most 300 entries; ids unique. |
-| `depth-keyframes` | `depth` | artifact `application/json` index `{ frames: [entry, ...] }`, plus one `application/octet-stream` artifact per frame | Entry: `{ id, rgbKeyframeId, timestamp, width, height, intrinsics: { fx, fy, cx, cy }, depth: { uri, sha256 }, confidence: { uri, sha256 } | null }`. Depth is raw uint16 little-endian millimetres, row-major, `width` x `height`; confidence is uint8 in the same layout. Only when ARCore reports Depth API support. |
+| `depth-keyframes` | `depth` | artifact `application/json` index `{ frames: [entry, ...] }`, plus one `application/octet-stream` artifact per frame | Entry: `{ id, rgbKeyframeId, timestamp, width, height, intrinsics: { fx, fy, cx, cy }, depth: { uri, sha256 }, confidence: { uri, sha256 } | null, kind?: "raw" | "smoothed" }`. Depth is raw uint16 little-endian millimetres, row-major, `width` x `height`; confidence is uint8 in the same layout. Only when ARCore reports Depth API support. `kind` is v1.5, see "Depth kind (v1.5)". |
 | `plane-set` | `planes` | artifact `application/json` `{ planes: [plane, ...] }` | ARCore planes: `{ id, orientation: "horizontal-up" | "horizontal-down" | "vertical", centerPose: number[16], extent: [x, z], polygon: [[x, z], ...] (plane-local metres, at least 3 points), subsumedBy: string | null }`. Primary input for wall, floor and ceiling candidates. |
 | `manual-measurements` | `measurements` | artifact `application/json` | `{ units: "m", room: { width, length, height } (each positive or null), openings: [{ kind: "door" | "window", wall: string | null, width, height, sill }], notes, source: "manual" }`. Opening `width`, `height` and `sill` are nullable; an unknown value stays null. |
 | `device-capabilities` | `capabilities` | inline | `{ probedAt (unix ms), browser: BrowserCapabilities | null, native: capabilities.get result | null }`. `browser` reports secure context, camera, WebXR `immersive-ar` (`supported`, `unsupported` or `unknown`; optional features stay `unknown` because they are only negotiated at session start), orientation and motion permission state, and the browser family and major version (for example `Chrome 140`), never the full user agent. |
@@ -160,6 +160,14 @@ Rules:
 - The viewer layer draws the degree-0 colour only. Higher-order spherical harmonics stay in the file for other viewers and are not used for view-dependent colour. It draws at most 1,000,000 splats and thins a larger file evenly.
 - A splat is a trained estimate. It can carry floaters where ARCore drifted or exposure changed, and it is not a measurement. Consumers must not derive wall positions or dimensions from it.
 - Replacing a splat writes a new manifest with one `gaussian-splat` stream; earlier artifacts stay in the store.
+
+### Depth kind (v1.5)
+
+Optional and additive: a v1 to v1.4 reader ignores the field, and a bundle without it stays valid. The companion already writes it (`ScanBundle.depthIndex`); v1.5 documents it.
+
+- A `depth-keyframes` entry may carry `kind`: `raw` when the depth is ARCore's raw depth image (`acquireRawDepthImage16Bits`), `smoothed` when it is ARCore's full depth image (`acquireDepthImage16Bits`), which the platform filters and fills. Absent means unknown (older bundles, other providers).
+- The companion asks for raw depth where the device supports it and falls back to smoothed once, adding `raw-depth-unavailable` to `metadata.warnings`.
+- Reconstruction keeps the distinction down to its output: surface fused from `raw` depth is labelled measured, from `smoothed` depth inferred, and from depth without a `kind` unknown ([RECONSTRUCTION.md](RECONSTRUCTION.md)).
 
 ## Android bridge, protocol v1
 
