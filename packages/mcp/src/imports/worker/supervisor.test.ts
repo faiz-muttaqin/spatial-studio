@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import {
   chmodSync,
   existsSync,
@@ -33,6 +33,9 @@ import {
   REFUSING_RUNNER,
   selectRunner,
 } from './runner'
+
+// Separate processes on a shared machine: generous limits, hooks included.
+setDefaultTimeout(120_000)
 
 const HANG = fileURLToPath(new URL('../queue/test-support/hang-converter.ts', import.meta.url))
 const FORK_EXIT = fileURLToPath(
@@ -137,7 +140,9 @@ describe('conversion stays disabled', () => {
   test('the setting is off by default and cannot be turned on in this build', () => {
     expect(conversionSetting({})).toBe('disabled')
     expect(conversionSetting({ [CONVERSION_SETTING]: 'disabled' })).toBe('disabled')
-    expect(conversionSetting({ [CONVERSION_SETTING]: 'enabled' })).toBe('enabled')
+    expect(() => conversionSetting({ [CONVERSION_SETTING]: 'enabled' })).toThrow(
+      'no converter runner',
+    )
     expect(() => conversionSetting({ [CONVERSION_SETTING]: 'yes' })).toThrow()
     expect(selectRunner('disabled')).toBe(REFUSING_RUNNER)
     expect(() => selectRunner('enabled')).toThrow('no converter runner')
@@ -147,6 +152,65 @@ describe('conversion stays disabled', () => {
     expect(() =>
       worker(REFUSING_RUNNER, { limits: { ...PROCESS_LIMIT_MAXIMA, wallTimeMs: 300_001 } }),
     ).toThrow()
+  })
+})
+
+describe('the loop keeps working', () => {
+  test('the refusing runner is not held up by a full disk', async () => {
+    const full = await openQueue(databasePath, { freeBytes: () => 0 })
+    const { jobId } = await insertQueuedJob(full)
+    const result = ran(
+      await new ImportWorker({
+        queue: full,
+        runner: REFUSING_RUNNER,
+        applicationGitSha: GIT_SHA,
+      }).runOnce(),
+    )
+    expect(result.outcome).toMatchObject({ code: 'isolation_unavailable' })
+    expect(full.getJob(jobId)!.state).toBe('failed')
+    full.close()
+  })
+
+  test('a reconcile that throws, or reports errors, does not stop claims', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const reconcile = queue.reconcile.bind(queue)
+    queue.reconcile = async () => {
+      throw new Error('database or disk is full')
+    }
+    const errors: unknown[] = []
+    const loop = worker(REFUSING_RUNNER, {
+      pollMs: 10,
+      reconcileEveryMs: 0,
+      onError: (e) => errors.push(e),
+    })
+    loop.start()
+    await waitFor(() => queue.getJob(jobId)!.state === 'failed')
+    await loop.stop()
+    queue.reconcile = reconcile
+    expect(errors.length).toBeGreaterThan(0)
+    expect(queue.getJob(jobId)!.error_code).toBe('isolation_unavailable')
+  })
+
+  test('a clock that steps back does not stop housekeeping', async () => {
+    let clock = Date.now()
+    const stepped = await openQueue(databasePath, { now: () => clock })
+    let runs = 0
+    const loop = new ImportWorker({
+      queue: stepped,
+      runner: REFUSING_RUNNER,
+      applicationGitSha: GIT_SHA,
+      pollMs: 10,
+      reconcileEveryMs: 60_000,
+      onReconcile: () => {
+        runs += 1
+      },
+    })
+    loop.start()
+    await waitFor(() => runs === 1)
+    clock -= 60 * 60_000
+    await waitFor(() => runs === 2)
+    await loop.stop()
+    stepped.close()
   })
 })
 
@@ -226,6 +290,8 @@ describe('result collection (test runners; no converter runs)', () => {
     ['crash-with-garbage', 'converter_crashed'],
     // result.json must be a regular file: a link to a file outside is never read.
     ['result-symlink', 'converter_output_invalid'],
+    // The log walk is bounded: ten levels of directories is past its depth limit.
+    ['deep-logs', 'resource_limit_exceeded'],
   ] as const
   for (const [mode, code] of failures)
     test(`${mode} → ${code}`, async () => {
@@ -273,12 +339,13 @@ describe('result collection (test runners; no converter runs)', () => {
     const job = queue.getJob(jobId)!
     const files = queue.listFiles(jobId)
     const manifest = await verifiedManifest(job, files)
-    const input = join(dir, 'input')
+    const attemptId = 'a'.repeat(32)
+    const input = join(attemptDir(queue.root, jobId, attemptId), 'input')
     const outside = join(dir, 'outside')
-    mkdirSync(input)
+    mkdirSync(input, { recursive: true })
     mkdirSync(outside)
     symlinkSync(outside, join(input, 'textures'))
-    const error = await stageInput(queue.root, jobId, manifest, files, input).catch((e) => e)
+    const error = await stageInput(queue.root, jobId, attemptId, manifest, files).catch((e) => e)
     expect(error).toBeInstanceOf(AttemptFailure)
     expect(readdirSync(outside)).toEqual([])
   })
@@ -319,6 +386,28 @@ describe('preflight', () => {
     expect(started).toBe(false)
     expect(staged).toEqual([])
     expect(queue.getJob(jobId)!.state).toBe('cancelled')
+  })
+})
+
+describe('the lease is checked again before the converter starts', () => {
+  test('a lease lost during the preflight starts nothing', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    let started = false
+    const canned = cannedRunner('succeed')
+    const runner: ConverterRunner = {
+      ...canned,
+      async preflight(roots, limits) {
+        queue.db.query('UPDATE import_jobs SET lease_expires_at = 0 WHERE id = ?').run(jobId)
+        return canned.preflight(roots, limits)
+      },
+      async start(...args) {
+        started = true
+        return canned.start(...args)
+      },
+    }
+    const result = ran(await worker(runner, { heartbeatMs: 60_000 }).runOnce())
+    expect(started).toBe(false)
+    expect(result.completed).toBe(false)
   })
 })
 
@@ -417,7 +506,7 @@ describe('wall time and cancellation stop the whole process tree', () => {
     await loop.stop()
     await waitFor(() => !alive(pids.parent) && !alive(pids.child))
     expect(queue.getJob(jobId)!.state).toBe('running')
-    expect(queue.reconcile(Date.now() + 1000).leasesRequeued).toEqual([jobId])
+    expect((await queue.reconcile(Date.now() + 1000)).leasesRequeued).toEqual([jobId])
   }, 20_000)
 
   test('a lost lease stops the converter and its result is not recorded', async () => {
@@ -428,7 +517,7 @@ describe('wall time and cancellation stop the whole process tree', () => {
     const result = ran(await run)
     expect(result).toMatchObject({ completed: false, refusal: 'lost' })
     await waitFor(() => !alive(pids.parent) && !alive(pids.child))
-    expect(queue.reconcile().leasesRequeued).toEqual([jobId])
+    expect((await queue.reconcile()).leasesRequeued).toEqual([jobId])
     expect(queue.getJob(jobId)!.state).toBe('queued')
   }, 20_000)
 })

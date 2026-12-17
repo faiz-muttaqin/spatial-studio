@@ -127,7 +127,7 @@ describe('lease fencing', () => {
     const { jobId } = await insertQueuedJob(queue)
     const stale = claimed(queue.claimNext('worker-a', 10_000))
     clock += 10_001
-    expect(queue.reconcile().leasesRequeued).toEqual([jobId])
+    expect((await queue.reconcile()).leasesRequeued).toEqual([jobId])
     // The same worker id claims again: only the attempt id and version tell the two apart.
     const fresh = claimed(queue.claimNext('worker-a', 10_000))
     expect(fresh.attemptNumber).toBe(2)
@@ -302,5 +302,53 @@ describe('transactions', () => {
       ['uploading', 'expired'],
     ] as const)
       expect(JOB_TRANSITIONS[from]).toContain(to)
+  })
+})
+
+describe('disk and the claim', () => {
+  test('a runner that refuses everything reserves nothing: a full disk does not hold it up', async () => {
+    const full = await openQueue(join(dir, 'scenes.db'), { now: () => clock, freeBytes: () => 0 })
+    await insertQueuedJob(full)
+    expect(full.claimNext('worker-a', 1000).kind).toBe('disk_short')
+    expect(full.claimNext('worker-a', 1000, { reserveDisk: false }).kind).toBe('claimed')
+    full.close()
+  })
+
+  test('when the oldest job does not fit, the next one that does is taken', async () => {
+    const small = await openQueue(join(dir, 'scenes.db'), {
+      now: () => clock,
+      freeBytes: () => 100,
+      reservation: { scratchBytes: 10, outputBytes: 10, logBytes: 10, reserveBytes: 10 },
+    })
+    const big = await insertQueuedJob(small, {
+      files: [{ path: 'a.blend', content: 'x'.repeat(200) }],
+    })
+    clock += 1
+    const fits = await insertQueuedJob(small, {
+      files: [{ path: 'b.blend', content: 'x'.repeat(20) }],
+    })
+    const claim = small.claimNext('worker-a', 1000)
+    expect(claim.kind === 'claimed' && claim.lease.jobId).toBe(fits.jobId)
+    expect(small.getJob(big.jobId)!.state).toBe('queued')
+    small.close()
+  })
+})
+
+describe('retry past the handoff', () => {
+  test('a job that never passed the upload handoff, or never ran, cannot be retried into the queue', async () => {
+    queue.db
+      .query(
+        `INSERT INTO import_jobs (id, state, principal, profile, created_at, updated_at)
+         VALUES (?, 'failed', 'admin', 'balanced', ?, ?)`,
+      )
+      .run('c'.repeat(32), clock, clock)
+    expect(queue.retry('c'.repeat(32))).toEqual({
+      ok: false,
+      reason: 'not_retryable',
+      state: 'failed',
+    })
+    const { jobId } = await insertQueuedJob(queue)
+    queue.db.query(`UPDATE import_jobs SET state = 'failed' WHERE id = ?`).run(jobId)
+    expect(queue.retry(jobId)).toEqual({ ok: false, reason: 'not_retryable', state: 'failed' })
   })
 })

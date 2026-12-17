@@ -7,9 +7,13 @@ added in its own pull request.
 
 ## The setting
 
-`PASCAL_IMPORT_CONVERSION` is off when unset. **Do not set it.** `selectRunner('enabled')` throws at
-start-up, because there is no runner to enable; the switch exists so that the real runner, once it
-exists, sits behind an explicit setting that is off by default.
+`PASCAL_IMPORT_CONVERSION` is off when unset. **Do not set it.** `conversionSetting()` itself
+refuses `enabled` (and anything but unset or `disabled`) with an error at start-up, because there is
+no runner to enable; the switch exists so that the real runner, once it exists, sits behind an
+explicit setting that is off by default.
+
+A runner says whether it `converts`. The refusing runner does not, so the queue reserves no disk
+for its attempts.
 
 ## Supervisor (`supervisor.ts`)
 
@@ -23,9 +27,11 @@ exists, sits behind an explicit setting that is off by default.
    no answer, or a malformed report ends the attempt with `isolation_unavailable`. With the
    refusing runner this is where every attempt stops, before any user file is copied. A cancel
    during the preflight or the staging ends it before the converter starts.
-5. Stage the input: copy each source to `input/<manifest path>`, verifying every byte, then make
-   `input/` read-only (files 0440, directories 0550). This is the one place a manifest path reaches
-   the disk, because the converter contract requires it (§3); see the PR note to the integrator.
+5. Stage the input: copy each source to `input/<manifest path>` (built with the contract's
+   `attemptInputPath`), verifying every byte, then make `input/` read-only (files 0440,
+   directories 0550). This is the one place a manifest path reaches the disk, as the contract allows.
+   Then check the lease again: the preflight and the staging can outlast it, and nothing starts on a
+   lease that is gone.
 6. Start the converter, enforce `wallTimeMs` (`timeout`), stop it on cancel, a lost lease or a
    shutdown. Whatever ends the run, a normal exit included, the whole tree is then stopped
    (`RunningConversion.kill`: SIGTERM, a grace period, SIGKILL, and wait until nothing of the tree
@@ -36,8 +42,9 @@ exists, sits behind an explicit setting that is off by default.
    4 MiB, so what is hashed is what is parsed: schema, echo of job, attempt and manifest, every
    output's size and hash against the disk (no links), totals within `outputBytes` and `logBytes`.
    A non-zero exit or a signal is `converter_crashed` whatever `result.json` holds; a zero exit
-   with no result is `converter_output_invalid`. Log files with names the queue cannot record are
-   left out (housekeeping removes them).
+   with no result is `converter_output_invalid`. `logs/` is walked iteratively, never through a
+   link, within 8 levels, 5,000 entries, 1,000 files and `logBytes` (`resource_limit_exceeded`
+   past any of them); names the queue cannot record are left out (housekeeping removes them).
 
 Limits are the contract's process limits, at most its maxima. The supervisor enforces wall time,
 output and log bytes itself; memory, CPU, PIDs, open files and bounded scratch belong to the runner's
@@ -45,8 +52,10 @@ sandbox (a tmpfs, the container's limits), which is the only place they can be e
 
 ## Loop (`loop.ts`)
 
-`ImportWorker` reconciles at start and every minute, and runs one attempt at a time: claim, renew
-the lease every quarter of it, supervise, complete, tidy the job's directory. A cancel or a lost lease
+`ImportWorker` runs a full reconcile at start and hourly and a recent one every minute (a clock
+that steps back counts as due), and runs one attempt at a time: claim, renew the lease every quarter
+of it, supervise, complete, tidy the job's directory. Reconcile and claim fail independently: an
+error in one is reported (`onError`, `onReconcile`) and never stops the other. A cancel or a lost lease
 stops the converter's process tree; the attempt is then recorded as ended. `stop()` stops the running
 attempt and leaves the job to its lease, so the next reconcile requeues it. Wiring the loop into the
 editor's or the MCP server's start-up is left to the integrator; one process should run it.

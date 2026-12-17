@@ -1,7 +1,12 @@
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import type { ProcessLimits } from '@pascal-app/core/import-contract'
-import { boundDetail, type ReconcileOptions, tidyJob } from '../queue/housekeeping'
+import {
+  boundDetail,
+  type ReconcileOptions,
+  type ReconcileReport,
+  tidyJob,
+} from '../queue/housekeeping'
 import type {
   AttemptOutcome,
   ClaimResult,
@@ -25,8 +30,12 @@ export interface ImportWorkerOptions {
   heartbeatMs?: number
   /** Wait between claims when the queue is empty, busy or short of disk. Default 5 s. */
   pollMs?: number
-  /** Default 60 s; the loop also reconciles once when it starts. */
+  /** Default 60 s: a `recent` reconcile, which skips terminal jobs already tidied. */
   reconcileEveryMs?: number
+  /** Default 1 h: a `full` reconcile, which also scans the whole root. The first run is full. */
+  fullReconcileEveryMs?: number
+  /** Each reconcile's report, e.g. for logging reclaimed bytes. */
+  onReconcile?: (report: ReconcileReport) => void
   reconcile?: ReconcileOptions
   limits?: ProcessLimits
   killGraceMs?: number
@@ -53,6 +62,9 @@ export type RunOnceResult =
       }
     }
 
+/** How far before the previous reconcile a `recent` one looks for changed terminal jobs. */
+const RECENT_MARGIN_MS = 5 * 60_000
+
 export const defaultWorkerId = () =>
   `${hostname()
     .replace(/[^A-Za-z0-9.-]/g, '-')
@@ -73,6 +85,7 @@ export class ImportWorker {
   private readonly heartbeatMs: number
   private readonly pollMs: number
   private readonly reconcileEveryMs: number
+  private readonly fullReconcileEveryMs: number
   private stopping = false
   private loop: Promise<void> | null = null
   private current: AbortController | null = null
@@ -85,11 +98,14 @@ export class ImportWorker {
     this.heartbeatMs = options.heartbeatMs ?? Math.max(1, Math.floor(this.leaseMs / 4))
     this.pollMs = options.pollMs ?? 5000
     this.reconcileEveryMs = options.reconcileEveryMs ?? 60_000
+    this.fullReconcileEveryMs = options.fullReconcileEveryMs ?? 60 * 60_000
   }
 
   async runOnce(): Promise<RunOnceResult> {
     const { queue } = this.options
-    const claim = queue.claimNext(this.workerId, this.leaseMs)
+    const claim = queue.claimNext(this.workerId, this.leaseMs, {
+      reserveDisk: this.options.runner.converts,
+    })
     if (claim.kind !== 'claimed') return claim
     const { lease } = claim
     const controller = new AbortController()
@@ -195,17 +211,45 @@ export class ImportWorker {
 
   private async run(): Promise<void> {
     const { queue } = this.options
+    const report = (error: unknown) => (this.options.onError ?? console.error)(error)
     let lastReconcile = Number.NEGATIVE_INFINITY
+    let lastFull = Number.NEGATIVE_INFINITY
+    let previousStart: number | null = null
     while (!this.stopping) {
-      try {
-        if (queue.now() - lastReconcile >= this.reconcileEveryMs) {
-          queue.reconcile(queue.now(), this.options.reconcile)
-          lastReconcile = queue.now()
+      // Reconcile and claim fail independently: a reconcile that throws, or reports errors,
+      // never stops the loop from taking work, and the next run still happens.
+      const now = queue.now()
+      // A clock that stepped back counts as due, so a step never stops housekeeping.
+      if (now - lastReconcile >= this.reconcileEveryMs || now < lastReconcile) {
+        const full = now - lastFull >= this.fullReconcileEveryMs || now < lastFull
+        try {
+          const result = await queue.reconcile(now, {
+            ...this.options.reconcile,
+            scope: full ? 'full' : 'recent',
+            // Terminal jobs that changed since a little before the previous run; the minimum
+            // covers a clock that stepped back in between.
+            since:
+              previousStart === null ? undefined : Math.min(previousStart, now) - RECENT_MARGIN_MS,
+          })
+          this.options.onReconcile?.(result)
+          if (result.errors.length)
+            report(
+              new Error(
+                `import reconcile: ${result.errors.length} error(s): ${result.errors.slice(0, 5).join('; ')}`,
+              ),
+            )
+        } catch (error) {
+          report(error)
         }
+        previousStart = now
+        lastReconcile = now
+        if (full) lastFull = now
+      }
+      try {
         const result = await this.runOnce()
         if (result.kind === 'ran') continue
       } catch (error) {
-        ;(this.options.onError ?? console.error)(error)
+        report(error)
       }
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, this.pollMs)

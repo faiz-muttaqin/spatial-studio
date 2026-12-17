@@ -128,8 +128,11 @@ export async function superviseAttempt(
       )
     if (signal.aborted) return failed('cancelled', 'cancelled before the input was staged')
 
-    await stageInput(queue.root, lease.jobId, manifest, files, roots.inputRoot)
+    await stageInput(queue.root, lease.jobId, lease.attemptId, manifest, files)
     if (signal.aborted) return failed('cancelled', 'cancelled before the converter started')
+    // The preflight and the staging can outlast a lease; nothing starts on a lease that is gone.
+    if (!queue.leaseIsLive(lease))
+      return failed('cancelled', 'the lease was lost before the converter started')
     const run = await runUnderWallTime(
       runner,
       request,
@@ -348,10 +351,14 @@ export async function collectResult(
   }
 }
 
+/** Bounds on the walk of `logs/`: depth, entries looked at, and files recorded. */
+export const LOG_WALK_LIMITS = { maxDepth: 8, maxEntries: 5000, maxFiles: 1000 } as const
+
 /**
- * Regular files under `logs/` (links, other kinds and names the queue cannot record are left for
- * housekeeping), sized first and hashed only when the total is within `maxBytes` and there are at
- * most 1,000 of them.
+ * Regular files under `logs/`, walked iteratively within `LOG_WALK_LIMITS`, never through a link
+ * (links, other kinds and names the queue cannot record are left for housekeeping), sized first
+ * and hashed only when the total is within `maxBytes`. Going past any bound fails the attempt
+ * with `resource_limit_exceeded`.
  */
 async function collectLogs(
   root: string,
@@ -359,21 +366,30 @@ async function collectLogs(
   maxBytes: number,
 ): Promise<RecordedFile[] | { over: string }> {
   const found: { path: string; relativePath: string }[] = []
+  const stack: { path: string; relative: string; depth: number }[] = [
+    { path: dir, relative: 'logs', depth: 0 },
+  ]
   let total = 0
-  const walk = (at: string, relative: string): string | null => {
+  let seen = 0
+  while (stack.length) {
+    const { path: at, relative, depth } = stack.pop()!
     let names: string[]
     try {
       names = readdirSync(at).sort()
     } catch {
-      return null
+      continue
     }
     for (const name of names) {
+      seen += 1
+      if (seen > LOG_WALK_LIMITS.maxEntries)
+        return { over: `logs hold more than ${LOG_WALK_LIMITS.maxEntries} entries` }
       const path = `${at}/${name}`
       const stats = lstatOrNull(path)
       if (!stats || stats.isSymbolicLink()) continue
       if (stats.isDirectory()) {
-        const over = walk(path, `${relative}/${name}`)
-        if (over) return over
+        if (depth + 1 > LOG_WALK_LIMITS.maxDepth)
+          return { over: `logs nest deeper than ${LOG_WALK_LIMITS.maxDepth} levels` }
+        stack.push({ path, relative: `${relative}/${name}`, depth: depth + 1 })
       } else if (
         stats.isFile() &&
         isRecordablePath(`${relative}/${name}`) &&
@@ -381,16 +397,16 @@ async function collectLogs(
       ) {
         total += stats.size
         found.push({ path, relativePath: `${relative}/${name}` })
-        if (total > maxBytes) return `logs exceed ${maxBytes} bytes`
-        if (found.length > 1000) return 'logs hold more than 1,000 files'
+        if (total > maxBytes) return { over: `logs exceed ${maxBytes} bytes` }
+        if (found.length > LOG_WALK_LIMITS.maxFiles)
+          return { over: `logs hold more than ${LOG_WALK_LIMITS.maxFiles} files` }
       }
     }
-    return null
   }
-  const over = walk(dir, 'logs')
-  if (over) return { over }
   const files: RecordedFile[] = []
-  for (const { path, relativePath } of found) {
+  for (const { path, relativePath } of found.sort((a, b) =>
+    a.relativePath < b.relativePath ? -1 : 1,
+  )) {
     const { bytes, sha256 } = await hashFile(path)
     files.push({ role: 'log', relativePath, bytes, sha256 })
   }

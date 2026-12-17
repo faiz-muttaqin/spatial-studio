@@ -41,6 +41,11 @@ export interface RunningConversion {
  */
 export interface ConverterRunner {
   readonly name: string
+  /**
+   * False for a runner that refuses every attempt at its preflight, before anything is staged:
+   * the queue then reserves no disk for its attempts, so a refusal never waits for space.
+   */
+  readonly converts: boolean
   /** The isolation self-check of contract §9 for these roots. No converter starts unless `ok`. */
   preflight(roots: AttemptRoots, limits: ProcessLimits): Promise<IsolationReport>
   start(
@@ -60,6 +65,7 @@ export const ISOLATION_UNAVAILABLE_DETAIL =
  */
 export const REFUSING_RUNNER: ConverterRunner = {
   name: 'refusing',
+  converts: false,
   async preflight() {
     return {
       ok: false,
@@ -81,19 +87,20 @@ export const CONVERSION_SETTING = 'PASCAL_IMPORT_CONVERSION'
 
 export type ConversionSetting = 'disabled' | 'enabled'
 
+/** Reads the setting. Anything but unset or `disabled` stops start-up, `enabled` included. */
 export function conversionSetting(env: NodeJS.ProcessEnv = process.env): ConversionSetting {
   const value = env[CONVERSION_SETTING]
   if (value === undefined || value === '' || value === 'disabled') return 'disabled'
-  if (value === 'enabled') return 'enabled'
+  if (value === 'enabled') throw new Error(NO_RUNNER)
   throw new Error(`${CONVERSION_SETTING} must be unset or "disabled", not ${JSON.stringify(value)}`)
 }
 
+const NO_RUNNER =
+  `${CONVERSION_SETTING}=enabled: this build has no converter runner. Conversion stays ` +
+  'disabled until the real worker image passes the isolation gate with P11 ' +
+  '(converter contract §9). Unset it.'
+
 export function selectRunner(setting: ConversionSetting): ConverterRunner {
-  if (setting === 'enabled')
-    throw new Error(
-      `${CONVERSION_SETTING}=enabled: this build has no converter runner. Conversion stays ` +
-        'disabled until the real worker image passes the isolation gate with P11 ' +
-        '(converter contract §9). Unset it.',
-    )
+  if (setting === 'enabled') throw new Error(NO_RUNNER)
   return REFUSING_RUNNER
 }

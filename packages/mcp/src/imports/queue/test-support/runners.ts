@@ -5,7 +5,7 @@
  * `selectRunner` never returns either of them.
  */
 import { createHash } from 'node:crypto'
-import { renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   type ConversionReport,
@@ -74,6 +74,7 @@ export type CannedMode =
   | 'crash-with-garbage'
   | 'result-symlink'
   | 'odd-log-name'
+  | 'deep-logs'
 
 export const MODEL_BYTES = 'glTF model bytes'
 
@@ -84,6 +85,7 @@ export function cannedRunner(
 ): ConverterRunner {
   return {
     name: `canned-${mode}`,
+    converts: true,
     async preflight() {
       return PASSING
     },
@@ -94,6 +96,11 @@ export function cannedRunner(
       let code = 0
       if (mode === 'logs-over-limit')
         writeFileSync(join(attemptRoot, 'logs', 'huge.log'), 'x'.repeat(2 * 1024 * 1024))
+      if (mode === 'deep-logs') {
+        const deep = join(attemptRoot, 'logs', ...Array.from({ length: 10 }, (_, i) => `d${i}`))
+        mkdirSync(deep, { recursive: true })
+        writeFileSync(join(deep, 'deep.log'), 'deep')
+      }
       if (mode === 'odd-log-name') writeFileSync(join(attemptRoot, 'logs', 'a\\b.log'), 'odd')
       if (mode === 'crash-with-garbage') {
         writeFileSync(join(attemptRoot, 'result.json'), '{"status": "succeeded", truncated')
@@ -146,6 +153,7 @@ export function cannedRunner(
 export function processRunner(script: string): ConverterRunner {
   return {
     name: 'test-process',
+    converts: true,
     async preflight() {
       return PASSING
     },

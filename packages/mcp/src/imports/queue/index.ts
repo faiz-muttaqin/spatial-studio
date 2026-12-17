@@ -1,4 +1,4 @@
-export { immediate, openImportDatabase } from './database'
+export { immediate } from './database'
 export {
   attemptBudgetBytes,
   DEFAULT_DISK_RESERVATION,
@@ -19,6 +19,7 @@ export {
   attemptFileKey,
   type CancelSignal,
   type ClaimResult,
+  DEFAULT_FINISHED_RETENTION_MS,
   DEFAULT_MAX_ATTEMPTS,
   DEFAULT_MAX_RUNNING,
   type FenceRefusal,

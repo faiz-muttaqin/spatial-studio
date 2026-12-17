@@ -25,7 +25,7 @@ import {
   type ProfileSelection,
   type SourceManifest,
 } from '@pascal-app/core/import-contract'
-import { attemptDir, sourcePath } from '../contract'
+import { attemptDir, attemptInputPath, manifestRoleOf, sourcePath } from '../contract'
 import { insideRealDirectories, managedFileStats } from '../queue/safe-fs'
 import type { ImportFileRow, ImportJobRow } from '../queue/store'
 import type { AttemptRoots } from './runner'
@@ -65,7 +65,7 @@ export async function verifiedManifest(
     )
   const entries: ManifestEntry[] = sources.map((f) => ({
     path: f.manifest_path!,
-    role: f.role === 'source' ? 'primary' : 'dependency',
+    role: manifestRoleOf(f.role as 'source' | 'dependency'),
     bytes: f.bytes!,
     sha256: f.sha256!,
   }))
@@ -177,10 +177,11 @@ export function prepareAttemptDirectory(
 export async function stageInput(
   root: string,
   jobId: string,
+  attemptId: string,
   manifest: SourceManifest,
   files: readonly ImportFileRow[],
-  inputRoot: string,
 ): Promise<void> {
+  const inputRoot = `${attemptDir(root, jobId, attemptId)}/input`
   const byPath = new Map(files.map((f) => [f.manifest_path, f]))
   for (const entry of manifest.entries) {
     const file = byPath.get(entry.path)
@@ -193,7 +194,9 @@ export async function stageInput(
     const source = sourcePath(root, jobId, file.id)
     if (!managedFileStats(root, source))
       throw new AttemptFailure('manifest_mismatch', `source file ${file.id} is missing`)
-    const parts = entry.path.split('/')
+    // The contract's one way to put a manifest path on disk; it applies core's path rules again.
+    const destination = attemptInputPath(root, jobId, attemptId, entry.path)
+    const parts = destination.slice(inputRoot.length + 1).split('/')
     let at = inputRoot
     for (const part of parts.slice(0, -1)) {
       at = `${at}/${part}`
@@ -209,7 +212,7 @@ export async function stageInput(
           `input directory ${entry.path} is not a directory`,
         )
     }
-    const copied = await copyVerified(source, `${at}/${parts.at(-1)}`)
+    const copied = await copyVerified(source, destination)
     if (copied.bytes !== entry.bytes || copied.sha256 !== entry.sha256)
       throw new AttemptFailure(
         'manifest_mismatch',

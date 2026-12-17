@@ -8,9 +8,10 @@ import {
   type FileState,
   importsRoot,
   type JobState,
+  openImportDatabase,
   transitionJob,
 } from '../contract'
-import { immediate, openImportDatabase } from './database'
+import { immediate } from './database'
 import {
   attemptBudgetBytes,
   DEFAULT_DISK_RESERVATION,
@@ -21,11 +22,16 @@ import { boundDetail, type ReconcileOptions, type ReconcileReport, reconcile } f
 
 export const DEFAULT_MAX_ATTEMPTS = 3
 export const DEFAULT_MAX_RUNNING = 1
+const HOUR = 60 * 60 * 1000
+/** How long a `failed` or `review_ready` job is kept before retention expires it. */
+export const DEFAULT_FINISHED_RETENTION_MS = 24 * HOUR
+/** How many of the longest-waiting jobs a claim considers when the oldest does not fit on disk. */
+const CLAIM_CANDIDATES = 50
 
 /**
  * Named points between the queue's steps. Production code passes no hook; the crash tests pass
  * one that kills the process at a chosen point, so every transition is tested against a real
- * process death rather than an exception.
+ * process death rather than an exception, and the swap test uses `reconcile:removal-verified`.
  */
 export type ImportStep =
   | 'claim:in-transaction'
@@ -43,6 +49,7 @@ export type ImportStep =
   | 'reconcile:finished-expired'
   | 'reconcile:file-missing'
   | 'reconcile:removing'
+  | 'reconcile:removal-verified'
 
 export interface ImportQueueOptions {
   databasePath: string
@@ -53,10 +60,13 @@ export interface ImportQueueOptions {
   maxAttempts?: number
   /** Attempts running at once across every process sharing the database. */
   maxRunning?: number
+  /** Retention of `failed` and `review_ready` jobs, written to `expires_at` on entering them. */
+  finishedRetentionMs?: number
   reservation?: Partial<DiskReservation>
   /** Free bytes on the managed volume; injectable so tests can simulate a full disk. */
   freeBytes?: (path: string) => number
-  onStep?: (step: ImportStep) => void
+  /** Test seam: called at each named step, and with the directory for `removal-verified`. */
+  onStep?: (step: ImportStep, detail?: string) => void
 }
 
 export interface ImportJobRow {
@@ -125,7 +135,10 @@ export type ClaimResult =
   | { kind: 'empty' }
   /** The global slot is taken: `maxRunning` attempts hold live leases. */
   | { kind: 'busy'; running: number }
-  /** The oldest queued job stays queued: the volume cannot hold its attempt plus the reserve. */
+  /**
+   * No queued job fits on the volume with its attempt budget and the reserve; every job stays
+   * queued. The numbers are the longest-waiting job's.
+   */
   | { kind: 'disk_short'; jobId: string; neededBytes: number; freeBytes: number }
 
 export type FenceRefusal = 'lost' | 'cancelled'
@@ -183,20 +196,21 @@ export function isRecordablePath(relativePath: string): boolean {
 
 export const newImportId = () => randomBytes(16).toString('hex')
 
-/** `attempts/<attempt>/<relative>`: unique per attempt, so two attempts never collide in the
- *  `(job_id, role, manifest_path)` key. */
+/** `attempts/<attempt>/<relative>`: where an attempt's file lives, relative to the job directory. */
 export const attemptFileKey = (attemptId: string, relativePath: string) =>
   `attempts/${attemptId}/${relativePath}`
 
 /**
  * The durable import queue over the shared SQLite database. Every write is one short
  * `BEGIN IMMEDIATE` transaction; nothing waits on a file, a process or the network while one is
- * open. State changes go through the contract's `transitionJob`.
+ * open. State changes go through the contract's `transitionJob`, which also clears the lease on
+ * leaving `running` and `expires_at` where it means nothing.
  */
 export class ImportQueue {
   readonly root: string
   readonly maxAttempts: number
   readonly maxRunning: number
+  readonly finishedRetentionMs: number
   readonly reservation: DiskReservation
   private readonly freeBytes: (path: string) => number
   private readonly cancelListeners = new Set<(signal: CancelSignal) => void>()
@@ -208,6 +222,7 @@ export class ImportQueue {
     this.root = options.root ?? importsRoot(options.databasePath)
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS
     this.maxRunning = options.maxRunning ?? DEFAULT_MAX_RUNNING
+    this.finishedRetentionMs = options.finishedRetentionMs ?? DEFAULT_FINISHED_RETENTION_MS
     this.reservation = { ...DEFAULT_DISK_RESERVATION, ...options.reservation }
     this.freeBytes = options.freeBytes ?? volumeFreeBytes
     if (!(this.maxAttempts >= 1 && this.maxRunning >= 1))
@@ -229,8 +244,8 @@ export class ImportQueue {
     return this.options.now?.() ?? Date.now()
   }
 
-  step(step: ImportStep): void {
-    this.options.onStep?.(step)
+  step(step: ImportStep, detail?: string): void {
+    this.options.onStep?.(step, detail)
   }
 
   // ------------------------------------------------------------ reads
@@ -264,11 +279,19 @@ export class ImportQueue {
   // ------------------------------------------------------------ claim and lease
 
   /**
-   * Takes the job that has waited longest in `queued`, moves it to `running`, creates its next
-   * attempt and leases it to `workerId`. Exactly one of any number of concurrent claimers, in
-   * any number of processes, gets a given job: the whole decision is one IMMEDIATE transaction.
+   * Takes the job that has waited longest in `queued` and fits on the volume, moves it to
+   * `running`, creates its next attempt and leases it to `workerId`. Exactly one of any number
+   * of concurrent claimers, in any number of processes, gets a given job: the whole decision is
+   * one IMMEDIATE transaction.
+   *
+   * `reserveDisk: false` is for a runner that refuses every attempt before staging anything (the
+   * refusing runner): it needs no room, so no job waits on the disk to be refused.
    */
-  claimNext(workerId: string, leaseMs: number): ClaimResult {
+  claimNext(
+    workerId: string,
+    leaseMs: number,
+    { reserveDisk = true }: { reserveDisk?: boolean } = {},
+  ): ClaimResult {
     if (!WORKER_ID.test(workerId))
       throw new Error(`worker id ${JSON.stringify(workerId)} is not valid`)
     if (!(Number.isSafeInteger(leaseMs) && leaseMs > 0)) throw new Error('leaseMs must be positive')
@@ -282,47 +305,49 @@ export class ImportQueue {
           .get(now) as { n: number }
       ).n
       if (running >= this.maxRunning) return { kind: 'busy', running }
-      const job = this.db
+      const candidates = this.db
         .query(
-          `SELECT * FROM import_jobs WHERE state = 'queued' AND attempt_count < ?
-           ORDER BY updated_at, id LIMIT 1`,
+          `SELECT j.id, j.attempt_count, coalesce((SELECT sum(f.bytes) FROM import_files f
+             WHERE f.job_id = j.id AND f.role IN ('source', 'dependency') AND f.state = 'present'), 0)
+             AS source_bytes
+           FROM import_jobs j WHERE j.state = 'queued' AND j.attempt_count < ?
+           ORDER BY j.updated_at, j.id LIMIT ?`,
         )
-        .get(this.maxAttempts) as ImportJobRow | null
-      if (!job) return { kind: 'empty' }
+        .all(this.maxAttempts, CLAIM_CANDIDATES) as {
+        id: string
+        attempt_count: number
+        source_bytes: number
+      }[]
+      if (!candidates.length) return { kind: 'empty' }
+      let job = candidates[0]!
+      if (reserveDisk) {
+        const freeBytes = this.freeBytes(this.root)
+        const need = (c: (typeof candidates)[number]) =>
+          c.source_bytes +
+          (running + 1) * attemptBudgetBytes(this.reservation) +
+          this.reservation.reserveBytes
+        const fits = candidates.find((c) => need(c) <= freeBytes)
+        if (!fits) return { kind: 'disk_short', jobId: job.id, neededBytes: need(job), freeBytes }
+        job = fits
+      }
 
-      const sourceBytes = (
-        this.db
-          .query(
-            `SELECT coalesce(sum(bytes), 0) AS n FROM import_files
-             WHERE job_id = ? AND role IN ('source', 'dependency') AND state = 'present'`,
-          )
-          .get(job.id) as { n: number }
-      ).n
-      const neededBytes =
-        sourceBytes +
-        (running + 1) * attemptBudgetBytes(this.reservation) +
-        this.reservation.reserveBytes
-      const freeBytes = this.freeBytes(this.root)
-      if (freeBytes < neededBytes)
-        return { kind: 'disk_short', jobId: job.id, neededBytes, freeBytes }
-
-      if (!transitionJob(this.db, job.id, 'queued', 'running', now)) return { kind: 'empty' }
-      const attemptId = newImportId()
       const attemptNumber = job.attempt_count + 1
       const expiresAt = now + leaseMs
+      const moved = transitionJob(this.db, job.id, 'queued', 'running', now, {
+        attemptCount: attemptNumber,
+        leaseOwner: workerId,
+        leaseExpiresAt: expiresAt,
+        errorCode: null,
+        errorDetail: null,
+      })
+      if (!moved) return { kind: 'empty' }
+      const attemptId = newImportId()
       this.db
         .query(
           `INSERT INTO import_attempts (id, job_id, number, state, worker, created_at)
            VALUES (?, ?, ?, 'leased', ?, ?)`,
         )
         .run(attemptId, job.id, attemptNumber, workerId, now)
-      this.db
-        .query(
-          `UPDATE import_jobs SET attempt_count = ?, lease_owner = ?, lease_expires_at = ?,
-             error_code = NULL, error_detail = NULL
-           WHERE id = ?`,
-        )
-        .run(attemptNumber, workerId, expiresAt, job.id)
       const { version } = this.db
         .query('SELECT version FROM import_jobs WHERE id = ?')
         .get(job.id) as { version: number }
@@ -353,6 +378,14 @@ export class ImportQueue {
     return { ok: false, reason: this.refusal(lease) }
   }
 
+  /**
+   * Whether `lease` is still the live one: the job `running` at its version, under its owner,
+   * unexpired, with its attempt live. The supervisor asks again right before it starts anything.
+   */
+  leaseIsLive(lease: Lease): boolean {
+    return this.isLive(lease, this.now())
+  }
+
   /** Records that the converter process has started (attempt `leased → running`). */
   markRunning(lease: Lease): boolean {
     const now = this.now()
@@ -369,8 +402,8 @@ export class ImportQueue {
 
   /**
    * Ends the attempt: `running → review_ready` with its files recorded, or `running → failed`
-   * with a converter-contract failure code. A worker that has lost its lease, or whose job was
-   * cancelled, is refused and changes nothing.
+   * with a converter-contract failure code; either way `expires_at` is set for retention. A
+   * worker that has lost its lease, or whose job was cancelled, is refused and changes nothing.
    */
   complete(
     lease: Lease,
@@ -383,16 +416,20 @@ export class ImportQueue {
     const now = this.now()
     const result = immediate(this.db, (): { ok: true } | { ok: false; reason: FenceRefusal } => {
       if (!this.isLive(lease, now)) return { ok: false, reason: this.refusal(lease) }
-      const to = outcome.status === 'review_ready' ? 'review_ready' : 'failed'
-      if (!transitionJob(this.db, lease.jobId, 'running', to, now))
-        return { ok: false, reason: this.refusal(lease) }
       const failure = outcome.status === 'failed' ? outcome : null
-      this.db
-        .query(
-          `UPDATE import_jobs SET lease_owner = NULL, lease_expires_at = NULL, error_code = ?,
-             error_detail = ? WHERE id = ?`,
-        )
-        .run(failure?.code ?? null, failure ? boundDetail(failure.detail) : null, lease.jobId)
+      const moved = transitionJob(
+        this.db,
+        lease.jobId,
+        'running',
+        failure ? 'failed' : 'review_ready',
+        now,
+        {
+          errorCode: failure?.code ?? null,
+          errorDetail: failure ? boundDetail(failure.detail) : null,
+          expiresAt: now + this.finishedRetentionMs,
+        },
+      )
+      if (!moved) return { ok: false, reason: this.refusal(lease) }
       this.db
         .query(
           `UPDATE import_attempts SET state = ?, finished_at = ?, failure_code = ?, route = ?,
@@ -445,25 +482,37 @@ export class ImportQueue {
 
   // ------------------------------------------------------------ retry and cancel
 
-  /** `failed` or `review_ready` back to `queued` for a new attempt, up to `maxAttempts`. */
-  retry(
-    jobId: string,
-  ):
+  /**
+   * `failed` or `review_ready` back to `queued` for a new attempt, up to `maxAttempts`. Only a
+   * job that passed the upload's handoff (a manifest hash) and has run at least once can be
+   * retried, so an upload that failed before the handoff never reaches the queue this way.
+   */
+  retry(jobId: string):
     | { ok: true }
-    | { ok: false; reason: 'not_found' | 'not_retryable' | 'attempt_limit'; state?: JobState } {
+    | {
+        ok: false
+        reason: 'not_found' | 'not_retryable' | 'attempt_limit'
+        state?: JobState
+      } {
     const now = this.now()
     return immediate(this.db, () => {
       const job = this.getJob(jobId)
       if (!job) return { ok: false, reason: 'not_found' } as const
-      if (job.state !== 'failed' && job.state !== 'review_ready')
+      if (
+        (job.state !== 'failed' && job.state !== 'review_ready') ||
+        !job.manifest_sha256 ||
+        job.attempt_count < 1
+      )
         return { ok: false, reason: 'not_retryable', state: job.state } as const
       if (job.attempt_count >= this.maxAttempts)
         return { ok: false, reason: 'attempt_limit', state: job.state } as const
-      if (!transitionJob(this.db, jobId, job.state, 'queued', now))
+      if (
+        !transitionJob(this.db, jobId, job.state, 'queued', now, {
+          errorCode: null,
+          errorDetail: null,
+        })
+      )
         return { ok: false, reason: 'not_retryable', state: job.state } as const
-      this.db
-        .query('UPDATE import_jobs SET error_code = NULL, error_detail = NULL WHERE id = ?')
-        .run(jobId)
       return { ok: true } as const
     })
   }
@@ -473,11 +522,13 @@ export class ImportQueue {
    * marked `cancelled` in the same transaction, and every in-process listener (the supervisor)
    * is told at once; a supervisor in another process learns it from its next refused heartbeat.
    */
-  cancel(
-    jobId: string,
-  ):
+  cancel(jobId: string):
     | { ok: true; from: JobState }
-    | { ok: false; reason: 'not_found' | 'not_cancellable'; state?: JobState } {
+    | {
+        ok: false
+        reason: 'not_found' | 'not_cancellable'
+        state?: JobState
+      } {
     const now = this.now()
     const result = immediate(this.db, () => {
       const job = this.getJob(jobId)
@@ -488,9 +539,6 @@ export class ImportQueue {
         return { ok: false, reason: 'not_cancellable', state: job.state } as const
       let attemptId: string | null = null
       if (job.state === 'running') {
-        this.db
-          .query('UPDATE import_jobs SET lease_owner = NULL, lease_expires_at = NULL WHERE id = ?')
-          .run(jobId)
         const live = this.db
           .query(
             `SELECT id FROM import_attempts WHERE job_id = ? AND state IN ('leased', 'running')`,
@@ -522,7 +570,7 @@ export class ImportQueue {
   // ------------------------------------------------------------ housekeeping
 
   /** Start-up and periodic recovery plus retention; see `housekeeping.ts`. Idempotent. */
-  reconcile(now: number = this.now(), options: ReconcileOptions = {}): ReconcileReport {
+  reconcile(now: number = this.now(), options: ReconcileOptions = {}): Promise<ReconcileReport> {
     return reconcile(this, now, options)
   }
 

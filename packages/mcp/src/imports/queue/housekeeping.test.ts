@@ -90,6 +90,14 @@ function finishAttempt(jobId: string, status: 'review_ready' | 'failed' = 'revie
 
 const relative = (paths: string[]) => paths.map((p) => p.slice(queue.root.length + 1))
 
+/** Allocated bytes (`blocks × 512`) of every file under the root, to check what a run reclaims. */
+const allocation = () =>
+  new Map(
+    walkFiles(queue.root).map((p) => [p, lstatSync(p).isFile() ? lstatSync(p).blocks * 512 : 0]),
+  )
+const reclaimedSince = (before: Map<string, number>) =>
+  [...before].filter(([p]) => !existsSync(p)).reduce((sum, [, bytes]) => sum + bytes, 0)
+
 describe('lease recovery', () => {
   test('an expired lease goes back to queued, and to failed on the last attempt', async () => {
     const { jobId } = await insertQueuedJob(queue)
@@ -97,7 +105,7 @@ describe('lease recovery', () => {
       const claim = queue.claimNext('worker-a', 1000)
       expect(claim.kind).toBe('claimed')
       clock += 1000
-      const report = queue.reconcile()
+      const report = await queue.reconcile()
       if (attempt < 3) {
         expect(report.leasesRequeued).toEqual([jobId])
         expect(queue.getJob(jobId)).toMatchObject({ state: 'queued', lease_owner: null })
@@ -121,7 +129,7 @@ describe('lease recovery', () => {
            VALUES (?, ?, ?, 'failed', ?, ?)`,
         )
         .run(`${'0'.repeat(31)}${n}`, jobId, n, clock, clock)
-    const report = queue.reconcile()
+    const report = await queue.reconcile()
     expect(report.attemptLimitFailed).toEqual([jobId])
     expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'internal_error' })
     expect(consistencyProblems(queue, clock)).toEqual([])
@@ -131,7 +139,7 @@ describe('lease recovery', () => {
     const { jobId } = await insertQueuedJob(queue)
     queue.claimNext('worker-a', 1000)
     clock += 999
-    expect(queue.reconcile().leasesRequeued).toEqual([])
+    expect((await queue.reconcile()).leasesRequeued).toEqual([])
     expect(queue.getJob(jobId)!.state).toBe('running')
   })
 
@@ -143,23 +151,27 @@ describe('lease recovery', () => {
     mkdirSync(join(root, 'scratch'), { recursive: true })
     writeFileSync(join(root, 'scratch', 'half.bin'), 'half written')
     clock += 1000
-    queue.reconcile(clock, { abandonedGraceMs: 10_000 })
+    await queue.reconcile(clock, { abandonedGraceMs: 10_000 })
     expect(existsSync(join(root, 'scratch', 'half.bin'))).toBe(true)
     clock += 10_000
-    const report = queue.reconcile(clock, { abandonedGraceMs: 10_000 })
+    const before = allocation()
+    const report = await queue.reconcile(clock, { abandonedGraceMs: 10_000 })
     expect(existsSync(root)).toBe(false)
-    expect(report.reclaimedBytes).toBe('half written'.length)
+    expect(report.reclaimedBytes).toBe(reclaimedSince(before))
+    expect(report.reclaimedBytes).toBeGreaterThan(0)
     expect(consistencyProblems(queue, clock, 10_000)).toEqual([])
   })
 })
 
 describe('abandoned uploads', () => {
-  test('an upload past its expiry becomes expired and its staging files go', () => {
+  test('an upload past its expiry becomes expired and its staging files go', async () => {
     const { jobId, fileIds } = insertUploadingJob(queue, { expiresAt: clock, parts: ['abc', 'de'] })
     const live = insertUploadingJob(queue, { expiresAt: clock + 1 })
-    const report = queue.reconcile()
+    const before = allocation()
+    const report = await queue.reconcile()
     expect(report.uploadsExpired).toEqual([jobId])
-    expect(report.reclaimedBytes).toBe(5)
+    expect(report.reclaimedBytes).toBe(reclaimedSince(before))
+    expect(report.removedFiles).toBe(2)
     expect(queue.getJob(jobId)!.state).toBe('expired')
     for (const id of fileIds) expect(existsSync(stagingPath(queue.root, jobId, id))).toBe(false)
     expect(existsSync(jobDir(queue.root, jobId))).toBe(false)
@@ -181,7 +193,7 @@ describe('retention', () => {
     const review = await insertQueuedJob(queue)
     finishAttempt(review.jobId, 'review_ready')
     clock += 24 * HOUR - 1
-    let report = queue.reconcile()
+    let report = await queue.reconcile()
     expect(report.finishedExpired).toEqual([])
     // Unrecorded attempt files go at once; recorded ones and the source stay.
     expect(
@@ -195,7 +207,7 @@ describe('retention', () => {
       expect.stringMatching(/^source\/[0-9a-f]+$/),
     ])
     clock += 1
-    report = queue.reconcile()
+    report = await queue.reconcile()
     expect(report.finishedExpired.sort()).toEqual([failed.jobId, review.jobId].sort())
     expect(existsSync(jobDir(queue.root, failed.jobId))).toBe(false)
     expect(existsSync(jobDir(queue.root, review.jobId))).toBe(false)
@@ -213,17 +225,13 @@ describe('retention', () => {
       setJobState(queue, jobId, 'published')
       jobs[retention] = jobId
     }
-    const sourceBytes = 'source bytes'.length
-    const recordedBytes = 'model'.length + 'log line'.length + '{}'.length
-    const unrecordedBytes = 'scratch scratch'.length + 'source copy'.length + '{"r":1}'.length
-    const report = queue.reconcile()
-    expect(report.reclaimedBytes).toBe(
-      sourceBytes +
-        recordedBytes +
-        unrecordedBytes +
-        (recordedBytes + unrecordedBytes) +
-        unrecordedBytes,
-    )
+    const before = allocation()
+    const report = await queue.reconcile()
+    // Exactly the files that went are counted, by the blocks they held.
+    expect(report.reclaimedBytes).toBe(reclaimedSince(before))
+    // Ephemeral: source, three recorded and three unrecorded files; retain-source: the six
+    // attempt files; retain-all: the three unrecorded ones.
+    expect(report.removedFiles).toBe(7 + 6 + 3)
     expect(existsSync(jobDir(queue.root, jobs.ephemeral))).toBe(false)
     const kept = (jobId: string) =>
       relative(walkFiles(jobDir(queue.root, jobId))).map((p) => p.split('/')[1])
@@ -253,7 +261,7 @@ describe('retention', () => {
       'source:present',
     ])
     expect(consistencyProblems(queue, clock)).toEqual([])
-    expect(isQuiet(queue.reconcile())).toBe(true)
+    expect(isQuiet(await queue.reconcile())).toBe(true)
   })
 
   test('active jobs are never cleaned', async () => {
@@ -269,7 +277,7 @@ describe('retention', () => {
     writeFileSync(join(live, 'scratch', 'working.bin'), 'in progress')
     const uploading = insertUploadingJob(queue, { expiresAt: clock + HOUR })
     const before = walkFiles(queue.root)
-    const report = queue.reconcile()
+    const report = await queue.reconcile()
     expect(report.removedFiles).toBe(0)
     expect(walkFiles(queue.root)).toEqual(before)
     expect(queue.getJob(queuedId)!.state).toBe('queued')
@@ -277,17 +285,28 @@ describe('retention', () => {
   })
 })
 
+describe('source files without a present row', () => {
+  test('are removed once the upload no longer owns the job (a crash between rename and commit)', async () => {
+    const { jobId, fileIds } = await insertQueuedJob(queue)
+    const stray = sourcePath(queue.root, jobId, 'e'.repeat(32))
+    writeFileSync(stray, 'renamed but never recorded')
+    await queue.reconcile()
+    expect(existsSync(stray)).toBe(false)
+    expect(existsSync(sourcePath(queue.root, jobId, fileIds[0]!))).toBe(true)
+  })
+})
+
 describe('recorded files missing on disk', () => {
   test('a queued job whose source is gone is failed with manifest_mismatch', async () => {
     const { jobId, fileIds } = await insertQueuedJob(queue)
     unlinkSync(sourcePath(queue.root, jobId, fileIds[0]!))
-    const report = queue.reconcile()
+    const report = await queue.reconcile()
     expect(report.missingFiles).toEqual(fileIds)
     expect(report.jobsFailedForMissingFiles).toEqual([jobId])
     expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'manifest_mismatch' })
     // No attempt was recorded, because none ran.
     expect(queue.listAttempts(jobId)).toEqual([])
-    expect(isQuiet(queue.reconcile())).toBe(true)
+    expect(isQuiet(await queue.reconcile())).toBe(true)
   })
 
   test('a review candidate whose output is gone is failed; a changed size counts as missing', async () => {
@@ -297,7 +316,7 @@ describe('recorded files missing on disk', () => {
       join(attemptDir(queue.root, jobId, lease.attemptId), 'output', 'model.glb'),
       'longer model',
     )
-    const report = queue.reconcile()
+    const report = await queue.reconcile()
     expect(report.jobsFailedForMissingFiles).toEqual([jobId])
     expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'manifest_mismatch' })
     expect(consistencyProblems(queue, clock)).toEqual([])
@@ -309,7 +328,7 @@ describe('recorded files missing on disk', () => {
     writeFileSync(join(outside, 'same-size'), 'source bytes')
     rmSync(path, { force: true })
     symlinkSync(join(outside, 'same-size'), path)
-    queue.reconcile()
+    await queue.reconcile()
     expect(queue.getJob(jobId)!.state).toBe('failed')
     expect(existsSync(path)).toBe(false)
     expect(readFileSync(join(outside, 'same-size'), 'utf8')).toBe('source bytes')
@@ -317,17 +336,19 @@ describe('recorded files missing on disk', () => {
 })
 
 describe('orphans and links', () => {
-  test('a job directory with no row is removed after the grace period; unknown names are only reported', () => {
+  test('a job directory with no row is removed after the grace period; unknown names are only reported', async () => {
     const orphan = jobDir(queue.root, 'f'.repeat(32))
     mkdirSync(join(orphan, 'source'), { recursive: true })
     writeFileSync(join(orphan, 'source', 'x'), 'orphaned')
     mkdirSync(join(queue.root, 'Not-An-Id'))
     const mtime = lstatSync(orphan).mtimeMs
-    let report = queue.reconcile(mtime + 1000, { orphanGraceMs: 2000 })
+    let report = await queue.reconcile(mtime + 1000, { orphanGraceMs: 2000 })
     expect(existsSync(orphan)).toBe(true)
-    report = queue.reconcile(mtime + 2000, { orphanGraceMs: 2000 })
+    const before = allocation()
+    report = await queue.reconcile(mtime + 2000, { orphanGraceMs: 2000 })
     expect(existsSync(orphan)).toBe(false)
-    expect(report.reclaimedBytes).toBe('orphaned'.length)
+    expect(report.reclaimedBytes).toBe(reclaimedSince(before))
+    expect(report.removedFiles).toBe(1)
     expect(report.unknownEntries).toEqual(['Not-An-Id'])
     expect(existsSync(join(queue.root, 'Not-An-Id'))).toBe(true)
   })
@@ -355,7 +376,7 @@ describe('orphans and links', () => {
 
     const outsideBefore = walkFiles(outside)
     clock += 1000
-    const report = queue.reconcile(clock, { orphanGraceMs: 0 })
+    const report = await queue.reconcile(clock, { orphanGraceMs: 0 })
 
     expect(walkFiles(outside)).toEqual(outsideBefore)
     expect(readFileSync(join(outside, 'canary.txt'), 'utf8')).toBe('must survive')
@@ -381,7 +402,7 @@ describe('errors', () => {
     setJobState(queue, expired.jobId, 'expired')
     chmodSync(output, 0o000)
     try {
-      const report = queue.reconcile()
+      const report = await queue.reconcile()
       expect(report.errors.length).toBeGreaterThan(0)
       // Unreadable is not missing: the review candidate is not failed for it.
       expect(queue.getJob(review.jobId)!.state).toBe('review_ready')
@@ -405,12 +426,197 @@ describe('idempotence', () => {
     const orphan = jobDir(queue.root, 'f'.repeat(32))
     mkdirSync(orphan)
     clock += 25 * HOUR
-    const first = queue.reconcile(clock, { orphanGraceMs: 0 })
+    const first = await queue.reconcile(clock, { orphanGraceMs: 0 })
     expect(isQuiet(first)).toBe(false)
-    const second = queue.reconcile(clock, { orphanGraceMs: 0 })
+    const second = await queue.reconcile(clock, { orphanGraceMs: 0 })
     expect(second).toMatchObject({ removedFiles: 0, removedDirs: 0, reclaimedBytes: 0 })
     expect(isQuiet(second)).toBe(true)
     expect(consistencyProblems(queue, clock)).toEqual([])
     expect(queue.getJob(c.jobId)!.state).toBe('queued')
+  })
+})
+
+/** Wraps the database's `query` so a test can intervene in, or break, one statement. */
+function interceptQuery(
+  match: (sql: string) => boolean,
+  wrap: (
+    statement: ReturnType<ImportQueue['db']['query']>,
+  ) => ReturnType<ImportQueue['db']['query']>,
+) {
+  const original = queue.db.query.bind(queue.db)
+  queue.db.query = (sql: string) => {
+    const statement = original(sql)
+    return match(sql) ? wrap(statement) : statement
+  }
+  return () => {
+    queue.db.query = original
+  }
+}
+
+describe('isolation', () => {
+  test('a corrupt row is reported and its job failed; the rest of the run goes on', async () => {
+    const poisoned = await insertQueuedJob(queue)
+    queue.db
+      .query(
+        `INSERT INTO import_files (id, job_id, role, manifest_path, bytes, sha256, state,
+           created_at, updated_at)
+         VALUES ('Bad-Id', ?, 'dependency', 'x.png', 1, ?, 'present', ?, ?)`,
+      )
+      .run(poisoned.jobId, 'a'.repeat(64), clock, clock)
+    const healthy = await insertQueuedJob(queue)
+    const expired = await insertQueuedJob(queue)
+    setJobState(queue, expired.jobId, 'expired')
+    const report = await queue.reconcile()
+    expect(report.corruptFiles).toEqual(['Bad-Id'])
+    expect(queue.getJob(poisoned.jobId)).toMatchObject({
+      state: 'failed',
+      error_code: 'internal_error',
+    })
+    expect(queue.getJob(healthy.jobId)!.state).toBe('queued')
+    expect(existsSync(jobDir(queue.root, expired.jobId))).toBe(false)
+    expect(isQuiet(await queue.reconcile())).toBe(true)
+  })
+
+  test('a pass that throws on every run is reported, and the sweep still frees the disk', async () => {
+    const expired = await insertQueuedJob(queue)
+    setJobState(queue, expired.jobId, 'expired')
+    const restore = interceptQuery(
+      (sql) => sql.includes(`WHERE state = 'running'`) && sql.includes('lease_expires_at <='),
+      () => {
+        throw new Error('database or disk is full')
+      },
+    )
+    try {
+      const report = await queue.reconcile()
+      expect(report.errors).toEqual(['leases: database or disk is full'])
+      expect(existsSync(jobDir(queue.root, expired.jobId))).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe('expiry is checked again inside its transaction', () => {
+  test('an upload extended between the read and the expiry is not expired', async () => {
+    const { jobId } = insertUploadingJob(queue, { expiresAt: clock - 1 })
+    const restore = interceptQuery(
+      (sql) => sql.includes(`state IN ('uploading', 'validating')`) && sql.startsWith('SELECT'),
+      (statement) => ({
+        get: statement.get.bind(statement),
+        run: statement.run.bind(statement),
+        all: (...params) => {
+          const rows = statement.all(...params)
+          // The upload extends the job (phase 2's extendJob) after the read.
+          queue.db
+            .query('UPDATE import_jobs SET expires_at = ? WHERE id = ?')
+            .run(clock + 60_000, jobId)
+          return rows
+        },
+      }),
+    )
+    try {
+      const report = await queue.reconcile()
+      expect(report.uploadsExpired).toEqual([])
+      expect(queue.getJob(jobId)!.state).toBe('uploading')
+    } finally {
+      restore()
+    }
+  })
+
+  test('a validating job expires once its expires_at has passed, and not before', async () => {
+    const { jobId } = insertUploadingJob(queue, { expiresAt: clock + 1000 })
+    setJobState(queue, jobId, 'validating', undefined, clock + 1000)
+    expect((await queue.reconcile()).uploadsExpired).toEqual([])
+    clock += 1000
+    expect((await queue.reconcile()).uploadsExpired).toEqual([jobId])
+    expect(queue.getJob(jobId)).toMatchObject({ state: 'expired', expires_at: null })
+  })
+})
+
+describe('jobs that would otherwise wait forever', () => {
+  test('a job queued longer than the maximum age is failed, so its source does not pile up', async () => {
+    const old = await insertQueuedJob(queue, { now: clock - 24 * HOUR })
+    const fresh = await insertQueuedJob(queue, { now: clock - 23 * HOUR })
+    const report = await queue.reconcile()
+    expect(report.queuedTooLong).toEqual([old.jobId])
+    expect(queue.getJob(old.jobId)).toMatchObject({ state: 'failed', error_code: 'internal_error' })
+    expect(queue.getJob(old.jobId)!.expires_at).toBe(clock + 24 * HOUR)
+    expect(queue.getJob(fresh.jobId)!.state).toBe('queued')
+  })
+
+  test('a job stuck in publishing goes back to review_ready', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    setJobState(queue, jobId, 'publishing', clock - 30 * 60_000)
+    const report = await queue.reconcile()
+    expect(report.publishingRecovered).toEqual([jobId])
+    expect(queue.getJob(jobId)).toMatchObject({
+      state: 'review_ready',
+      error_code: 'internal_error',
+    })
+    expect(queue.getJob(jobId)!.expires_at).toBe(clock + 24 * HOUR)
+  })
+})
+
+describe('cost', () => {
+  test('reconcile yields to the event loop between batches', async () => {
+    for (let i = 0; i < 120; i++) {
+      const { jobId } = await insertQueuedJob(queue)
+      setJobState(queue, jobId, 'cancelled')
+    }
+    const ticksDuring = async (batchSize: number) => {
+      let ticks = 0
+      let done = false
+      const spin = () => {
+        ticks += 1
+        if (!done) setImmediate(spin)
+      }
+      setImmediate(spin)
+      await queue.reconcile(clock, { batchSize })
+      done = true
+      return ticks
+    }
+    const unbatched = await ticksDuring(1_000_000)
+    for (let i = 0; i < 120; i++) {
+      const { jobId } = await insertQueuedJob(queue)
+      setJobState(queue, jobId, 'cancelled')
+    }
+    const batched = await ticksDuring(10)
+    expect(batched).toBeGreaterThan(unbatched + 10)
+  })
+
+  test('a recent run skips terminal jobs already tidied; a full run still checks them', async () => {
+    const { jobId } = await insertQueuedJob(queue, { retention: 'retain-source' })
+    setJobState(queue, jobId, 'published', clock - HOUR)
+    await queue.reconcile()
+    const junk = join(jobDir(queue.root, jobId), 'junk')
+    writeFileSync(junk, 'planted later')
+    await queue.reconcile(clock, { scope: 'recent', since: clock - 60_000 })
+    expect(existsSync(junk)).toBe(true)
+    await queue.reconcile(clock, { scope: 'full' })
+    expect(existsSync(junk)).toBe(false)
+    expect(existsSync(jobDir(queue.root, jobId))).toBe(true)
+  })
+})
+
+describe('clock steps', () => {
+  test('a step back or forward neither loses work nor runs it twice', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const claim = queue.claimNext('worker-a', 60_000)
+    if (claim.kind !== 'claimed') throw new Error()
+    clock -= 2 * HOUR
+    const back = await queue.reconcile()
+    expect(back.leasesRequeued).toEqual([])
+    expect(queue.getJob(jobId)!.state).toBe('running')
+    expect(queue.heartbeat(claim.lease).ok).toBe(true)
+    clock += 2 * HOUR + 2 * 24 * HOUR
+    const forward = await queue.reconcile()
+    expect(forward.leasesRequeued).toEqual([jobId])
+    expect(
+      queue.complete(claim.lease, { status: 'failed', code: 'internal_error', detail: 'late' }),
+    ).toEqual({ ok: false, reason: 'lost' })
+    const second = queue.claimNext('worker-a', 60_000)
+    expect(second.kind === 'claimed' && second.lease.attemptNumber).toBe(2)
+    expect(queue.listAttempts(jobId).map((a) => a.number)).toEqual([1, 2])
+    expect(consistencyProblems(queue, clock)).toEqual([])
   })
 })

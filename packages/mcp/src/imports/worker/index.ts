@@ -23,6 +23,7 @@ export {
 } from './runner'
 export {
   collectResult,
+  LOG_WALK_LIMITS,
   MAX_RESULT_BYTES,
   resolveLimits,
   type SupervisorOptions,

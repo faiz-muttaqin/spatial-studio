@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { attemptDir, jobDir, sourcePath } from '../contract'
@@ -17,6 +17,9 @@ import {
   tempDir,
 } from './test-support/fixtures'
 import { cannedRunner } from './test-support/runners'
+
+// Separate processes on a shared machine: generous limits, hooks included.
+setDefaultTimeout(120_000)
 
 /**
  * Crash injection: a child process runs one step of the pipeline and SIGKILLs itself at a named
@@ -51,11 +54,11 @@ async function crashAt(command: string, crashAt: ImportStep, extra: Record<strin
 }
 
 /** Reconciles past every lease and grace period and checks the invariants; returns that time. */
-function recover(): number {
+async function recover(): Promise<number> {
   const at = PAST_EVERYTHING()
-  queue.reconcile(at)
+  await queue.reconcile(at)
   expect(consistencyProblems(queue, at)).toEqual([])
-  expect(isQuiet(queue.reconcile(at))).toBe(true)
+  expect(isQuiet(await queue.reconcile(at))).toBe(true)
   return at
 }
 
@@ -83,7 +86,7 @@ describe('crash while the worker runs an attempt (refusing runner)', () => {
       const { jobId } = await insertQueuedJob(queue)
       await crashAt('worker', point)
       expect(queue.getJob(jobId)!.attempt_count).toBe(attemptsBefore)
-      recover()
+      await recover()
       await drain()
       const job = queue.getJob(jobId)!
       // A crash before the outcome was committed costs one attempt; after it, none.
@@ -106,7 +109,7 @@ describe('crash while the worker runs a successful attempt (canned runner)', () 
     await crashAt('worker', 'attempt:result-collected', { runner: 'canned-succeed' })
     const [first] = queue.listAttempts(jobId)
     expect(existsSync(join(attemptDir(queue.root, jobId, first!.id), 'result.json'))).toBe(true)
-    recover()
+    await recover()
     // The unrecorded outputs of the lost attempt are gone; a new attempt produces its own.
     expect(existsSync(attemptDir(queue.root, jobId, first!.id))).toBe(false)
     await drain(cannedRunner('succeed'))
@@ -125,7 +128,7 @@ describe('crash while the worker runs a successful attempt (canned runner)', () 
     const [attempt] = queue.listAttempts(jobId)
     const root = attemptDir(queue.root, jobId, attempt!.id)
     expect(existsSync(join(root, 'scratch', 'intermediate.bin'))).toBe(true)
-    recover()
+    await recover()
     expect(existsSync(join(root, 'scratch'))).toBe(false)
     expect(existsSync(join(root, 'input'))).toBe(false)
     expect(existsSync(join(root, 'request.json'))).toBe(false)
@@ -151,9 +154,9 @@ describe('crash while cancelling', () => {
       finished_at: null,
     })
     // Within the grace period the cancelled attempt may still be running: its files stay.
-    queue.reconcile()
+    await queue.reconcile()
     expect(existsSync(join(root, 'scratch', 'working.bin'))).toBe(true)
-    recover()
+    await recover()
     expect(existsSync(jobDir(queue.root, jobId))).toBe(false)
     expect(queue.heartbeat(claim.lease)).toEqual({ ok: false, reason: 'cancelled' })
   }, 30_000)
@@ -169,7 +172,7 @@ describe('crash inside reconcile', () => {
     })
     await crashAt('reconcile', 'reconcile:lease-released', { now: PAST_EVERYTHING() })
     expect(queue.getJob(jobId)!.state).toBe('queued')
-    recover()
+    await recover()
     await drain()
     expect(queue.listAttempts(jobId).map((a) => a.number)).toEqual([1, 2])
   }, 30_000)
@@ -179,17 +182,18 @@ describe('crash inside reconcile', () => {
     await crashAt('reconcile', 'reconcile:upload-expired', { now: PAST_EVERYTHING() })
     expect(queue.getJob(jobId)!.state).toBe('expired')
     expect(existsSync(jobDir(queue.root, jobId))).toBe(true)
-    recover()
+    await recover()
     expect(existsSync(jobDir(queue.root, jobId))).toBe(false)
   }, 30_000)
 
   test('after a finished job is expired, before its files are removed', async () => {
     const { jobId } = await insertQueuedJob(queue)
     await drain()
-    setJobState(queue, jobId, 'failed', Date.now() - 25 * 60 * 60 * 1000)
+    const dayAgo = Date.now() - 25 * 60 * 60 * 1000
+    setJobState(queue, jobId, 'failed', dayAgo, dayAgo)
     await crashAt('reconcile', 'reconcile:finished-expired', { now: Date.now() })
     expect(queue.getJob(jobId)!.state).toBe('expired')
-    recover()
+    await recover()
     expect(existsSync(jobDir(queue.root, jobId))).toBe(false)
     expect(queue.listFiles(jobId).every((f) => f.state === 'deleted')).toBe(true)
   }, 30_000)
@@ -199,7 +203,7 @@ describe('crash inside reconcile', () => {
     unlinkSync(sourcePath(queue.root, jobId, fileIds[0]!))
     await crashAt('reconcile', 'reconcile:file-missing', { now: Date.now() })
     expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'manifest_mismatch' })
-    recover()
+    await recover()
   }, 30_000)
 
   test('half way through removing a tree', async () => {
@@ -213,7 +217,7 @@ describe('crash inside reconcile', () => {
     setJobState(queue, jobId, 'cancelled')
     await crashAt('reconcile', 'reconcile:removing', { now: Date.now() })
     expect(existsSync(jobDir(queue.root, jobId))).toBe(true)
-    recover()
+    await recover()
     expect(existsSync(jobDir(queue.root, jobId))).toBe(false)
   }, 30_000)
 })

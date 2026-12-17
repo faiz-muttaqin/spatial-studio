@@ -158,13 +158,14 @@ export function setJobState(
   jobId: string,
   state: JobState,
   updatedAt?: number,
+  expiresAt?: number | null,
 ) {
   queue.db
     .query(
       `UPDATE import_jobs SET state = ?, updated_at = coalesce(?, updated_at), lease_owner = NULL,
-         lease_expires_at = NULL WHERE id = ?`,
+         lease_expires_at = NULL, expires_at = CASE WHEN ? THEN ? ELSE expires_at END WHERE id = ?`,
     )
-    .run(state, updatedAt ?? null, jobId)
+    .run(state, updatedAt ?? null, expiresAt !== undefined ? 1 : 0, expiresAt ?? null, jobId)
 }
 
 export function walkFiles(dir: string): string[] {
@@ -288,6 +289,28 @@ export function consistencyProblems(
       problems.push(`job ${job.id}: directory kept under ephemeral retention`)
   }
   return problems
+}
+
+/**
+ * A barrier for child processes: returns the directory to pass as `barrier`, and a function that
+ * waits until `count` children are ready and then lets them all go at once.
+ */
+export function makeBarrier(parent: string): {
+  dir: string
+  release: (count: number) => Promise<void>
+} {
+  const dir = mkdtempSync(join(parent, 'barrier-'))
+  return {
+    dir,
+    async release(count: number) {
+      const deadline = Date.now() + 120_000
+      while (readdirSync(dir).filter((n) => n.startsWith('ready-')).length < count) {
+        if (Date.now() > deadline) throw new Error('children never became ready')
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      writeFileSync(join(dir, 'go'), '')
+    },
+  }
 }
 
 export interface ChildResult {
