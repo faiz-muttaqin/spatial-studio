@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import {
   DoorNode,
   LevelNode,
@@ -18,7 +18,15 @@ import { RAILING_FRAME_MATERIAL_INDEX } from './railing-wall-geometry'
 
 const adapter = withRailingWalls(curtainWallGeometryAdapter)
 const initial = useScene.getState()
+// The wall system defers a wall that would start past its frame budget, which a slow or busy
+// machine can reach before this one small wall. These cases check geometry, not that budget, so
+// the frame clock stands still and each build frame builds what is dirty.
+let clock: ReturnType<typeof spyOn>
+beforeEach(() => {
+  clock = spyOn(performance, 'now').mockReturnValue(0)
+})
 afterEach(() => {
+  clock.mockRestore()
   useLiveNodeOverrides.getState().clearAll()
   sceneRegistry.clear()
   useScene.setState(initial)

@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
 import {
   type AnyNode,
   type AnyNodeId,
   LevelNode,
+  nodeRegistry,
   PipeSegmentNode,
   registerNode,
   WallNode,
@@ -10,7 +11,14 @@ import {
 import { pipeSegmentDefinition } from '../pipe-segment/definition'
 import { checkDistributionSystems } from './system-checks'
 
-registerNode(pipeSegmentDefinition)
+// The test preload restores the registry around each test, not around this file: undo the
+// registration here, or the pipe kind stays registered for every later file.
+let restoreRegistry = () => {}
+beforeAll(() => {
+  restoreRegistry = nodeRegistry._snapshot()
+  registerNode(pipeSegmentDefinition)
+})
+afterAll(() => restoreRegistry())
 const scene = (...nodes: AnyNode[]): Record<AnyNodeId, AnyNode> =>
   Object.fromEntries(nodes.map((node) => [node.id, node]))
 
