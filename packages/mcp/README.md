@@ -161,8 +161,9 @@ bytes pass through it.
   item's id.
 
 Limits are the editor's: 64 files and 16 MiB per file and per job. A queued job is processed only
-while the editor runs the import worker, and stays `queued` without one. Conversion is not enabled
-yet: the worker ends a queued job `failed` with `isolation_unavailable`. Times are ISO 8601 strings
+while the editor runs the import worker, and stays `queued` without one. Conversion runs only where
+the deployment has enabled it; elsewhere the worker ends a queued job `failed` with
+`isolation_unavailable`. Times are ISO 8601 strings
 here; the editor's HTTP routes give the same times as epoch milliseconds. Refusals carry the
 store's codes, as the editor's routes answer them; `imports_unavailable` when the store cannot be
 opened and `import_failed` (with an errno-style `reason`) when it fails, neither with the store's

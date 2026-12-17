@@ -177,13 +177,17 @@ To undo it, remove the block and reload. Uploads then go back to being buffered 
 
 ### Model import worker
 
-Status: the editor runs the import queue's worker loop (model import phase 3) in its Node server process. Conversion stays disabled.
+Status: the editor runs the import queue's worker loop (model import phase 3) in its Node server process. Conversion is disabled on the VM: `PASCAL_IMPORT_CONVERSION` is unset there.
 
 **What it does.** `apps/editor/instrumentation.ts` starts one loop per editor process when the server starts, in the Node runtime only and never during `next build`.
 - It reconciles `pascal.db.imports/` in full at start and hourly, and the jobs that can still change every minute. That expires uploads left past their `expires_at` (their upload sessions too) and deletes their staging files, expires `failed` jobs 24 hours after they ended and releases their files under the job's retention, removes job directories with no job row after an hour, and puts back jobs whose lease ran out.
-- It claims queued jobs one at a time, with one conversion slot across every process that shares the database. The only runner refuses, so every job ends `failed` with `isolation_unavailable` before any file is copied or any process starts. That is intended until the real worker image passes the isolation gate with P11.
+- It claims queued jobs one at a time, with one conversion slot across every process that shares the database. While conversion is disabled the runner refuses, so every job ends `failed` with `isolation_unavailable` before any file is copied or any process starts. Conversion runs through the worker slot only once it is enabled (below and "Model import worker image").
 - It uses the scene database (`PASCAL_DB_PATH`, else `PASCAL_DATA_DIR/pascal.db`) and the project volume. There is no new service, container, dependency or port. The MCP container does not run it.
-- `PASCAL_IMPORT_CONVERSION` stays unset. Any value but unset or `disabled` keeps the worker from starting (logged as `not started (PASCAL_IMPORT_CONVERSION)`); the rest of the editor is unaffected.
+- `PASCAL_IMPORT_CONVERSION` stays unset until the steps in "Model import worker image" are applied. Its values:
+  - unset, empty or `disabled`: off, the refusing runner;
+  - `enabled` with `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT` set (absolute, distinct): the slot runner, logged `started (one slot; conversion is enabled, through worker slot 1)`;
+  - `enabled` without them: still refusing, logged `... conversion is enabled but no worker slot is configured ...`, and each job's error says so;
+  - anything else, or one slot directory without the other: the worker does not start (`not started (PASCAL_IMPORT_CONVERSION)` or `not started (PASCAL_IMPORT_SLOT_IN)`); the rest of the editor is unaffected.
 - Each request records the deployment's commit from `PASCAL_RUNTIME_VERSION`, which the VM sets to the full SHA. Without a full SHA it records 40 zeros.
 
 **The off switch.** The worker is on by default, which is safe because conversion refuses. To turn it off, add `PASCAL_IMPORT_WORKER=off` to `/etc/spatial-studio/editor.env` and recreate the editor: `sudo docker compose -f /etc/spatial-studio/compose.yml up -d editor`.
@@ -216,11 +220,11 @@ Scenes, artifacts and the rest of the volume are not touched. Names under `pasca
 
 ### Model import worker image (not applied)
 
-Status: **not applied, and not to be applied yet.** The image and the slot runner exist so the
-isolation gate can run against them (model import phase 4). Nothing in the editor or the MCP server
-selects the runner, so adding this service would change nothing until a later change wires it, after
-the gate passes on the VM with P11 and the owner agrees. The layout is slot per worker, the owner's
-choice of 2026-12-17 (converter contract §9.1).
+Status: **not applied.** Apply it, with the owner's OK, only after the isolation gate has passed on
+the VM against this image with P11 ("To apply", at the end of this section). Until the editor's
+`PASCAL_IMPORT_CONVERSION` is `enabled` with the slot configured, adding the service changes nothing:
+jobs keep failing `isolation_unavailable`. The layout is slot per worker, the owner's choice of
+2026-12-17 (converter contract §9.1).
 
 **The image.** `Dockerfile.import-worker` at the repository root, built from the same commit as the
 other two images:
@@ -308,6 +312,50 @@ volumes:
 - Docker restarts a container that exits within 10 s of starting after a growing delay (doubling, up
   to one minute). The runner waits up to 45 s for a ready worker, so back-to-back short jobs can make
   an attempt fail with `isolation_unavailable` and be retried.
+
+**To apply** (with the owner's OK, after the gate has passed with P11; not applied yet). The VM's
+files are not in this repository, so these are the exact pieces to add, not a diff of them.
+
+1. *Check the editor.* Its uid and gid become the worker's and the volumes' (`id -u`, `id -g`), and
+   its image must have `mkfifo` (the runner creates the slot's liveness FIFO with it):
+
+       sudo docker compose -f /etc/spatial-studio/compose.yml exec editor sh -c 'id -u; id -g; command -v mkfifo'
+
+   No `group_add` is needed: in this layout the editor and the worker share that uid; the worker
+   gets no other access.
+2. *The update script* (`/usr/local/lib/spatial-studio/update`), beside the two existing builds,
+   from the same clean export and with the same tag:
+
+       docker build --platform linux/amd64 -f Dockerfile.import-worker \
+         -t "spatial-studio-import-worker:${sha8}" "$export_dir"
+
+   It points `compose.yml`'s `import-worker-1` image at the new tag as it does for the other two,
+   and keeps the three newest worker images, as it does for each kind:
+
+       docker image ls spatial-studio-import-worker --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}' \
+         | sort -r | tail -n +4 | cut -f2 | xargs -r docker image rm
+
+3. *`compose.yml`*: the `import-worker-1` service, the two volumes and the editor's two mounts, as
+   above, with `user:` and the volumes' `uid`/`gid` set to the values from step 1.
+4. *`/etc/spatial-studio/editor.env`*:
+
+       PASCAL_IMPORT_CONVERSION=enabled
+       PASCAL_IMPORT_SLOT_IN=/import-slots/1/in
+       PASCAL_IMPORT_SLOT_OUT=/import-slots/1/out
+
+5. *Apply and check*: `sudo docker compose -f /etc/spatial-studio/compose.yml up -d --wait`. The
+   editor's log says `import worker: started (one slot; conversion is enabled, through worker slot 1)`,
+   and `docker compose ... ps import-worker-1` shows it running. Import a small `.blend`: the job
+   goes `queued`, `running`, `review_ready`. A job that fails `isolation_unavailable` names the
+   check that failed (for example `worker-ready` when the worker is not running, or one of the
+   worker's own checks).
+6. *To turn conversion off again*: remove the three lines from `editor.env` and run
+   `sudo docker compose -f /etc/spatial-studio/compose.yml up -d editor`. Jobs then fail
+   `isolation_unavailable` again; the worker service can stay.
+
+Each running attempt still reserves the contract's scratch, output and log bytes (about 1.1 GiB)
+plus 512 MiB on the project volume, although scratch is now on the worker's tmpfs; the reservation
+is generous, not short.
 
 ## Initial private single-workspace smoke
 Prerequisites: Git, Docker Engine, reachable VM, DNS domain pointing to VM, Caddy or existing trusted TLS proxy. Allow inbound 80/443 if using Caddy public ACME; restrict SSH. Do not expose raw editor port to internet. Domain below is a placeholder; substitute actual domain. Do not add secrets to repo or shell history.
