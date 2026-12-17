@@ -1,0 +1,83 @@
+# Untrusted input reaching the URL of an outgoing request, followed within one file (with --taint-intrafile opengrep
+# follows calls between functions of the same file; it never follows imports). Sources: what a
+# Next route handler reads from its request (body, query, headers, route params) and the
+# arguments an agent passes to an MCP tool. Recall is deliberately low: route handlers here hand
+# their input to stores in other modules, which this cannot see. What it reports is a direct path
+# from the request to the sink, which is worth a look every time.
+rules:
+  - id: request-input-to-outgoing-request
+    languages: [typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A value from the request (or from an agent's tool call) decides where the server sends a
+      request. `new URL(input, base)` ignores the base when the input is absolute, so the server
+      can be made to call internal addresses. Use safeFetch (packages/mcp/src/lib/safe-fetch.ts),
+      or fix the origin and pass the input only as an encoded path segment (encodeURIComponent).
+    metadata:
+      cwe: "CWE-918: server-side request forgery"
+      why: Taint from the request to the URL of fetch in the same file; encoding ends the taint.
+    paths:
+      include:
+        - /apps/editor/app/
+        - /packages/mcp/src/
+      exclude:
+        - '*.test.ts'
+        - __tests__
+        - test-support
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  export async function $METHOD(...) { ... }
+              - pattern-inside: |
+                  export function $METHOD(...) { ... }
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(GET|HEAD|POST|PUT|PATCH|DELETE)$
+          - pattern-either:
+              - pattern: await $REQ.json()
+              - pattern: await $REQ.text()
+              - pattern: await $REQ.formData()
+              - pattern: $URL.searchParams.get(...)
+              - pattern: $URL.searchParams.getAll(...)
+              - pattern: $REQ.headers.get(...)
+              - pattern: await params
+              - pattern: await $CTX.params
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $SERVER.registerTool($NAME, $CONFIG, async ($INPUT, ...) => { ... })
+              - pattern-inside: |
+                  $SERVER.registerTool($NAME, $CONFIG, ($INPUT, ...) => { ... })
+          - focus-metavariable: $INPUT
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: encodeURIComponent(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: parseInt(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $RE.test($X)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $FN($X, ...)
+                      - pattern: $OBJ.$FN($X, ...)
+                  - metavariable-regex:
+                      metavariable: $FN
+                      regex: (?i).*(valid|safe|allowed|assert|ensure|blocked)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: fetch($URL, ...)
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern-either:
+              - pattern: $HTTP.request($URL, ...)
+              - pattern: $HTTP.get($URL, ...)
+          - metavariable-regex:
+              metavariable: $HTTP
+              regex: ^(http|https)$
+          - focus-metavariable: $URL

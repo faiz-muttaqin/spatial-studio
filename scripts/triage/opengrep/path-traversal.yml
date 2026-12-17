@@ -1,0 +1,101 @@
+# Untrusted input reaching a filesystem path, followed within one file (with --taint-intrafile opengrep
+# follows calls between functions of the same file; it never follows imports). Sources: what a
+# Next route handler reads from its request (body, query, headers, route params) and the
+# arguments an agent passes to an MCP tool. Recall is deliberately low: route handlers here hand
+# their input to stores in other modules, which this cannot see. What it reports is a direct path
+# from the request to the sink, which is worth a look every time.
+rules:
+  - id: request-input-to-filesystem-path
+    languages: [typescript]
+    severity: ERROR
+    mode: taint
+    message: >-
+      A value from the request (or from an agent's tool call) reaches a filesystem path. A `..`
+      segment or an absolute path in it can read or write outside the intended directory. Check
+      it against a strict pattern, take its basename, or resolve it and confirm it stays inside
+      the root (see isPathInside in scripts/path-containment.ts and the import store's own checks).
+    metadata:
+      cwe: "CWE-22: path traversal"
+      why: Taint from the request to an fs call in the same file; validation calls end the taint.
+    paths:
+      include:
+        - /apps/editor/app/
+        - /packages/mcp/src/
+      exclude:
+        - '*.test.ts'
+        - __tests__
+        - test-support
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  export async function $METHOD(...) { ... }
+              - pattern-inside: |
+                  export function $METHOD(...) { ... }
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(GET|HEAD|POST|PUT|PATCH|DELETE)$
+          - pattern-either:
+              - pattern: await $REQ.json()
+              - pattern: await $REQ.text()
+              - pattern: await $REQ.formData()
+              - pattern: $URL.searchParams.get(...)
+              - pattern: $URL.searchParams.getAll(...)
+              - pattern: $REQ.headers.get(...)
+              - pattern: await params
+              - pattern: await $CTX.params
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $SERVER.registerTool($NAME, $CONFIG, async ($INPUT, ...) => { ... })
+              - pattern-inside: |
+                  $SERVER.registerTool($NAME, $CONFIG, ($INPUT, ...) => { ... })
+          - focus-metavariable: $INPUT
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: basename(...)
+          - pattern: $PATH.basename(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: parseInt(...)
+      # A check made on the value: a pattern test, or a helper whose name says it validates.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $RE.test($X)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $FN($X, ...)
+                      - pattern: $OBJ.$FN($X, ...)
+                  - metavariable-regex:
+                      metavariable: $FN
+                      regex: (?i).*(valid|safe|sanitiz|inside|within|contain|allowed|assert|ensure)
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., $FN, ... } from '$FSMOD'
+                  ...
+              - pattern-inside: |
+                  import * as $FS from '$FSMOD'
+                  ...
+              - pattern-inside: |
+                  import $FS from '$FSMOD'
+                  ...
+          - metavariable-regex:
+              metavariable: $FSMOD
+              regex: ^(node:)?fs(/promises)?$
+          - pattern-either:
+              - pattern: $FN($P, ...)
+              - pattern: $FS.$FN($P, ...)
+              - pattern: $FS.promises.$FN($P, ...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(readFile|writeFile|appendFile|createReadStream|createWriteStream|open|rm|unlink|readdir|stat|lstat|mkdir|rename|copyFile|cp|access|realpath|opendir|rmdir|symlink|truncate|exists)(Sync)?$
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: Bun.file($P, ...)
+              - pattern: Bun.write($P, ...)
+          - focus-metavariable: $P

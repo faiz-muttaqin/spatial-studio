@@ -1,0 +1,27 @@
+# The MCP server takes URLs from agents, and agents read untrusted content. packages/mcp has no
+# plain fetch of a computed URL today; safeFetch (src/lib/safe-fetch.ts) exists for exactly this.
+rules:
+  - id: mcp-fetch-without-safe-fetch
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      The MCP server fetches a URL decided at run time with plain fetch. URLs reach this server
+      from agents; safeFetch (packages/mcp/src/lib/safe-fetch.ts) refuses private and loopback
+      addresses and pins the address it resolved. Use it, unless the URL is fixed configuration.
+    metadata:
+      cwe: "CWE-918: server-side request forgery"
+      why: The MCP package has no plain fetch of a computed URL today; safeFetch exists for this.
+    paths:
+      include:
+        - /packages/mcp/src/
+      exclude:
+        - '*.test.ts'
+        - __tests__
+        - test-support
+    patterns:
+      - pattern: fetch($URL, ...)
+      - pattern-not: fetch('...', ...)
+      # A template whose origin is written out (`https://host/${...}`) keeps the host fixed.
+      - metavariable-regex:
+          metavariable: $URL
+          regex: ^(?!`https?://[^/$`]+/)

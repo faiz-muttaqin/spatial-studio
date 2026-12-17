@@ -1,0 +1,95 @@
+# The editor's self-host gate (apps/editor/proxy.ts) asks for a session on every route except the
+# open paths and the API prefixes that guard themselves (SELF_GUARDED_API_PREFIXES: /api/scenes,
+# /api/artifacts, /api/imports). Routes under those prefixes call guardSceneApiRequest, which
+# checks the origin, the session or scene API token, and the rate limit. A handler there without
+# it is open to anyone who can reach the server.
+rules:
+  - id: self-guarded-route-without-guard
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      This handler is under an API prefix the self-host proxy leaves to the route
+      (SELF_GUARDED_API_PREFIXES in apps/editor/proxy.ts), and it never calls guardSceneApiRequest,
+      so nothing checks the session or the scene API token. Call guardSceneApiRequest(request)
+      first, or validatePublicReadRateLimit(request) for a read meant for everyone.
+    metadata:
+      cwe: 'CWE-306: missing authentication for critical function'
+      why: Every existing handler under these prefixes guards itself or is the one public read.
+    paths:
+      include:
+        - /apps/editor/app/api/scenes/
+        - /apps/editor/app/api/artifacts/
+        - /apps/editor/app/api/imports/
+      exclude:
+        - '*.test.ts'
+    patterns:
+      - pattern-either:
+          - pattern: |
+              export async function $METHOD(...) { ... }
+          - pattern: |
+              export function $METHOD(...) { ... }
+          - pattern: |
+              export const $METHOD = async (...) => { ... }
+          - pattern: |
+              export const $METHOD = (...) => { ... }
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(GET|HEAD|POST|PUT|PATCH|DELETE)$
+      - pattern-not: |
+          export async function $METHOD(...) { ... guardSceneApiRequest(...); ... }
+      - pattern-not: |
+          export function $METHOD(...) { ... guardSceneApiRequest(...); ... }
+      - pattern-not: |
+          export const $METHOD = async (...) => { ... guardSceneApiRequest(...); ... }
+      - pattern-not: |
+          export const $METHOD = (...) => { ... guardSceneApiRequest(...); ... }
+      - pattern-not: |
+          export async function $METHOD(...) { ... validatePublicReadRateLimit(...); ... }
+      - pattern-not: |
+          export function $METHOD(...) { ... validatePublicReadRateLimit(...); ... }
+      # The guard's answer tested in place: `if (guardSceneApiRequest(request)) return ...`.
+      - pattern-not: |
+          export async function $METHOD(...) { ... if (<... guardSceneApiRequest(...) ...>) $THEN; ... }
+      - pattern-not: |
+          export function $METHOD(...) { ... if (<... guardSceneApiRequest(...) ...>) $THEN; ... }
+
+  - id: scene-api-guard-skips-auth
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      guardSceneApiRequest is told to skip authentication. Confirm the handler checks a credential
+      of its own (as the import upload checks its bearer capability) before it reads the body or
+      touches storage.
+    metadata:
+      why: Skipping the guard's auth is rare and deliberate; the reviewer should see each new one.
+    paths:
+      include:
+        - /apps/editor/
+      exclude:
+        - '*.test.ts'
+    pattern: |
+      guardSceneApiRequest($REQ, {..., skipAuth: true, ...})
+
+  - id: self-host-gate-exemption
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      This changes which paths the self-host gate lets through without a session. Every route a
+      new entry exempts must check its own credentials (guardSceneApiRequest) or be meant for
+      everyone; check the matcher still skips only what it says.
+    metadata:
+      why: These four values decide authentication for the whole editor; any edit deserves a look.
+    paths:
+      include:
+        - /apps/editor/proxy.ts
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: const OPEN_PATHS = $LIST
+              - pattern: const OPEN_PREFIXES = $LIST
+              - pattern: const SELF_GUARDED_API_PREFIXES = $LIST
+          - focus-metavariable: $LIST
+      - patterns:
+          - pattern: |
+              export const config = { ..., matcher: $LIST, ... }
+          - focus-metavariable: $LIST

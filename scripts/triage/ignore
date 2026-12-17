@@ -1,0 +1,11 @@
+# Reviewed findings that `bun run triage` should count but not print. One per line:
+#
+#   <tool or lane or *> <rule or *> <path glob>[:<line>]  # <why this is not a problem>
+#
+# The reason is required; an entry without one is reported and not applied. Keep entries narrow
+# (a path, a line) and remove them when the code they cover goes. Triage warns when a branch
+# changes this file, because a branch could otherwise silence findings about itself.
+
+# Exact apt versions vanish from Debian mirrors, so pinning them breaks rebuilds of the benchmark
+# environments, which pin their base images instead. Not suppressed for the shipped Dockerfile.
+hadolint DL3008 docs/**  # benchmark images install current apt packages on a pinned base, on purpose
