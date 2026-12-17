@@ -406,42 +406,41 @@ export class ImportUploadStore {
   async reissueUpload(jobId: string, fileId: string): Promise<IssuedUpload | UploadFailure> {
     if (!IMPORT_ID.test(jobId) || !IMPORT_ID.test(fileId)) return failure('not_found')
     const now = this.now()
-    const job = this.db.query(`SELECT state FROM import_jobs WHERE id = ?`).get(jobId) as {
-      state: JobState
-    } | null
-    if (!job) return failure('not_found')
-    const file = this.db
-      .query(
-        `SELECT id, role, manifest_path, bytes, sha256, state FROM import_files
-         WHERE id = ? AND job_id = ? AND ${USER_ROLES}`,
-      )
-      .get(fileId, jobId) as FileRow | null
-    if (!file) return failure('not_found')
-    if (job.state !== 'uploading') return failure('job_not_uploading', job.state)
-    if (file.state !== 'staging') return failure('file_present')
-    const live = this.db
-      .query(
-        `SELECT id FROM import_upload_sessions
-         WHERE file_id = ? AND state = 'receiving' AND updated_at >= ?`,
-      )
-      .all(fileId, now - this.staleAfterMs()) as { id: string }[]
-    const inProcess = [...this.active.values()].some((receiver) => receiver.fileId === fileId)
-    if (live.length > 0 || inProcess) return failure('upload_in_progress')
-
-    const upload: IssuedUpload = {
-      uploadId: randomId(),
-      fileId,
-      path: file.manifest_path,
-      role: manifestRoleOf(file.role),
-      bytes: file.bytes,
-      token: newUploadToken(),
-      expiresAt: now + IMPORT_LIMITS.uploadTokenTtlMs,
-    }
-    const issued = this.transaction(() => {
-      const current = this.db.query(`SELECT state FROM import_jobs WHERE id = ?`).get(jobId) as {
+    // Every check is made inside the transaction that issues: a body that another process finished,
+    // or a receiver that claimed the file, before it began is seen here, so the removal below never
+    // takes a file that has just been verified or one being written.
+    const issued = this.transaction((): IssuedUpload | UploadFailure => {
+      const job = this.db.query(`SELECT state FROM import_jobs WHERE id = ?`).get(jobId) as {
         state: JobState
       } | null
-      if (current?.state !== 'uploading') return false
+      if (!job) return failure('not_found')
+      const file = this.db
+        .query(
+          `SELECT id, role, manifest_path, bytes, sha256, state FROM import_files
+           WHERE id = ? AND job_id = ? AND ${USER_ROLES}`,
+        )
+        .get(fileId, jobId) as FileRow | null
+      if (!file) return failure('not_found')
+      if (job.state !== 'uploading') return failure('job_not_uploading', job.state)
+      if (file.state !== 'staging') return failure('file_present')
+      const live = this.db
+        .query(
+          `SELECT id FROM import_upload_sessions
+           WHERE file_id = ? AND state = 'receiving' AND updated_at >= ?`,
+        )
+        .all(fileId, now - this.staleAfterMs()) as { id: string }[]
+      const inProcess = [...this.active.values()].some((receiver) => receiver.fileId === fileId)
+      if (live.length > 0 || inProcess) return failure('upload_in_progress')
+
+      const upload: IssuedUpload = {
+        uploadId: randomId(),
+        fileId,
+        path: file.manifest_path,
+        role: manifestRoleOf(file.role),
+        bytes: file.bytes,
+        token: newUploadToken(),
+        expiresAt: now + IMPORT_LIMITS.uploadTokenTtlMs,
+      }
       this.db
         .query(
           `UPDATE import_upload_sessions
@@ -451,14 +450,14 @@ export class ImportUploadStore {
         .run(now, fileId)
       this.insertSession(jobId, upload, now)
       this.extendJob(jobId, upload.expiresAt)
-      return true
+      return upload
     })
-    if (!issued) return failure('job_not_uploading')
+    if ('ok' in issued) return issued
     // Whatever a failed or abandoned body left behind, including a file a crash left in source/
     // before its row said `present`; no live receiver writes here now.
     await rm(stagingPath(this.root, jobId, fileId), { force: true })
     await rm(sourcePath(this.root, jobId, fileId), { force: true })
-    return upload
+    return issued
   }
 
   // ------------------------------------------------------------ receive

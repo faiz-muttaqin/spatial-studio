@@ -632,6 +632,59 @@ describe('concurrency', () => {
     )
     expect(await jobRow(created.job.id)).toMatchObject({ state: 'queued', version: 3 })
   })
+
+  test('a reissue sees a file another process finished just before it, and keeps it', async () => {
+    const mcp = await openStore()
+    const editor = await openStore()
+    const model = bytesOf(32 * KiB)
+    const texture = bytesOf(4 * KiB, 9)
+    const created = await createJob(mcp, [
+      file('model.blend', model),
+      file('textures/wood.png', texture, 'dependency'),
+    ])
+    const [modelUpload, textureUpload] = created.uploads as [IssuedUpload, IssuedUpload]
+    const other = await inspect()
+    // The editor's commit for the model (the bytes in source/, the row `present`, the session
+    // `complete`) lands at the last moment before the reissue's transaction begins: before this
+    // fix, after its checks, so the reissue went on to delete the verified file.
+    const db = (mcp as unknown as { db: SqliteDatabase }).db
+    const exec = db.exec.bind(db)
+    let armed = true
+    db.exec = (sql: string) => {
+      if (armed && sql === 'BEGIN IMMEDIATE') {
+        armed = false
+        const source = sourcePath(importsRoot(databasePath()), created.job.id, modelUpload.fileId)
+        mkdirSync(dirname(source), { recursive: true })
+        writeFileSync(source, model, { mode: 0o444 })
+        const now = Date.now()
+        other
+          .query(
+            `UPDATE import_files SET state = 'present', sha256 = ?, updated_at = ? WHERE id = ?`,
+          )
+          .run(sha(model), now, modelUpload.fileId)
+        other
+          .query(
+            `UPDATE import_upload_sessions SET state = 'complete', received_bytes = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(model.byteLength, now, modelUpload.uploadId)
+      }
+      exec(sql)
+    }
+
+    expect(await mcp.reissueUpload(created.job.id, modelUpload.fileId)).toMatchObject({
+      ok: false,
+      code: 'file_present',
+    })
+    expect(armed).toBe(false)
+    expect(
+      readFileSync(sourcePath(importsRoot(databasePath()), created.job.id, modelUpload.fileId)),
+    ).toEqual(Buffer.from(model))
+    expect(await sessionState(modelUpload.uploadId)).toBe('complete')
+    // The job still completes: validation reads the model back from source/.
+    expectOk(await put(editor, textureUpload, texture))
+    expect(await jobRow(created.job.id)).toMatchObject({ state: 'queued', error_code: null })
+  })
 })
 
 describe('disk space', () => {

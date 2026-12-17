@@ -241,6 +241,19 @@
       }
     },
     {
+      "name": "cancel_import_job",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      },
+      "justifications": {
+        "readOnlyHint": "It is not read-only because it ends an import job that is still taking files and stops its uploads.",
+        "destructiveHint": "It deletes the files the job has received so far; the job cannot be resumed and the files must be sent again under a new job.",
+        "openWorldHint": "It changes only the host's own import database and project volume, without accessing the public internet."
+      }
+    },
+    {
       "name": "check_collisions",
       "annotations": {
         "readOnlyHint": true,
@@ -290,6 +303,19 @@
         "readOnlyHint": "It is not read-only because builds a house scene from a brief and can replace broad existing scene structure before saving.",
         "destructiveHint": "Building from the brief replaces broad active-scene structure, so existing active-scene content can be overwritten.",
         "openWorldHint": "It operates on the connected Pascal scene or project service without accessing the public internet."
+      }
+    },
+    {
+      "name": "create_import_job",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "justifications": {
+        "readOnlyHint": "It is not read-only because it records a new import job and its single-use upload capabilities in the host's database.",
+        "destructiveHint": "It only adds a job and its capabilities; no scene, project, library or other job is changed or removed.",
+        "openWorldHint": "It writes to the host's own import database without accessing the public internet; the file bytes are sent later by the agent, over HTTPS to the same host, not by this tool."
       }
     },
     {
@@ -615,6 +641,19 @@
         "readOnlyHint": "It is not read-only because creates additional scene variants from the connected Pascal scene.",
         "destructiveHint": "Its intended operation adds new modeled state without deleting or replacing existing Pascal scene or project state.",
         "openWorldHint": "It operates on the connected Pascal scene, project, and configured catalog data without accessing the public internet."
+      }
+    },
+    {
+      "name": "get_import_job",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "justifications": {
+        "readOnlyHint": "Returns one import job's state and file metadata without changing it; only the first import call in a process opens the store, which runs the store's guarded crash recovery, as the editor does when it opens.",
+        "destructiveHint": "A read-only lookup has no destructive effect.",
+        "openWorldHint": "It reads the host's own import database without accessing the public internet."
       }
     },
     {
@@ -1083,6 +1122,19 @@
         "readOnlyHint": "It is not read-only because reapplies a recorded change and mutates the active Pascal scene and history state.",
         "destructiveHint": "Reapplying history changes the active scene and can overwrite state restored by undo.",
         "openWorldHint": "It operates on the connected Pascal scene or project service without accessing the public internet."
+      }
+    },
+    {
+      "name": "reissue_import_upload",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      },
+      "justifications": {
+        "readOnlyHint": "It is not read-only because it issues a new upload capability for a file of an import job.",
+        "destructiveHint": "It revokes the file's earlier capabilities and deletes any partial bytes a failed upload left for that file.",
+        "openWorldHint": "It changes only the host's own import database and project volume, without accessing the public internet."
       }
     },
     {

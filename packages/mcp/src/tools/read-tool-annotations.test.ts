@@ -51,6 +51,7 @@ const TOOL_POLICIES = [
       'verify_scene',
       'view_assets',
       'view_scene',
+      'get_import_job',
     ],
   },
   {
@@ -70,6 +71,7 @@ const TOOL_POLICIES = [
     },
     tools: [
       'save_workspace_item',
+      'create_import_job',
       'add_corner_window',
       'add_door',
       'add_fence',
@@ -148,6 +150,7 @@ const TOOL_POLICIES = [
       'run_batch',
       'save_scene',
       'undo',
+      'reissue_import_upload',
     ],
   },
   {
@@ -201,7 +204,7 @@ const TOOL_POLICIES = [
       idempotentHint: true,
       openWorldHint: false,
     },
-    tools: ['rename_project_file', 'delete_project_file'],
+    tools: ['rename_project_file', 'delete_project_file', 'cancel_import_job'],
   },
 ] as const
 
@@ -231,7 +234,8 @@ describe('MCP tool annotations', () => {
     const unused = async () => {
       throw new Error('not used while listing tools')
     }
-    // The standalone binary also supplies a workspace library, so its scan sees that tool too.
+    // The standalone binary also supplies a workspace library and the editor's import store, so
+    // its scan sees those tools too.
     const workspaceItems = new WorkspaceItems(join(directory, 'pascal.db'))
     const server = createPascalMcpServer({
       bridge,
@@ -239,6 +243,7 @@ describe('MCP tool annotations', () => {
       services: unused,
       files: unused,
       workspaceItems,
+      imports: { store: unused, principal: 'scene-token' },
     })
     const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'annotation-test-client', version: '0.0.0' })
