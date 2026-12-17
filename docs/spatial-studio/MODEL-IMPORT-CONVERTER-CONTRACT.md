@@ -190,7 +190,7 @@ measured production-memory ceiling.
 
 **Loader array bytes** (the implementation gate above, met in the admission PR) is the decoded
 accessor bytes plus the typed-array copies Three.js 0.187.0's `GLTFLoader` makes while loading, read
-from its source (the objects it builds from the JSON are bounded by the rules after this list):
+from its source (the objects it builds from the JSON are bounded separately, below):
 
 - the BIN chunk, once;
 - every `bufferView` it loads, **whole and once each**, whatever part of it an accessor uses (the
@@ -233,7 +233,18 @@ built, referenced or not. So admission also bounds the JSON chunk at 4 MiB and t
 would copy for extra instances at 4 MiB (`json_budget`; the largest catalog model's JSON is 35 KiB),
 counts a `weights` channel once per object it can animate (the node, its mesh's primitives and its
 children) toward the channel ceiling, and counts cameras, like scenes, as nodes. Both JSON figures
-are provisional. A root shared by two scenes stays refused although the loader would clone it: no
+are provisional.
+
+A third review showed that counting clones by path keeps missing paths (a light named `"0"` or `[0]`,
+mesh `extras` copied once per primitive, material variants and texture slots). So the source of the
+copies is bounded instead: every `extras` and every payload of an extension the loader does not
+parse, on a mesh, primitive, material, image, camera or light, is at most 1 KiB (`json_budget`; the
+largest in the catalog is 54 bytes), and a node's light must be an integer index. The loader makes at
+most a bounded number of objects from each such definition (a primitive object per primitive
+instance, at most 1,000; up to 25 variants per material, at most 64 materials; a texture per material
+slot; an object per node using a camera or light, at most 5,000 each), so the copied JSON is at most
+about 20 MB in the worst case, on top of the 4 MiB chunk and the 4 MiB of per-instance definitions.
+That is an estimate from the ceilings, not a measurement; the heap holds a small multiple of it. A root shared by two scenes stays refused although the loader would clone it: no
 catalog model does it, and the clone's cost is not counted.
 
 The view copy was found while meeting the gate, and it is the larger gap: 64 one-element accessors,

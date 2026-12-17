@@ -25,6 +25,41 @@ const MAX_REPORTED_ISSUES = 20
  */
 const MAX_JSON_BYTES = 4 * 1024 * 1024
 const MAX_CLONED_JSON_BYTES = 4 * 1024 * 1024
+/**
+ * The loader deep-copies a definition's `extras` and unknown-extension payloads into `userData` for
+ * every object it makes from it: each primitive of each instance of a mesh, each material variant
+ * (up to 25), each texture slot using an image, each node using a camera or light. Those counts are
+ * bounded by the ceilings, so bounding each payload bounds the copies, whatever the clone path. The
+ * largest such payload in the catalog is 54 bytes.
+ */
+const MAX_COPIED_PAYLOAD_BYTES = 1024
+// three 0.187 GLTFLoader's EXTENSIONS: it parses these; any other extension's payload goes to userData.
+const LOADER_EXTENSIONS = new Set([
+  'KHR_binary_glTF',
+  'KHR_draco_mesh_compression',
+  'KHR_lights_punctual',
+  'KHR_materials_clearcoat',
+  'KHR_materials_diffuse_roughness',
+  'KHR_materials_dispersion',
+  'KHR_materials_ior',
+  'KHR_materials_sheen',
+  'KHR_materials_specular',
+  'KHR_materials_transmission',
+  'KHR_materials_iridescence',
+  'KHR_materials_anisotropy',
+  'KHR_materials_unlit',
+  'KHR_materials_volume',
+  'KHR_texture_basisu',
+  'KHR_texture_transform',
+  'KHR_mesh_quantization',
+  'KHR_materials_emissive_strength',
+  'EXT_materials_bump',
+  'EXT_texture_webp',
+  'EXT_texture_avif',
+  'EXT_meshopt_compression',
+  'KHR_meshopt_compression',
+  'EXT_mesh_gpu_instancing',
+])
 const ALLOWED_REQUIRED_EXTENSIONS = new Set(['KHR_mesh_quantization'])
 
 // Compression that the upload preview and the storage schema cannot decode or hold (contract §5.3).
@@ -279,6 +314,56 @@ function scanRaw(raw: unknown) {
   }
 }
 
+/** Payloads above MAX_COPIED_PAYLOAD_BYTES on the definitions the loader makes several objects from. */
+function oversizedPayloads(raw: Record<string, unknown>): string[] {
+  const list = (v: unknown) => (Array.isArray(v) ? v : [])
+  const meshes = list(raw.meshes)
+  const lights = (raw.extensions as { KHR_lights_punctual?: { lights?: unknown } } | undefined)
+    ?.KHR_lights_punctual?.lights
+  const kinds: [string, unknown[]][] = [
+    ['mesh', meshes],
+    ['primitive', meshes.flatMap((m) => list((m as { primitives?: unknown })?.primitives))],
+    ['material', list(raw.materials)],
+    ['image', list(raw.images)],
+    ['camera', list(raw.cameras)],
+    ['light', list(lights)],
+  ]
+  const found: string[] = []
+  for (const [kind, definitions] of kinds)
+    definitions.forEach((d, i) => {
+      if (d === null || typeof d !== 'object') return
+      const { extras, extensions } = d as { extras?: unknown; extensions?: unknown }
+      const payloads: [string, unknown][] = [['extras', extras]]
+      if (extensions !== null && typeof extensions === 'object')
+        for (const [name, value] of Object.entries(extensions))
+          if (!LOADER_EXTENSIONS.has(name)) payloads.push([name, value])
+      for (const [what, value] of payloads) {
+        if (value === undefined) continue
+        const bytes = JSON.stringify(value)?.length ?? 0
+        if (bytes > MAX_COPIED_PAYLOAD_BYTES)
+          found.push(`${kind} ${i} ${what} holds ${bytes} bytes, above ${MAX_COPIED_PAYLOAD_BYTES}`)
+      }
+    })
+  return found
+}
+
+/** A node's punctual light must name a light by its index: the loader also accepts "0" or [0]. */
+function badLightReferences(raw: Record<string, unknown>): string[] {
+  const lights = (raw.extensions as { KHR_lights_punctual?: { lights?: unknown } } | undefined)
+    ?.KHR_lights_punctual?.lights
+  const count = Array.isArray(lights) ? lights.length : 0
+  const found: string[] = []
+  ;(Array.isArray(raw.nodes) ? raw.nodes : []).forEach((node, i) => {
+    const ext = (node as { extensions?: { KHR_lights_punctual?: { light?: unknown } } } | null)
+      ?.extensions?.KHR_lights_punctual
+    if (ext === undefined) return
+    const id = ext?.light
+    if (!(typeof id === 'number' && Number.isInteger(id) && id >= 0 && id < count))
+      found.push(`node ${i} uses light ${JSON.stringify(id)}, which is not a light index`)
+  })
+  return found
+}
+
 /**
  * The JSON the loader copies again because a definition is used more than once: every node after
  * the first that uses a mesh, a camera or a punctual light gets a clone, with its extras, extensions
@@ -393,6 +478,10 @@ export function inspectEmbeddedGlb(
   let cloned: number
   try {
     cloned = clonedJsonBytes(raw as Record<string, unknown>)
+    for (const detail of oversizedPayloads(raw as Record<string, unknown>))
+      fail('json_budget', detail)
+    for (const detail of badLightReferences(raw as Record<string, unknown>))
+      fail('reference', detail)
   } catch {
     cloned = Number.POSITIVE_INFINITY
   }

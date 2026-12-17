@@ -757,30 +757,76 @@ describe('JSON the loader builds objects from (second review of PR #37)', () => 
   })
 
   test('a mesh used by several nodes costs its JSON once more per extra node', () => {
+    // 3,000 morph targets sharing one accessor: about 45 kB of definition, and every instance
+    // builds its own influences and dictionary.
     const shared = (nodes: number) => {
       const b = GlbBuilder.triangle()
-      b.json.meshes[0].extras = { pad: 'x'.repeat(400_000) }
+      const target = b.accessor({ type: 'VEC3', count: 3 })
+      b.json.meshes[0].primitives[0].targets = Array.from({ length: 3000 }, () => ({
+        POSITION: target,
+      }))
       for (let i = 1; i < nodes; i++) b.node({ mesh: 0 })
       return b
     }
     accepted(shared(2))
-    // 11 clones of a 400 kB definition: 4.4 MB of JSON copied into userData.
-    expect(codes(shared(12).build())).toEqual(['json_budget'])
+    expect(codes(shared(100).build())).toEqual(['json_budget'])
   })
 
-  test('cameras are built whether used or not, count as nodes, and their clones cost JSON', () => {
-    const camera = (extras = {}) => ({
-      type: 'perspective',
-      perspective: { yfov: 1, znear: 0.1 },
-      extras,
-    })
-    const counted = GlbBuilder.triangle()
-    counted.json.cameras = [camera(), camera(), camera()]
-    expect(inspectEmbeddedGlb(counted.build()).measured?.maxNodes).toBe(4)
-    const cloned = GlbBuilder.triangle()
-    cloned.json.cameras = [camera({ pad: 'x'.repeat(500_000) })]
-    for (let i = 0; i < 10; i++) cloned.node({ camera: 0 })
-    expect(codes(cloned.build())).toEqual(['json_budget'])
+  test('cameras are built whether used or not, and count as nodes', () => {
+    const b = GlbBuilder.triangle()
+    const camera = { type: 'perspective', perspective: { yfov: 1, znear: 0.1 } }
+    b.json.cameras = [camera, camera, camera]
+    expect(inspectEmbeddedGlb(b.build()).measured?.maxNodes).toBe(4)
+  })
+
+  test('payloads the loader copies per object are bounded, on every kind it copies from', () => {
+    const big = { pad: 'x'.repeat(1100) }
+    const cases: [string, (b: GlbBuilder) => void][] = [
+      ['mesh extras', (b) => (b.json.meshes[0].extras = big)],
+      [
+        'primitive extension',
+        (b) => (b.json.meshes[0].primitives[0].extensions = { VENDOR_x: big }),
+      ],
+      ['material extras', (b) => (b.json.materials = [{ extras: big }])],
+      ['image extras', (b) => (b.json.images = [{ ...b.json.images?.[0], extras: big }])],
+      [
+        'camera extras',
+        (b) =>
+          (b.json.cameras = [
+            { type: 'perspective', perspective: { yfov: 1, znear: 0.1 }, extras: big },
+          ]),
+      ],
+      [
+        'light extras',
+        (b) =>
+          (b.json.extensions = {
+            KHR_lights_punctual: { lights: [{ type: 'point', extras: big }] },
+          }),
+      ],
+    ]
+    for (const [what, apply] of cases) {
+      const b = GlbBuilder.triangle()
+      if (what === 'image extras') b.image(pngHeader(8, 8), 'image/png')
+      apply(b)
+      expect({ what, found: codes(b.build()) }).toEqual({ what, found: ['json_budget'] })
+    }
+    const small = GlbBuilder.triangle()
+    small.json.meshes[0].extras = { name: 'x'.repeat(900) }
+    small.json.materials = [{ extensions: { KHR_materials_specular: { pad: 'x'.repeat(5000) } } }]
+    accepted(small)
+  })
+
+  test('a light is named by its index, not by a string or an array', () => {
+    const light = (id: unknown) => {
+      const b = GlbBuilder.triangle()
+      b.json.extensions = { KHR_lights_punctual: { lights: [{ type: 'point' }] } }
+      b.node({ extensions: { KHR_lights_punctual: { light: id } } })
+      return b
+    }
+    accepted(light(0))
+    refused(light('0'), 'reference')
+    refused(light([0]), 'reference')
+    refused(light(1), 'reference')
   })
 
   test('a weights channel counts once per object it can animate', () => {
