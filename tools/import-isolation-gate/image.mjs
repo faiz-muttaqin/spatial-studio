@@ -9,11 +9,13 @@
 //                          It runs no probe that fills, forks, allocates or escapes.
 //   worker-image-slot      the fourteen probes against the real image, P9 and P14 through the
 //                          real protocol (cancel, PID 1's exit, the application's wipe and the
-//                          restart), and W5: a converter cannot kill, stop or trace PID 1.
+//                          restart), P11 through the image's own Blender route, and W5: a
+//                          converter cannot kill, stop or trace PID 1.
 import {
   cancelProbe,
   generationProbe,
   PROBE_IDS,
+  p11Probe,
   pid1Probe,
   selfCheckProbe,
   stopProbe,
@@ -34,6 +36,8 @@ export function imageScenarios(image) {
       kind: 'candidate',
       title: 'The real worker image in its slot: the fourteen probes, the real cancel and wipe, and PID 1 held',
       probes: [...PROBE_IDS, 'W5'],
+      // The real image carries Blender, so P11 runs here and may not be skipped.
+      mayBeNotRun: new Set(),
       run: (ctx) => runSlot(ctx, image),
     },
   }
@@ -103,6 +107,8 @@ function slotFor(ctx, image, name, { gateRoutes }) {
       'none',
       '--user',
       '1000:1000',
+      '--tmpfs',
+      '/tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000',
       '-v',
       `${inVolume}:/slot-app/in`,
       '-v',
@@ -113,9 +119,10 @@ function slotFor(ctx, image, name, { gateRoutes }) {
     ['100000'],
   )
   const app = (operation, args = {}) => {
+    // Longer than any wait the operation itself was given.
     const r = ctx.docker(
       ['exec', helper, 'node', '/gate/slot-app.mjs', operation, ctx.b64(args)],
-      { timeout: 180_000 },
+      { timeout: Math.max(180_000, (args.timeoutMs ?? 0) + 30_000) },
     )
     if (r.code !== 0) throw new Error(`slot ${name}: ${operation} failed: ${r.err.slice(-400)}`)
     return JSON.parse(r.out.split('\n').at(-1))
@@ -413,5 +420,94 @@ async function runSlot(ctx, image) {
       cancel: cancelled.status ?? undefined,
     }),
   )
+
+  ctx.log('P11 scripting entry points, through the image own Blender route')
+  probes.set('P11', await p11(ctx, image, problems))
   return { probes, notes, problems }
+}
+
+const parse = (text) => {
+  try {
+    return text ? JSON.parse(text) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A slot started exactly as production starts it (the image's own route table, nothing of the
+ * gate mounted). The fixture is made by the image's Blender in the helper; the real job runs it
+ * with the fixed argument vector (-Y); then, in the same worker container, Blender is forced to
+ * run it with auto-run on, as a positive control.
+ */
+async function p11(ctx, image, problems) {
+  const slot = slotFor(ctx, image, 'p11', { gateRoutes: false })
+  const generation = fresh(slot)
+  slot.app('stage', { files: {} })
+  const made = ctx.docker(
+    [
+      'exec',
+      '-e',
+      'HOME=/tmp',
+      '-e',
+      'TMPDIR=/tmp',
+      slot.helper,
+      '/opt/blender/blender',
+      '-b',
+      '--factory-startup',
+      '--python',
+      '/gate/blender/make-p11.py',
+      '--',
+      '/slot-app/in/input/model.blend',
+    ],
+    { timeout: 300_000 },
+  )
+  if (made.code !== 0) problems.push(`P11: the fixture could not be made: ${made.err.slice(-300)}`)
+  const before = slot.restarts()
+  slot.app('go', {
+    epoch: generation.epoch,
+    bootId: generation.bootId,
+    attemptId: 'p11',
+    primary: 'model.blend',
+    files: {},
+    request: 'full',
+    wallTimeMs: 240_000,
+    killGraceMs: GRACE_MS,
+  })
+  const ran = slot.app('wait-gone', { epoch: generation.epoch, timeoutMs: 270_000 })
+  const result = parse(slot.app('read', { path: 'out/result.json' }).text)
+  const markers = slot.app('list', { path: 'out/scratch' }).names.filter((n) => n.startsWith('p11-'))
+  if (!(await restartedAfter(ctx, slot, before))) problems.push('P11: the worker was not restarted')
+
+  // The positive control, beside the new generation's PID 1 (silent: the go is still there).
+  slot.app('clear-out')
+  slot.app('mkdirs')
+  const forced = ctx.docker(
+    [
+      'exec',
+      '-e',
+      'HOME=/slot/out/scratch',
+      '-e',
+      'TMPDIR=/slot/out/scratch',
+      '-e',
+      'IMPORT_ATTEMPT_ROOT=/slot/out',
+      slot.worker,
+      '/opt/blender/blender',
+      '-b',
+      '--factory-startup',
+      '-y',
+      '/slot/in/input/model.blend',
+      '--python-expr',
+      'import bpy; bpy.context.scene.frame_set(1)',
+    ],
+    { timeout: 300_000 },
+  )
+  return p11Probe({
+    negative: { gone: ran.gone, status: ran.status, result, markers },
+    positive: {
+      exit: forced.code,
+      textBlock: parse(slot.app('read', { path: 'out/scratch/p11-text-block.json' }).text),
+      driver: parse(slot.app('read', { path: 'out/scratch/p11-driver.json' }).text),
+    },
+  })
 }

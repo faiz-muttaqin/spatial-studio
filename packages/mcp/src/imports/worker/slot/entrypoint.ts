@@ -151,7 +151,11 @@ const table = loadRoutes(args.routesFile)
 const TMPFS_MAGIC = 0x01021994
 const SYSTEM_MOUNTS =
   /^(\/|\/proc(\/.*)?|\/sys(\/.*)?|\/dev(\/.*)?|\/etc\/(hosts|hostname|resolv\.conf))$/
-/** Variables a worker container may carry. The application's are never among them. */
+/**
+ * Variables a worker container may carry. The application's are never among them.
+ * `UV_USE_IO_URING` is a libuv setting some runtimes add to emulated amd64 containers (OrbStack's
+ * Rosetta); it carries nothing of the application's.
+ */
 const ENVIRONMENT_ALLOWED = new Set([
   'PATH',
   'HOME',
@@ -160,6 +164,7 @@ const ENVIRONMENT_ALLOWED = new Set([
   'TERM',
   'NODE_VERSION',
   'YARN_VERSION',
+  'UV_USE_IO_URING',
 ])
 const RUNTIME_SOCKETS = [
   '/var/run/docker.sock',

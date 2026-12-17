@@ -854,7 +854,7 @@ async function runImageScenario(name, def, canary) {
     },
   }
   const { probes, notes, problems } = await def.run(ctx)
-  const assessed = assess(probes, notes, problems, def.probes)
+  const assessed = assess(probes, notes, problems, def.probes, def.mayBeNotRun)
   const { verdict, reason } = scenarioVerdict(def, assessed)
   return {
     name,

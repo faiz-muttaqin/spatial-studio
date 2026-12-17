@@ -7,10 +7,13 @@ added in its own pull request.
 
 ## The setting
 
-`PASCAL_IMPORT_CONVERSION` is off when unset. **Do not set it.** `conversionSetting()` itself
-refuses `enabled` (and anything but unset or `disabled`) with an error at start-up, because there is
-no runner to enable; the switch exists so that the real runner, once it exists, sits behind an
-explicit setting that is off by default.
+`PASCAL_IMPORT_CONVERSION` is off when unset. `selectRunner` returns the slot runner only when it
+is `enabled` **and** `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT` name the slot's two
+directories (both absolute, distinct). `enabled` without them keeps a refusing runner whose reason
+says so; off keeps `REFUSING_RUNNER`. A value it does not accept (anything but unset, `disabled` or
+`enabled`; one slot directory without the other; a relative path) stops start-up. **Enable it only
+once the worker image has passed the isolation gate with P11 on the VM and the Compose changes in
+DEPLOYMENT.md are applied.**
 
 A runner says whether it `converts`. The refusing runner does not, so the queue reserves no disk
 for its attempts.
@@ -74,12 +77,11 @@ its own for an untrusted converter, and a real runner must close both gaps:
   runner must enforce `wallTimeMs` by a means that does not depend on the supervisor (the sandbox's
   own limit, or the slot's restart). Housekeeping's abandoned-attempt grace relies on that bound.
 
-## Slot runner (`slot-runner.ts`, `slot/`): slot per worker, not selected
+## Slot runner (`slot-runner.ts`, `slot/`): slot per worker
 
 `createSlotRunner({ slot })` is the runner for the layout the owner chose on 2026-12-17 (converter
-contract §9.1, slot per worker). **Nothing selects it**: no setting names it and no start-up wires it.
-It and the worker image (`Dockerfile.import-worker`) exist so the isolation gate can run against the
-real thing; enabling conversion is a later change, after that gate passes on the VM.
+contract §9.1, slot per worker). The editor's worker selects it only when conversion is enabled and
+the slot is configured (above); otherwise jobs keep failing `isolation_unavailable`.
 
 A slot is two volumes that the worker container and the editor both mount:
 
@@ -131,12 +133,47 @@ the FIFO longer, and it dies with PID 1. The runner wipes and reuses the slot on
 
 The worker reports how the job ended (`exited`, `timeout`, `cancelled`, `no-route`, `refused`); the
 runner turns it into the exit the supervisor reads. A format the image has no converter for is exit
-127 with the reason in `logs/worker.log`. The image built from this PR has no converter at all.
+127 with the reason in `logs/worker.log`.
+
+## Blender adapter (`slot/blender/`)
+
+The image's one route: `.blend` under `auto`, Blender 5.0.1 from the official release (pinned by
+SHA-256), started with a fixed argument vector:
+
+    /opt/blender/blender -b --factory-startup -Y --offline-mode --threads 2 --python-exit-code 1
+        --python /opt/import-worker/blender/adapter.py
+
+Blender opens nothing from the command line. `adapter.py` checks the input in the contract's order
+(§4: contract major, manifest hash, exactly the manifest's files, each size and SHA-256, the source
+budgets), opens the primary file with scripts disabled (`-Y` and `use_scripts=False`), and exports
+one GLB (`output/model.glb`) with modifiers applied, Y up, no Draco, no cameras or lights.
+
+- **Units**: the exporter does not apply `scale_length`, so a root empty scaled by it does (rigs
+  included). `units.source` gives the file's system and metres per unit (or the person's
+  `sourceUnits`), and every correction is a normalization.
+- **Dependencies**: libraries and file images, resolved as Blender resolves them, against the
+  manifest only: `present`, `missing` or `outside-manifest`. Any but `present` makes the result
+  `review_required` and not eligible for publication.
+- **Coverage**: one entry per object type: in the output, expected non-visual (empties,
+  lattices) or reported dropped (cameras, lights, hair, point clouds, volumes, Grease Pencil).
+- **Warnings**: hidden objects included (or left out, with `hiddenObjects: exclude`), modifiers
+  applied, shape keys dropped where modifiers apply, Geometry Nodes instances, constraints, and
+  scripts the file holds that were not run. A `review` warning makes the result `review_required`.
+- **Budgets**: the GLB is measured with the admission check's own formulas (`blender-adapter.test.ts`
+  holds them equal to `inspectEmbeddedGlb`) against the profile's master budget; over any ceiling,
+  the file is deleted and the attempt fails `resource_budget_exceeded`. The contract's schema takes
+  positive figures only, so a dimension the file lacks is written as 1 and a warning names it.
+- **Result**: written last, atomically. An expected failure is a failed result and exit 0; anything
+  else is exit 1, recorded as `converter_crashed` with the logs.
+- `profiles.json` is `resolveProfile` for the named profiles, generated from core and held equal by a
+  test. No delivery tier, reduction or fidelity check is produced yet.
 
 Tests: `slot-runner.test.ts` runs the real entrypoint as a host process with a fake converter
-(`slot/test-support/`); `slot-image.test.ts` runs the real slot runner in an editor stand-in
-container against the image, with the Compose service's options, when `IMPORT_WORKER_IMAGE` names
-an image. The isolation probes are in `tools/import-isolation-gate` (`--import-worker-image`).
+(`slot/test-support/`); `blender-adapter.test.ts` holds the adapter's Python helpers to core (needs
+`python3`); `slot-image.test.ts` runs the real slot runner in an editor stand-in container against
+the image, with the Compose service's options, and converts synthetic .blend files the image's own
+Blender makes, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes, P11 included, are in
+`tools/import-isolation-gate` (`--import-worker-image`).
 
 ## Known limits
 

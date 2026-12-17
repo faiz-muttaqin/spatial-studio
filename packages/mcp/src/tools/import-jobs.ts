@@ -43,7 +43,7 @@ const TOKEN_MINUTES = IMPORT_LIMITS.uploadTokenTtlMs / 60_000
 const MAX_MIB = IMPORT_LIMITS.maxJobBytes / (1024 * 1024)
 
 const QUEUED =
-  'A queued job is processed only while the editor runs the import worker, and it stays `queued` without one, so do not wait on it for long. Conversion is not enabled yet: the worker ends a queued job `failed` with `isolation_unavailable`. A queued job cannot be cancelled here.'
+  'A queued job is processed only while the editor runs the import worker, and it stays `queued` without one, so do not wait on it for long. Conversion runs only where the deployment has enabled it; elsewhere the worker ends a queued job `failed` with `isolation_unavailable`. A queued job cannot be cancelled here.'
 
 const UPLOAD_FIELDS =
   "Per file: `uploadId`, `fileId`, `path`, `role`, `bytes`, `token` (the upload capability, shown only in this answer), `expiresAt`, `url` (the editor's PUT address; a path, with a `note`, when this server does not know the editor's address) and `curl` (a command that sends the file, for curl 7.76 or later; the capability is in its arguments, so local `ps` and shell history can show it until it is used or expires)."
