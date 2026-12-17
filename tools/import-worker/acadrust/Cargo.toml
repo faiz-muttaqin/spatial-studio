@@ -1,0 +1,26 @@
+[package]
+name = "acadrust-import"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Converts one DWG or DXF drawing to one GLB for the model import worker (route acadrust)."
+
+[[bin]]
+name = "acadrust-import"
+path = "src/main.rs"
+
+[dependencies]
+# MPL-2.0, at the revision the converter research measured (MODEL-IMPORT-BENCHMARK-FOLLOWUP.md).
+# Without the default `parallel` feature: one job runs per worker, and the worker's PID limit
+# counts threads.
+acadrust = { git = "https://github.com/hakanaktt/acadrust", rev = "a250a04e55413ada173b854286eb86e6812d3a50", default-features = false, features = ["export"] }
+# Already in acadrust's graph through `export`; used to read back the GLB and print the outcome.
+serde_json = "1"
+
+# acadrust's own release profile (fat LTO, one codegen unit) was OOM-killed at 3 to 7 GiB in the
+# research's capped build; these settings built it in 2.5 GiB.
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16

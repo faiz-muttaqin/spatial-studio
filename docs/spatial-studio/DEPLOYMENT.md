@@ -232,16 +232,23 @@ other two images:
     docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
 
 It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint, and
-Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for `.blend` files. It
+two converters: Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for
+`.blend` files, and acadrust with its adapter for `.dwg` and `.dxf` (below). It
 is linux/amd64 only, because Blender publishes no other Linux build, and about 1.6 GB unpacked (Blender
 is 1.2 GB of it; about 700 MB compressed). It runs as
 1000:1000, has no package manager, and its `node` is execute-only so that PID 1 cannot be traced by a
 converter of the same uid. The Debian libraries Blender links against come from the distribution at
 build time, unpinned beyond the base image.
 
+**acadrust.** The `acadrust-import` CLI (`tools/import-worker/acadrust`) is built in its own stage
+with Rust 1.100.1 (pinned by digest): the crates `Cargo.lock` names are fetched, then the build runs
+with no network. Only the binary (about 11 MB) reaches the image. On an arm64 Mac emulating amd64,
+the fetch took 51 s and the compile 4 min 41 s with two jobs; natively on arm64 the compile took
+2 min 13 s.
+
 **Licences (background, not legal advice).** The image combines MIT code with Blender, which is
 GPL-3.0-or-later, and its bundled libraries under their own licences (the texts are in
-`/opt/blender/license/`).
+`/opt/blender/license/`), and with acadrust, which is MPL-2.0.
 - Running Blender as a separate program, exchanging files with the application, is the arrangement
   the converter decision describes; it does not change the application's licence.
 - The adapter (`adapter.py`) runs inside Blender and uses its Python API. Blender's own licensing
@@ -252,6 +259,11 @@ GPL-3.0-or-later, and its bundled libraries under their own licences (the texts 
   to anyone, is: the GPL's conditions then apply to Blender (its licence texts and the offer of its
   corresponding source, which blender.org publishes per release). Ask the relevant adviser before
   an image leaves the VM.
+- acadrust's MPL-2.0 is a file-level copyleft on its own source files. The 74 other crates the
+  `acadrust-import` binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense, 0BSD or BSL-1.0
+  (one also Unicode-3.0), read from `cargo metadata` on 2026-12-17. If the image is ever given to
+  anyone, the MPL's conditions on acadrust's source (the pinned revision) come into play: ask the
+  relevant adviser first, as for Blender.
 
 **The service, for one slot.** Values for the contract's process maxima (§6); lower ones need a
 smaller `out` volume too, or the runner's `slot-bounded` check refuses the slot.

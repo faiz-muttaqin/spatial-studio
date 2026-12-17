@@ -1,6 +1,13 @@
 {
   "protocol": 1,
   "routes": {
+    "acadrust": {
+      "extensions": [".dwg", ".dxf"],
+      "argv": ["/usr/local/bin/node", "/opt/import-worker/acadrust/adapter.mjs"],
+      "env": {
+        "IMPORT_ACADRUST_CLI": "/opt/import-worker/acadrust/acadrust-import"
+      }
+    },
     "blender": {
       "extensions": [".blend"],
       "argv": [

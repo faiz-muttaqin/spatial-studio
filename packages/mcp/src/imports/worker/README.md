@@ -137,8 +137,8 @@ runner turns it into the exit the supervisor reads. A format the image has no co
 
 ## Blender adapter (`slot/blender/`)
 
-The image's one route: `.blend` under `auto`, Blender 5.0.1 from the official release (pinned by
-SHA-256), started with a fixed argument vector:
+The route for `.blend` under `auto`, Blender 5.0.1 from the official release (pinned by SHA-256),
+started with a fixed argument vector:
 
     /opt/blender/blender -b --factory-startup -Y --offline-mode --threads 2 --python-exit-code 1
         --python /opt/import-worker/blender/adapter.py
@@ -168,12 +168,51 @@ one GLB (`output/model.glb`) with modifiers applied, Y up, no Draco, no cameras 
 - `profiles.json` is `resolveProfile` for the named profiles, generated from core and held equal by a
   test. No delivery tier, reduction or fidelity check is produced yet.
 
+## acadrust adapter (`slot/acadrust/`)
+
+The route for `.dwg` and `.dxf` under `auto` (or `route: 'acadrust'`), started with a fixed argument
+vector:
+
+    /usr/local/bin/node /opt/import-worker/acadrust/adapter.mjs
+
+`adapter.ts` imports only Node built-ins, so the image bundles it with `main.ts`. It checks the input
+in the contract's order (§4), detects the format from the file's first bytes, refuses options the
+route does not offer (`hierarchy: 'flat'`, `hiddenObjects`), and runs the `acadrust-import` CLI
+(`tools/import-worker/acadrust`) once: the input and output paths, the format, the profile's master
+tessellation as a chord tolerance, the person's `sourceUnits` if stated, and every master ceiling.
+
+- **CLI**: acadrust 0.6.9 at the revision the converter research measured. It reads the drawing
+  strictly (a DXF that ends before its EOF marker is refused), writes one node per top-level
+  model-space entity with faces (`export_document_parts` and `assemble_glb`; hierarchy
+  `top-level-entities`, so blocks nested in an insert arrive as one node), measures the GLB with the
+  admission check's formulas and writes it only when every ceiling holds. Over one, it writes nothing
+  and the attempt fails `resource_budget_exceeded` naming each dimension; it never coarsens.
+- **Units**: `$INSUNITS`, or the person's `sourceUnits`. A drawing without units is read as
+  millimetres with a `review` warning. The unit scale, the Z-up to Y-up rotation and a non-zero
+  `$INSBASE` are listed as normalizations.
+- **Coverage**: every model-space entity, by acadrust's own kind: in the output; reported dropped
+  (skipped, or its fills dropped and counted); expected non-visual (lines, text, dimensions, flat
+  fills, inserts of blocks without surfaces); or unaccounted (a surface kind that wrote nothing and
+  was not reported, a kind acadrust does not decode, an external reference). Paper space is listed,
+  not converted.
+- **Dependencies**: each external reference is a `dwg-xref`, `present` when the manifest holds a file
+  of its name and `missing` otherwise. acadrust loads neither, so its insert is unaccounted and the
+  result is not eligible for publication.
+- **Failures**: neither DWG nor DXF, or a version acadrust does not read, is `unsupported_format`; a
+  drawing it cannot parse, or a panic, is `converter_crashed` with acadrust's message; no 3D faces is
+  `converter_output_invalid`; an OOM kill or the CPU limit is `resource_limit_exceeded`.
+- Not produced yet: delivery files (an `info` warning names the tier the profile asked for),
+  reductions and fidelity checks.
+
 Tests: `slot-runner.test.ts` runs the real entrypoint as a host process with a fake converter
 (`slot/test-support/`); `blender-adapter.test.ts` holds the adapter's Python helpers to core (needs
-`python3`); `slot-image.test.ts` runs the real slot runner in an editor stand-in container against
-the image, with the Compose service's options, and converts synthetic .blend files the image's own
-Blender makes, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes, P11 included, are in
-`tools/import-isolation-gate` (`--import-worker-image`).
+`python3`); `acadrust-adapter.test.ts` holds the acadrust adapter's numbers to core, checks its input
+checks and its mapping of every CLI outcome with a stand-in CLI, and admits the real CLI's output for
+the committed fixture (`tools/import-worker/acadrust/fixtures/`) with core's check;
+`slot-image.test.ts` runs the real slot runner in an editor stand-in container against the image,
+with the Compose service's options, and converts synthetic .blend files the image's own Blender
+makes and the acadrust fixtures, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes,
+P11 included, are in `tools/import-isolation-gate` (`--import-worker-image`).
 
 ## Known limits
 

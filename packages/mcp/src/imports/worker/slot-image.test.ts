@@ -8,13 +8,15 @@
  * It runs the protocol, a converter that succeeds, the wall time (the application's and the
  * worker's own, with the application gone), a cancel, and the Blender adapter on synthetic .blend
  * files made by the image's own Blender: units and hidden objects, and a file whose embedded
- * scripts only write a marker (they must not run). It runs none of the isolation gate's probes;
+ * scripts only write a marker (they must not run); and the acadrust adapter on the committed DXF
+ * and DWG fixtures, a truncated drawing, a file that is not one and a drawing over the master
+ * primitive ceiling. It runs none of the isolation gate's probes;
  * those belong to `tools/import-isolation-gate`. Everything it creates carries a label and is
  * removed at the end. The image is linux/amd64 (Blender publishes no Linux arm64 build).
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -295,6 +297,147 @@ describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
     expect(run.outcome).toMatchObject({ status: 'failed', code: 'unsupported_format' })
   })
 
+  /** The committed fixtures, as the driver container sees the repository. */
+  const ACADRUST = '/repo/tools/import-worker/acadrust/fixtures'
+
+  /** A drawing written for one test into the fixtures folder the driver mounts at /fixtures. */
+  function writeFixture(name: string, data: string | Buffer) {
+    fixtures ??= mkdtempSync(join(tmpdir(), 'import-slot-fixtures-'))
+    writeFileSync(join(fixtures, name), data)
+    return `/fixtures/${name}`
+  }
+
+  /** The 3DFACE box and MESH pyramid of box-and-mesh.dxf, as the route reports and writes it. */
+  function expectBoxAndMesh(run: ReturnType<typeof drive>) {
+    expect(run.outcome).toMatchObject({ status: 'review_ready', route: 'acadrust' })
+    expect(run.outcome.files).toContain('output/model.glb')
+    expect(run.result.status).toBe('succeeded')
+    const report = run.result.report
+    expect(report.hierarchy).toBe('top-level-entities')
+    expect(report.units.source).toEqual({
+      system: 'millimeters',
+      metresPerUnit: 0.001,
+      evidence: 'file-header',
+    })
+    expect(report.coverage).toEqual([
+      { kind: 'Face3D', count: 6, accounting: 'in-output' },
+      { kind: 'Mesh', count: 1, accounting: 'in-output' },
+    ])
+    expect(report.eligibleForPublication).toBe(true)
+    expect(report.converter.tools[0]).toMatchObject({
+      name: 'acadrust',
+      version: '0.6.9 (a250a04e55413ada173b854286eb86e6812d3a50)',
+    })
+    // The GLB passes the application's own admission check, with the CLI's own figures.
+    expect(run.glb.admission).toMatchObject({ ok: true, issues: [] })
+    for (const [key, value] of Object.entries(run.glb.admission.measured as Record<string, number>))
+      expect(report.budgets.measured[key], key).toBe(Math.max(1, value))
+    expect(run.glb.admission.measured).toMatchObject({
+      maxTriangles: 18,
+      maxNodes: 9,
+      maxPrimitives: 7,
+      maxMaterials: 2,
+    })
+    expect(run.glb.nodeNames).toEqual([
+      'drawing',
+      'Face3D 20',
+      'Face3D 21',
+      'Face3D 22',
+      'Face3D 23',
+      'Face3D 24',
+      'Face3D 25',
+      'Mesh 26',
+    ])
+  }
+
+  test('acadrust: a DXF with a 3DFACE box and a MESH converts to an admitted master', () => {
+    const run = drive(startSlot(IMAGE!, 'acadrust-dxf'), 'run-file', `${ACADRUST}/box-and-mesh.dxf`)
+    console.log(
+      `box-and-mesh.dxf: ${run.elapsedMs} ms; ${JSON.stringify(run.result?.report?.timing)}`,
+    )
+    expectBoxAndMesh(run)
+  })
+
+  test('acadrust: the same drawing as a DWG converts the same way', () => {
+    const run = drive(startSlot(IMAGE!, 'acadrust-dwg'), 'run-file', `${ACADRUST}/box-and-mesh.dwg`)
+    console.log(`box-and-mesh.dwg: ${run.elapsedMs} ms`)
+    expectBoxAndMesh(run)
+  })
+
+  test('acadrust: inserts, annotation and a 2D fill are each accounted for', () => {
+    const run = drive(
+      startSlot(IMAGE!, 'acadrust-coverage'),
+      'run-file',
+      `${ACADRUST}/coverage.dxf`,
+    )
+    expect(run.outcome).toMatchObject({ status: 'review_ready', route: 'acadrust' })
+    const report = run.result.report
+    expect(report.units.source).toEqual({
+      system: 'inches',
+      metresPerUnit: 0.0254,
+      evidence: 'file-header',
+    })
+    expect(report.coverage).toEqual([
+      { kind: 'Face3D', count: 1, accounting: 'in-output' },
+      { kind: 'Insert', count: 1, accounting: 'expected-non-visual' },
+      { kind: 'Insert', count: 1, accounting: 'in-output' },
+      { kind: 'Line', count: 1, accounting: 'expected-non-visual' },
+      { kind: 'Solid', count: 1, accounting: 'reported-dropped' },
+      { kind: 'Text', count: 1, accounting: 'expected-non-visual' },
+    ])
+    expect(report.warnings).toContainEqual(
+      expect.objectContaining({ code: 'fills-dropped', severity: 'info' }),
+    )
+    // The table and its two nested legs are one node; the tile is the other.
+    expect(run.glb.admission.measured).toMatchObject({ maxTriangles: 8, maxNodes: 4 })
+  })
+
+  test('acadrust: a truncated drawing fails with acadrust’s reason and no output', () => {
+    const dxf = readFileSync(join(REPO, 'tools/import-worker/acadrust/fixtures/box-and-mesh.dxf'))
+    const run = drive(
+      startSlot(IMAGE!, 'acadrust-truncated'),
+      'run-file',
+      writeFixture('truncated.dxf', dxf.subarray(0, 900)),
+    )
+    expect(run.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
+    expect(run.outcome.detail).toContain('ended before the EOF marker')
+    expect(run.outcome.files).not.toContain('output/model.glb')
+  })
+
+  test('acadrust: a file that is not a drawing is unsupported_format', () => {
+    const run = drive(startSlot(IMAGE!, 'acadrust-not-dxf'), 'run', 'dxf')
+    expect(run.outcome).toMatchObject({ status: 'failed', code: 'unsupported_format' })
+  })
+
+  test('acadrust: a drawing over the master primitive ceiling is refused, not coarsened', () => {
+    const faces = Array.from({ length: 5001 }, (_, i) => {
+      const [x, y] = [(i % 100) * 20, Math.floor(i / 100) * 20]
+      const corners = [
+        [x, y],
+        [x + 10, y],
+        [x + 10, y + 10],
+        [x, y + 10],
+      ]
+        .map(([cx, cy], c) => `${10 + c}\n${cx}\n${20 + c}\n${cy}\n${30 + c}\n0`)
+        .join('\n')
+      return `0\n3DFACE\n5\n${(0x100 + i).toString(16).toUpperCase()}\n8\n0\n${corners}`
+    })
+    const dxf = ['0\nSECTION\n2\nENTITIES', ...faces, '0\nENDSEC\n0\nEOF\n'].join('\n')
+    const run = drive(
+      startSlot(IMAGE!, 'acadrust-budget'),
+      'run-file',
+      writeFixture('faces-5001.dxf', dxf),
+    )
+    console.log(`faces-5001.dxf: ${run.elapsedMs} ms`)
+    expect(run.outcome).toMatchObject({
+      status: 'failed',
+      code: 'resource_budget_exceeded',
+      detail: 'maxPrimitives: 5001 > 5000',
+    })
+    expect(run.outcome.files).not.toContain('output/model.glb')
+    expect(run.result.report.budgets.exceeded).toEqual(['maxPrimitives: 5001 > 5000'])
+  })
+
   test('the real image: every check passes, and a format with no converter ends with exit 127', () => {
     const slot = startSlot(IMAGE!, 'real')
     const report = drive(slot, 'ready')
@@ -306,10 +449,10 @@ describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
     for (const name of [...WORKER_SELF_CHECKS, ...SLOT_CHECKS, 'worker-ready'])
       expect(names).toContain(name)
     const before = restarts(slot)
-    const run = drive(slot, 'run', 'dwg')
+    const run = drive(slot, 'run', 'step')
     expect(run.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
     expect(run.outcome.detail).toContain('exit code 127')
-    expect(run['worker.log']).toContain('no converter for route auto (.dwg)')
+    expect(run['worker.log']).toContain('no converter for route auto (.step)')
     // The generation exited after its one job and the restart policy brought the next one.
     expect(restarts(slot)).toBeGreaterThan(before)
   })
