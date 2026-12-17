@@ -7,10 +7,16 @@
  *
  * Ownership and rules: docs/spatial-studio/IMPORT-PIPELINE-CONTRACT.md. This module moves jobs out
  * of `uploading` and `validating` only.
+ *
+ * Every state change is a guarded update, so several processes on one database stay consistent.
+ * Bodies are meant to arrive at one process (the editor): a partial file sits at one path per file,
+ * so two live receivers of one file in different processes could disturb each other's bytes. The
+ * handoff reads every source file back and checks its SHA-256, so wrong bytes fail the job rather
+ * than reach the queue.
  */
 import { createHash } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { chmod, mkdir, open, rename, rm, stat, statfs } from 'node:fs/promises'
+import { createReadStream, existsSync, mkdirSync } from 'node:fs'
+import { chmod, mkdir, open, rename, rm, rmdir, stat, statfs } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { randomId } from '@pascal-app/core'
 import {
@@ -47,6 +53,8 @@ export const DEFAULT_DISK_RESERVE_BYTES = 64 * MiB
 export const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 /** At most this often a receiver records its progress, which also keeps its job from expiring. */
 const PROGRESS_INTERVAL_MS = 1_000
+/** How often `recover()` runs while the store is open. */
+export const DEFAULT_SWEEP_INTERVAL_MS = 60_000
 /** A parse bound only: the job limit is `IMPORT_LIMITS.maxFilesPerJob`, reported on its own. */
 const MAX_DECLARED_FILES = 1024
 
@@ -190,6 +198,8 @@ export interface ImportUploadStoreOptions {
   diskReserveBytes?: number
   freeBytes?: (directory: string) => Promise<number>
   openSink?: (path: string) => Promise<UploadSink>
+  /** How often `recover()` runs while open; 0 runs it only on open. */
+  sweepIntervalMs?: number
 }
 
 /** Thrown inside a receive to stop it with a known code. */
@@ -255,6 +265,10 @@ export class ImportUploadStore {
   >()
   /** Bytes promised to bodies still arriving, so two receivers cannot spend the same free space. */
   private reservedBytes = 0
+  /** Jobs this process is validating now, so a sweep does not start the same work twice. */
+  private readonly validating = new Set<string>()
+  private sweep: ReturnType<typeof setInterval> | null = null
+  private recovering: Promise<void> | null = null
   private readonly now: () => number
   private readonly idleTimeoutMs: number
   private readonly diskReserveBytes: number
@@ -273,23 +287,41 @@ export class ImportUploadStore {
     this.openSink = options.openSink ?? openFileSink
   }
 
-  /** Opens the existing database (WAL, busy timeout) and finishes any handoff a crash left. */
+  /**
+   * Opens the existing database (WAL, busy timeout) and finishes what a crash left; then
+   * `recover()` runs again every `sweepIntervalMs`, so a handoff the database refused, or a
+   * receiver that went silent, is dealt with without a restart.
+   */
   static async open(options: ImportUploadStoreOptions = {}): Promise<ImportUploadStore> {
     const databasePath = options.databasePath ?? resolveDefaultDatabasePath(options.env)
     mkdirSync(dirname(databasePath), { recursive: true })
     const db = await openSqliteDatabase(databasePath)
-    db.exec('PRAGMA foreign_keys = ON')
-    db.exec('PRAGMA journal_mode = WAL')
-    db.exec('PRAGMA busy_timeout = 5000')
-    migrateImportTables(db)
-    const root = importsRoot(databasePath)
-    mkdirSync(root, { recursive: true })
-    const store = new ImportUploadStore(db, root, options)
-    await store.recover()
-    return store
+    try {
+      db.exec('PRAGMA foreign_keys = ON')
+      db.exec('PRAGMA journal_mode = WAL')
+      db.exec('PRAGMA busy_timeout = 5000')
+      migrateImportTables(db)
+      const root = importsRoot(databasePath)
+      mkdirSync(root, { recursive: true })
+      const store = new ImportUploadStore(db, root, options)
+      await store.recover()
+      const interval = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS
+      if (interval > 0) {
+        store.sweep = setInterval(() => {
+          store.recover().catch(ignore)
+        }, interval)
+        store.sweep.unref?.()
+      }
+      return store
+    } catch (error) {
+      db.close()
+      throw error
+    }
   }
 
   close(): void {
+    if (this.sweep) clearInterval(this.sweep)
+    this.sweep = null
     for (const { controller } of this.active.values())
       controller.abort(new UploadAbort('job_not_uploading'))
     this.db.close()
@@ -479,15 +511,24 @@ export class ImportUploadStore {
     if (free - this.reservedBytes < session.max_bytes + this.diskReserveBytes)
       return refuse('insufficient_storage')
     const claimedAt = this.now()
-    const claimed =
-      this.db
-        .query(
-          `UPDATE import_upload_sessions SET state = 'receiving', updated_at = ?
-           WHERE id = ? AND state = 'open' AND expires_at > ?
-             AND EXISTS (SELECT 1 FROM import_jobs j
-                         WHERE j.id = import_upload_sessions.job_id AND j.state = 'uploading')`,
-        )
-        .run(claimedAt, uploadId, claimedAt).changes === 1
+    let claimed: boolean
+    try {
+      claimed = this.transaction(() => {
+        const changed =
+          this.db
+            .query(
+              `UPDATE import_upload_sessions SET state = 'receiving', updated_at = ?
+               WHERE id = ? AND state = 'open' AND expires_at > ?
+                 AND EXISTS (SELECT 1 FROM import_jobs j
+                             WHERE j.id = import_upload_sessions.job_id AND j.state = 'uploading')`,
+            )
+            .run(claimedAt, uploadId, claimedAt).changes === 1
+        if (changed) this.extendJob(session.job_id, claimedAt + IMPORT_LIMITS.uploadTokenTtlMs)
+        return changed
+      })
+    } catch {
+      return refuse('write_failed')
+    }
     // Another request moved the session while free space was measured. Nothing has been read,
     // so answer from its new state; a session never returns to `open`, so this happens once.
     if (!claimed) {
@@ -499,12 +540,11 @@ export class ImportUploadStore {
     const controller = new AbortController()
     this.active.set(uploadId, { jobId: session.job_id, fileId: session.file_id, controller })
     try {
-      this.extendJob(session.job_id, claimedAt + IMPORT_LIMITS.uploadTokenTtlMs)
       const received = await this.stream(session, body, options.signal, controller.signal)
       if (!received.ok) return received
-      // The file is stored whatever happens next; a handoff the database refused now is
-      // finished by `recover()` on the next open.
-      if (received.remaining === 0) await this.handOff(session.job_id).catch(ignore)
+      // The file is stored whatever happens next; a validation the database refused now is
+      // finished by the next `recover()`.
+      if (received.validate) await this.validate(session.job_id).catch(ignore)
       const job = this.db
         .query(`SELECT state FROM import_jobs WHERE id = ?`)
         .get(session.job_id) as {
@@ -532,7 +572,7 @@ export class ImportUploadStore {
     body: ReadableStream<Uint8Array> | null,
     clientSignal: AbortSignal | undefined,
     cancelSignal: AbortSignal,
-  ): Promise<{ ok: true; bytes: number; sha256: string; remaining: number } | UploadFailure> {
+  ): Promise<{ ok: true; bytes: number; sha256: string; validate: boolean } | UploadFailure> {
     const { id: uploadId, job_id: jobId, file_id: fileId, max_bytes: limit } = session
     const staging = stagingPath(this.root, jobId, fileId)
     const source = sourcePath(this.root, jobId, fileId)
@@ -545,7 +585,10 @@ export class ImportUploadStore {
     try {
       await mkdir(dirname(staging), { recursive: true })
       await mkdir(dirname(source), { recursive: true })
+      throwIfAborted(signal)
       sink = await this.openStaging(staging)
+      // A cancel that landed while the folders were made must not leave them behind.
+      throwIfAborted(signal)
       let lastProgress = this.now()
       while (reader) {
         const next = await readChunk(reader, this.idleTimeoutMs, signal)
@@ -558,7 +601,9 @@ export class ImportUploadStore {
         const now = this.now()
         if (now - lastProgress >= PROGRESS_INTERVAL_MS) {
           lastProgress = now
-          this.recordProgress(uploadId, jobId, received, now)
+          // Cancelled, or given up as dead, by another process: stop reading.
+          if (!this.recordProgress(uploadId, jobId, received, now))
+            throw new UploadAbort('upload_closed')
         }
       }
       if (received !== limit) throw new UploadAbort('length_mismatch')
@@ -574,7 +619,7 @@ export class ImportUploadStore {
       await syncDirectory(dirname(source))
 
       const now = this.now()
-      const remaining = this.transaction(() => {
+      const lastFile = this.transaction((): boolean | null => {
         const current = this.session(uploadId)
         if (current?.state !== 'receiving' || current.job_state !== 'uploading') return null
         this.db
@@ -596,11 +641,13 @@ export class ImportUploadStore {
              WHERE job_id = ? AND ${USER_ROLES} AND state <> 'present'`,
           )
           .get(jobId) as { n: number }
-        return row.n
+        // The last file: the move to `validating` commits with it, so no job is ever left with
+        // every file present and still `uploading`. Exactly one receiver sees n === 0.
+        return row.n === 0 && transitionJob(this.db, jobId, 'uploading', 'validating', now)
       })
       // Cancelled (or expired) while the body was arriving: the bytes are not wanted.
-      if (remaining === null) throw new UploadAbort('job_not_uploading')
-      return { ok: true, bytes: received, sha256, remaining }
+      if (lastFile === null) throw new UploadAbort('job_not_uploading')
+      return { ok: true, bytes: received, sha256, validate: lastFile }
     } catch (error) {
       await sink?.close().catch(ignore)
       await rm(staging, { force: true }).catch(ignore)
@@ -612,6 +659,10 @@ export class ImportUploadStore {
            WHERE id = ? AND state = 'receiving'`,
         )
         .run(received, this.now(), uploadId)
+      const job = this.db.query(`SELECT state FROM import_jobs WHERE id = ?`).get(jobId) as {
+        state: JobState
+      } | null
+      if (job?.state !== 'uploading') await removeEmptyFolders(this.root, jobId)
       return failure(failureCode(error))
     }
   }
@@ -627,25 +678,36 @@ export class ImportUploadStore {
     }
   }
 
-  private recordProgress(uploadId: string, jobId: string, received: number, now: number): void {
-    this.db
+  /** False when the session is no longer this receiver's. */
+  private recordProgress(uploadId: string, jobId: string, received: number, now: number): boolean {
+    const changed = this.db
       .query(
         `UPDATE import_upload_sessions SET received_bytes = ?, updated_at = ?
          WHERE id = ? AND state = 'receiving'`,
       )
-      .run(received, now, uploadId)
+      .run(received, now, uploadId).changes
+    if (changed !== 1) return false
     this.extendJob(jobId, now + IMPORT_LIMITS.uploadTokenTtlMs)
+    return true
   }
 
   // ------------------------------------------------------------ handoff
 
-  /** Every file is present: verify, build the manifest and queue the job, exactly once. */
-  private async handOff(jobId: string): Promise<void> {
-    if (!transitionJob(this.db, jobId, 'uploading', 'validating', this.now())) return
-    await this.validate(jobId)
+  /**
+   * Every file is present and the job is `validating`: check the files on disk again, build the
+   * manifest and queue the job. Guarded moves make a repeat harmless.
+   */
+  private async validate(jobId: string): Promise<void> {
+    if (this.validating.has(jobId)) return
+    this.validating.add(jobId)
+    try {
+      await this.validateOnce(jobId)
+    } finally {
+      this.validating.delete(jobId)
+    }
   }
 
-  private async validate(jobId: string): Promise<void> {
+  private async validateOnce(jobId: string): Promise<void> {
     let manifest: SourceManifest
     try {
       manifest = await this.buildManifest(jobId)
@@ -682,8 +744,12 @@ export class ImportUploadStore {
     for (const file of files) {
       if (file.state !== 'present' || file.sha256 === null)
         throw new HandoffProblem('manifest_mismatch', `file ${file.id} is not verified`)
-      const info = await stat(sourcePath(this.root, jobId, file.id)).catch(() => null)
+      const path = sourcePath(this.root, jobId, file.id)
+      const info = await stat(path).catch(() => null)
       if (!info?.isFile() || info.size !== file.bytes)
+        throw new HandoffProblem('manifest_mismatch', `file ${file.id} does not match its record`)
+      // Read back what is on disk: the manifest describes these bytes, not the upload's report.
+      if ((await hashFile(path).catch(() => null)) !== file.sha256)
         throw new HandoffProblem('manifest_mismatch', `file ${file.id} does not match its record`)
       entries.push({
         path: file.manifest_path,
@@ -696,11 +762,22 @@ export class ImportUploadStore {
   }
 
   /**
-   * Finishes what a crash interrupted: receivers that stopped reporting belong to a process that
-   * is gone, and a job whose files are all present but which never reached the queue is handed
-   * over now. Every move is guarded, so running this beside a live receiver is safe.
+   * Finishes what a crash or a refused write left, on open and then on every sweep:
+   * - a receiver that stopped reporting belongs to a process that is gone: its session fails and
+   *   its partial file goes;
+   * - a job left in `validating` is validated again;
+   * - a job this module cancelled has its folders removed if removing them failed before.
+   * Every move is guarded, so running this beside live receivers is safe. One run at a time.
    */
-  async recover(): Promise<void> {
+  recover(): Promise<void> {
+    if (!this.recovering)
+      this.recovering = this.recoverOnce().finally(() => {
+        this.recovering = null
+      })
+    return this.recovering
+  }
+
+  private async recoverOnce(): Promise<void> {
     const now = this.now()
     const dead = this.db
       .query(
@@ -723,16 +800,21 @@ export class ImportUploadStore {
       .query(`SELECT id FROM import_jobs WHERE state = 'validating'`)
       .all() as { id: string }[]
     for (const { id } of validating) await this.validate(id)
-    const complete = this.db
+    for (const { id } of this.cancelledHere())
+      if (existsSync(jobDir(this.root, id))) await removeUploadFolders(this.root, id)
+  }
+
+  /** Cancelled jobs whose files this module deleted, which makes their folders its to remove. */
+  private cancelledHere(jobId?: string): { id: string }[] {
+    return this.db
       .query(
         `SELECT j.id FROM import_jobs j
-         WHERE j.state = 'uploading'
+         WHERE j.state = 'cancelled' ${jobId ? 'AND j.id = ?' : ''}
            AND EXISTS (SELECT 1 FROM import_files f WHERE f.job_id = j.id AND f.${USER_ROLES})
            AND NOT EXISTS (SELECT 1 FROM import_files f
-                           WHERE f.job_id = j.id AND f.${USER_ROLES} AND f.state <> 'present')`,
+                           WHERE f.job_id = j.id AND f.${USER_ROLES} AND f.state <> 'deleted')`,
       )
-      .all() as { id: string }[]
-    for (const { id } of complete) await this.handOff(id)
+      .all(...(jobId ? [jobId] : [])) as { id: string }[]
   }
 
   // ------------------------------------------------------------ read and cancel
@@ -811,7 +893,11 @@ export class ImportUploadStore {
         state: JobState
       } | null
       if (!job) return failure('not_found')
-      if (job.state === 'cancelled') return { ok: true, job: { id: jobId, state: 'cancelled' } }
+      if (job.state === 'cancelled') {
+        // A repeat also finishes a removal that failed the first time.
+        if (this.cancelledHere(jobId).length > 0) await removeUploadFolders(this.root, jobId)
+        return { ok: true, job: { id: jobId, state: 'cancelled' } }
+      }
       if (job.state !== 'uploading' && job.state !== 'validating')
         return failure('not_cancellable', job.state)
       const from = job.state
@@ -836,7 +922,7 @@ export class ImportUploadStore {
       if (!moved) continue
       for (const { jobId: owner, controller } of this.active.values())
         if (owner === jobId) controller.abort(new UploadAbort('job_not_uploading'))
-      await rm(jobDir(this.root, jobId), { recursive: true, force: true })
+      await removeUploadFolders(this.root, jobId)
       return { ok: true, job: { id: jobId, state: 'cancelled' } }
     }
   }
@@ -979,6 +1065,31 @@ function failureCode(error: unknown): UploadErrorCode {
   const code = (error as NodeJS.ErrnoException | null)?.code
   if (code === 'ENOSPC' || code === 'EDQUOT') return 'insufficient_storage'
   return 'write_failed'
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted)
+    throw signal.reason instanceof UploadAbort ? signal.reason : new UploadAbort('aborted')
+}
+
+async function hashFile(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+/** This module's folders of a job: `staging/` and `source/`, then the job folder if empty. */
+async function removeUploadFolders(root: string, jobId: string): Promise<void> {
+  const job = jobDir(root, jobId)
+  await rm(`${job}/staging`, { recursive: true, force: true })
+  await rm(`${job}/source`, { recursive: true, force: true })
+  await rmdir(job).catch(ignore)
+}
+
+/** Folders a late receiver made again after its job left `uploading`; only empty ones go. */
+async function removeEmptyFolders(root: string, jobId: string): Promise<void> {
+  const job = jobDir(root, jobId)
+  for (const folder of [`${job}/staging`, `${job}/source`, job]) await rmdir(folder).catch(ignore)
 }
 
 /** Makes a rename durable. Some filesystems cannot sync a directory; the rename stands anyway. */

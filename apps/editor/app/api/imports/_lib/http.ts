@@ -58,9 +58,12 @@ export const withUploadUrl = (upload: IssuedUpload) => ({
   url: `/api/imports/uploads/${upload.uploadId}`,
 })
 
-/** `Authorization: Bearer <token>` only; a capability is never read from a query or a cookie. */
+/**
+ * `Authorization: Bearer <token>` only (the scheme in any case, as RFC 7235 has it); a capability
+ * is never read from a query or a cookie.
+ */
 export function bearerToken(request: Request): string | null {
-  const match = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(request.headers.get('authorization') ?? '')
+  const match = /^Bearer ([A-Za-z0-9_-]{1,128})$/i.exec(request.headers.get('authorization') ?? '')
   return match?.[1] ?? null
 }
 

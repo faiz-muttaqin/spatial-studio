@@ -118,6 +118,7 @@ Status: the editor has the routes (model import phase 2). Nothing on the VM chan
 - A body is written to `staging/` while it arrives and counted and hashed as it goes. It moves to `source/` only once it matches its declaration.
 - A body is refused unless at least 64 MiB of free space would remain after it (`statfs` on the volume, less what other bodies in flight have reserved).
 - A body that sends nothing for 60 s is dropped.
+- While the editor runs, a sweep each minute fails uploads whose receiver went silent for over two minutes (for example across a restart) and finishes any handoff the database refused. A client whose upload was cut by a restart can get a new capability about two minutes later.
 
 **Inside the editor.** The editor streams the body. Its proxy matcher skips `/api/imports/uploads/`, because Next reads the whole body into memory before the route runs whenever its proxy runs, and cuts it at `proxyClientMaxBodySize`.
 
@@ -150,6 +151,7 @@ How it works:
 - `client_max_body_size 17m` matches the 16 MiB limit plus headroom, as `proxyClientMaxBodySize` does. A declared length over it is refused by Nginx before any bytes are sent on.
 - The two 60 s timeouts match the editor's idle timeout.
 - It sends no `X-Forwarded-For`, like the live block. That header goes together with `PASCAL_TRUSTED_PROXY_HOPS` (see above), and the upload route does not use a client address.
+- Node's own `requestTimeout` (300 s by default; `next start` does not change it) still ends any request that takes longer as a whole. Once bodies stream through, a 16 MiB file therefore needs at least about 56 KB/s (about 450 kbit/s). Slower clients are cut off and must retry with a new capability.
 
 To apply it, run `sudo nginx -t && sudo systemctl reload nginx`. Then check it: a `PUT` with an empty body and no `Authorization` header should get `401` with `{"error":"unauthorized"}` from the editor:
 

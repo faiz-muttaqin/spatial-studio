@@ -99,9 +99,10 @@ function putRequest(
   token: string | null,
   stream: ReadableStream<Uint8Array>,
   length?: number,
+  scheme = 'Bearer',
 ) {
   const headers: Record<string, string> = { host: 'pascal.example' }
-  if (token !== null) headers.authorization = `Bearer ${token}`
+  if (token !== null) headers.authorization = `${scheme} ${token}`
   if (length !== undefined) headers['content-length'] = String(length)
   return new Request(`${ORIGIN}${url}`, {
     method: 'PUT',
@@ -126,9 +127,14 @@ async function declare(files: { path: string; role: string; bytes: number; sha25
   return (await response.json()) as Created
 }
 
-const put = (upload: Created['uploads'][number], bytes: Uint8Array, token = upload.token) =>
+const put = (
+  upload: Created['uploads'][number],
+  bytes: Uint8Array,
+  token = upload.token,
+  scheme = 'Bearer',
+) =>
   uploadRoute.PUT(
-    putRequest(upload.url, token, body(bytes).stream, bytes.byteLength),
+    putRequest(upload.url, token, body(bytes).stream, bytes.byteLength, scheme),
     params({ uploadId: upload.uploadId }),
   )
 
@@ -307,7 +313,8 @@ describe('uploading a file', () => {
       if (status === 401) expect(response.headers.get('www-authenticate')).toStartWith('Bearer')
       expect(feed.pulls).toBe(0)
     }
-    expect((await put(upload, model)).status).toBe(201)
+    // The scheme is case-insensitive.
+    expect((await put(upload, model, upload.token, 'bearer')).status).toBe(201)
   })
 
   test('answers 413 for a declared length over the limit without reading the body', async () => {

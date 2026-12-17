@@ -1,8 +1,18 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createManifest } from '@pascal-app/core/import-contract'
 import { openSqliteDatabase, type SqliteDatabase } from '../../storage/sqlite-driver'
 import { IMPORT_LIMITS, importsRoot, jobDir, sourcePath, stagingPath } from '../contract'
@@ -691,21 +701,34 @@ describe('disk space', () => {
 })
 
 describe('handoff and recovery', () => {
-  test('a crash after the last file but before the handoff is finished on the next open, once', async () => {
+  test('a validation that did not finish is completed by recover(), once', async () => {
     const store = await openStore()
     const model = bytesOf(4 * KiB)
     const created = await createJob(store, [file('model.blend', model)])
     expectOk(await put(store, created.uploads[0] as IssuedUpload, model))
     const queued = await jobRow(created.job.id)
-    // Roll the job back to where a crash between commit and handoff leaves it.
+    // Where a refused write after the last file leaves a job: validating, no hash yet.
     const db = await inspect()
     db.query(
-      `UPDATE import_jobs SET state = 'uploading', manifest_sha256 = NULL, version = 1 WHERE id = ?`,
+      `UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL, version = 2 WHERE id = ?`,
     ).run(created.job.id)
-    const reopened = await openStore()
+    await store.recover()
     expect(await jobRow(created.job.id)).toEqual(queued)
-    await reopened.recover()
+    await store.recover()
     expect(await jobRow(created.job.id)).toEqual(queued)
+  })
+
+  test('the sweep finishes a stuck validation without a restart', async () => {
+    const store = await openStore({ sweepIntervalMs: 40 })
+    const model = bytesOf(4 * KiB)
+    const created = await createJob(store, [file('model.blend', model)])
+    expectOk(await put(store, created.uploads[0] as IssuedUpload, model))
+    const { manifest_sha256 } = await jobRow(created.job.id)
+    ;(await inspect())
+      .query(`UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL WHERE id = ?`)
+      .run(created.job.id)
+    await sleep(200)
+    expect(await jobRow(created.job.id)).toMatchObject({ state: 'queued', manifest_sha256 })
   })
 
   test('a job left in validating is queued on the next open', async () => {
@@ -721,22 +744,29 @@ describe('handoff and recovery', () => {
     expect(await jobRow(created.job.id)).toMatchObject({ state: 'queued', manifest_sha256 })
   })
 
-  test('a source file that no longer matches its record fails the job with a code', async () => {
-    const store = await openStore()
-    const model = bytesOf(4 * KiB)
-    const created = await createJob(store, [file('model.blend', model)])
-    const upload = created.uploads[0] as IssuedUpload
-    expectOk(await put(store, upload, model))
-    rmSync(sourcePath(importsRoot(databasePath()), created.job.id, upload.fileId))
-    ;(await inspect())
-      .query(`UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL WHERE id = ?`)
-      .run(created.job.id)
-    await openStore()
-    expect(await jobRow(created.job.id)).toMatchObject({
-      state: 'failed',
-      manifest_sha256: null,
-      error_code: 'manifest_mismatch',
-    })
+  test('a source file missing or changed on disk fails the job with a code', async () => {
+    for (const damage of ['delete', 'rewrite'] as const) {
+      const store = await openStore()
+      const model = bytesOf(4 * KiB)
+      const created = await createJob(store, [file('model.blend', model)])
+      const upload = created.uploads[0] as IssuedUpload
+      expectOk(await put(store, upload, model))
+      const source = sourcePath(importsRoot(databasePath()), created.job.id, upload.fileId)
+      if (damage === 'delete') rmSync(source)
+      else {
+        // Same size, different bytes: only reading the file back catches it.
+        chmodSync(source, 0o644)
+        writeFileSync(source, bytesOf(4 * KiB, 99))
+      }
+      ;(await inspect())
+        .query(`UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL WHERE id = ?`)
+        .run(created.job.id)
+      await store.recover()
+      expect([damage, await jobRow(created.job.id)]).toMatchObject([
+        damage,
+        { state: 'failed', manifest_sha256: null, error_code: 'manifest_mismatch' },
+      ])
+    }
   })
 
   test('a receiver that died mid-body is failed on the next open and its partial removed', async () => {
@@ -791,6 +821,64 @@ describe('cancel', () => {
       ok: false,
       code: 'job_not_uploading',
     })
+  })
+
+  test('a cancel that lands while a receiver sets up leaves no folders behind', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const store = await openStore({
+      openSink: async (path) => {
+        await gate
+        // As a receiver whose folders were made after the cancel removed them.
+        mkdirSync(dirname(path), { recursive: true })
+        return openFileSink(path)
+      },
+    })
+    const model = bytesOf(8 * KiB)
+    const created = await createJob(store, [file('model.blend', model)])
+    const upload = created.uploads[0] as IssuedUpload
+    const body = feed(model)
+    const pending = store.receiveUpload(upload.uploadId, upload.token, body.stream)
+    await sleep(20)
+    expectOk(await store.cancelImportJob(created.job.id))
+    release()
+    expect(await pending).toMatchObject({ ok: false, code: 'job_not_uploading' })
+    expect(body.pulls).toBe(0)
+    expect(existsSync(jobDir(importsRoot(databasePath()), created.job.id))).toBe(false)
+  })
+
+  test('a cancel from another process stops a receiver at its next progress report', async () => {
+    let clock = Date.now()
+    // Every reading of this clock is two seconds on, so each chunk reports progress.
+    const a = await openStore({ now: () => (clock += 2000) })
+    const b = await openStore()
+    const model = bytesOf(256 * KiB)
+    const created = await createJob(a, [file('model.blend', model)])
+    const upload = created.uploads[0] as IssuedUpload
+    const body = feed(model, { chunk: 16 * KiB, delayMs: 15 })
+    const pending = a.receiveUpload(upload.uploadId, upload.token, body.stream)
+    await sleep(50)
+    expectOk(await b.cancelImportJob(created.job.id))
+    expect(await pending).toMatchObject({ ok: false, code: 'upload_closed' })
+    expect(body.pulls).toBeLessThan(16)
+    expect(existsSync(jobDir(importsRoot(databasePath()), created.job.id))).toBe(false)
+  })
+
+  test('a removal that failed is finished by a repeat cancel or by recover()', async () => {
+    const store = await openStore()
+    const model = bytesOf(1000)
+    for (const finish of ['cancel', 'recover'] as const) {
+      const created = await createJob(store, [file('model.blend', model)])
+      expectOk(await store.cancelImportJob(created.job.id))
+      const leftover = join(jobDir(importsRoot(databasePath()), created.job.id), 'source')
+      mkdirSync(leftover, { recursive: true })
+      writeFileSync(join(leftover, 'stray'), 'x')
+      if (finish === 'cancel') expectOk(await store.cancelImportJob(created.job.id))
+      else await store.recover()
+      expect([finish, existsSync(dirname(leftover))]).toEqual([finish, false])
+    }
   })
 
   test('a queued job is the queue’s to cancel', async () => {
