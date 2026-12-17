@@ -148,8 +148,8 @@ async function bundleMcpServer(
       // Whitespace only: the program stays the same token for token, so function and class
       // names stay as written for stack traces and for code that reads them.
       '--minify-whitespace',
-      // The picture host (`PASCAL_VIEW_CHROMIUM`) is a server feature: its browser driver stays out
-      // of the packed CLI, which never turns it on.
+      // The picture host's browser driver stays out of the packed CLI: with `PASCAL_VIEW_CHROMIUM`
+      // set there, `view_scene` answers `view_unavailable` because the driver cannot load.
       '--external',
       'playwright-core',
       '--define',

@@ -22,21 +22,24 @@ export type HeadlessSceneViewsOptions = {
 export function headlessSceneViews(options: HeadlessSceneViewsOptions): SceneViewHost {
   return {
     rendersSessionScene: true,
-    async capture({ pose, size, interior, presentation, lighting }) {
+    async capture({ pose, size, interior, presentation, lighting, signal }) {
       const scale = options.maxPx ? Math.min(1, options.maxPx / Math.max(size.w, size.h)) : 1
       const drawn = {
         w: Math.max(64, Math.round(size.w * scale)),
         h: Math.max(64, Math.round(size.h * scale)),
       }
       try {
-        const shot = await options.renderer.render({
-          scene: options.scene(),
-          pose,
-          size: drawn,
-          ...(interior ? { interior } : {}),
-          ...(presentation ? { presentation } : {}),
-          ...(lighting ? { lighting } : {}),
-        })
+        const shot = await options.renderer.render(
+          {
+            scene: options.scene(),
+            pose,
+            size: drawn,
+            ...(interior ? { interior } : {}),
+            ...(presentation ? { presentation } : {}),
+            ...(lighting ? { lighting } : {}),
+          },
+          signal,
+        )
         return {
           image: shot.png,
           mimeType: 'image/png',

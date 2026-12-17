@@ -54,6 +54,12 @@ export type ChromiumSceneRendererOptions = {
   timeoutMs?: number
   /** How long a page stays open between pictures (default 5 minutes). */
   idleMs?: number
+  /**
+   * How many pictures may wait behind the one being drawn (default 1). Past it a request is
+   * refused `view_busy` at once, so a client that retries after its own timeout cannot queue
+   * renders that starve other sessions.
+   */
+  maxQueue?: number
   /** Extra browser flags. */
   args?: string[]
   /**
@@ -70,7 +76,73 @@ export type ChromiumSceneRendererOptions = {
 const DEFAULT_TIMEOUT_MS = 120_000
 /** A page left unused this long is closed, freeing its memory; the next picture opens a new one. */
 const DEFAULT_IDLE_MS = 5 * 60_000
+const DEFAULT_MAX_QUEUE = 1
+/** Closing a page or the browser is given this long; a hung close is abandoned. */
+const CLOSE_MS = 10_000
 const LOADING_VIEWPORT = { width: 320, height: 200 }
+
+/**
+ * What Chromium inherits: the variables it needs to start and find fonts and a profile folder, and
+ * nothing else. The server's own environment holds its token and other secrets.
+ */
+const BROWSER_ENV_KEYS = [
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'LD_LIBRARY_PATH',
+  'FONTCONFIG_FILE',
+  'FONTCONFIG_PATH',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_RUNTIME_DIR',
+] as const
+
+export function browserEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const kept: Record<string, string> = {}
+  for (const key of BROWSER_ENV_KEYS) {
+    const value = env[key]
+    if (value !== undefined) kept[key] = value
+  }
+  return kept
+}
+
+/**
+ * The folder-relative file a request for an asset names, or null when it leaves the folder or is
+ * not a valid path (a bad percent escape throws in `decodeURIComponent`).
+ */
+export function assetFile(root: string, pathname: string): string | null {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  return contained(root, decoded)
+}
+
+/**
+ * The address on the configured assets origin a request is fetched from, or null when it would
+ * leave that origin. The origin is joined to the path as text: resolving the path against it
+ * would let a path such as `//host/x` replace the host.
+ */
+export function assetTarget(base: string, pathname: string, search: string): string | null {
+  let origin: string
+  try {
+    origin = new URL(base).origin
+  } catch {
+    return null
+  }
+  let target: URL
+  try {
+    target = new URL(`${origin}${pathname}${search}`)
+  } catch {
+    return null
+  }
+  return target.origin === origin ? target.href : null
+}
 
 /** Whether this container's process limit is too low for Chromium's usual process model. */
 function processLimitIsLow(): boolean {
@@ -123,9 +195,10 @@ export function createChromiumSceneRenderer(
         'view_unavailable',
         `The scene page is not built (no index.html in ${pageDir}): run the build of @spatial-studio/scene-view-page.`,
       )
-    const { chromium } = await import('playwright-core')
     try {
+      const { chromium } = await import('playwright-core')
       return await chromium.launch({
+        env: browserEnv(),
         ...(options.executablePath ? { executablePath: options.executablePath } : {}),
         chromiumSandbox: options.sandbox === true,
         args: [
@@ -164,15 +237,20 @@ export function createChromiumSceneRenderer(
   }
 
   async function serve(route: Route): Promise<void> {
-    const url = new URL(route.request().url())
-    if (url.origin === PAGE_ORIGIN) {
-      const file = contained(pageDir, url.pathname === '/' ? '/index.html' : url.pathname)
-      // The viewer resolves some asset paths against the page itself.
-      if (!file || !existsSync(file)) return serveAsset(route, url)
-      return fulfil(route, file)
+    // A throw out of a route handler is an unhandled rejection, which ends the server process.
+    try {
+      const url = new URL(route.request().url())
+      if (url.origin === PAGE_ORIGIN) {
+        const file = contained(pageDir, url.pathname === '/' ? '/index.html' : url.pathname)
+        // The viewer resolves some asset paths against the page itself.
+        if (!file || !existsSync(file)) return await serveAsset(route, url)
+        return await fulfil(route, file)
+      }
+      // Draco and Basis decoders, fonts and everything else on the network stay out.
+      await route.abort('blockedbyclient')
+    } catch {
+      await route.abort('failed').catch(() => {})
     }
-    // Draco and Basis decoders, fonts and everything else on the network stay out.
-    return route.abort('blockedbyclient')
   }
 
   async function serveAsset(route: Route, url: URL): Promise<void> {
@@ -187,25 +265,31 @@ export function createChromiumSceneRenderer(
       })
     }
     if (assetsDir) {
-      const file = contained(assetsDir, decodeURIComponent(url.pathname))
+      const file = assetFile(assetsDir, url.pathname)
       if (file) return fulfil(route, file)
     } else if (options.assetsUrl) {
-      const target = new URL(url.pathname + url.search, options.assetsUrl)
-      const response = await route.fetch({ url: target.href, maxRedirects: 0 }).catch(() => null)
-      if (response?.ok()) return route.fulfill({ response })
+      const target = assetTarget(options.assetsUrl, url.pathname, url.search)
+      if (target) {
+        const response = await route.fetch({ url: target, maxRedirects: 0 }).catch(() => null)
+        if (response?.ok()) return route.fulfill({ response })
+      }
     }
     return route.fulfill({ status: 404, body: 'not found' })
   }
 
   type Warm = { context: BrowserContext; page: Page; problems: string[] }
   let warm: Warm | undefined
+  /** Every context open, a warm-up in progress included, so closing reaches an abandoned one. */
+  const open = new Set<BrowserContext>()
   let idleTimer: ReturnType<typeof setTimeout> | undefined
 
   async function dropWarm(): Promise<void> {
-    const current = warm
     warm = undefined
     if (idleTimer) clearTimeout(idleTimer)
-    await current?.context.close().catch(() => {})
+    const closing = [...open]
+    open.clear()
+    // A context that is still warming up fails its own navigation when it is closed.
+    await bounded(Promise.all(closing.map((context) => context.close().catch(() => {}))), CLOSE_MS)
   }
 
   /** The page that draws, kept between pictures: its shaders are compiled, which costs most of a first picture. */
@@ -218,6 +302,7 @@ export function createChromiumSceneRenderer(
       deviceScaleFactor: 1,
       serviceWorkers: 'block',
     })
+    open.add(context)
     const problems: string[] = []
     const debug = process.env.PASCAL_VIEW_DEBUG === '1'
     try {
@@ -232,15 +317,22 @@ export function createChromiumSceneRenderer(
       await page.waitForFunction(
         () => (globalThis as unknown as { pascalRender?: PageApi }).pascalRender?.ready === true,
       )
+      // Dropped while it warmed up: it is already closed, and nothing may use it.
+      if (!open.has(context)) throw new Error('The page was closed while it started.')
       warm = { context, page, problems }
       return warm
     } catch (error) {
-      await context.close().catch(() => {})
+      open.delete(context)
+      await bounded(
+        context.close().catch(() => {}),
+        CLOSE_MS,
+      )
       throw error
     }
   }
 
   async function renderOnce(request: RenderRequest, signal?: AbortSignal): Promise<RenderResult> {
+    if (signal?.aborted) throw new RenderUnavailableError('view_failed', 'The view was cancelled.')
     let timer: ReturnType<typeof setTimeout> | undefined
     let problems: string[] = []
     try {
@@ -306,19 +398,67 @@ export function createChromiumSceneRenderer(
     }
   }
 
+  const maxQueue = Math.max(0, options.maxQueue ?? DEFAULT_MAX_QUEUE)
+  /** Pictures running or waiting. */
+  let queued = 0
+
   return {
     render(request, signal) {
+      if (queued > maxQueue)
+        return Promise.reject(
+          new RenderUnavailableError(
+            'view_busy',
+            'Another picture is being drawn and one is already waiting: wait for them, then ask again.',
+          ),
+        )
+      queued++
       const run = tail.then(() => renderOnce(request, signal))
-      tail = run.catch(() => {})
-      return run
+      const settled = run.then(
+        () => {},
+        () => {},
+      )
+      tail = settled
+      void settled.then(() => {
+        queued--
+      })
+      if (!signal) return run
+      // A caller that has given up is answered at once; its place in the queue frees when its turn
+      // comes and finds it cancelled.
+      return Promise.race([
+        run,
+        new Promise<never>((_, reject) => {
+          const stop = () =>
+            reject(new RenderUnavailableError('view_failed', 'The view was cancelled.'))
+          if (signal.aborted) stop()
+          else signal.addEventListener('abort', stop, { once: true })
+        }),
+      ])
     },
     async close() {
       await dropWarm()
       const current = browser
       browser = undefined
-      await (await current?.catch(() => undefined))?.close().catch(() => {})
+      await bounded(
+        (async () => {
+          await (await current?.catch(() => undefined))?.close().catch(() => {})
+        })(),
+        CLOSE_MS,
+      )
     },
   }
+}
+
+/** `promise`, or nothing after `ms`: a close that hangs must not hold the caller. */
+async function bounded(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    promise,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms)
+      timer.unref?.()
+    }),
+  ])
+  if (timer) clearTimeout(timer)
 }
 
 /** `path` under `root`, or null when it leaves it. */

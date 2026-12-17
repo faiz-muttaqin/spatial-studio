@@ -85,12 +85,18 @@ async function session(renderer: SceneRenderer, maxPx?: number) {
 const json = (content: Content[]) =>
   JSON.parse(content.find((part) => part.type === 'text')!.text!) as Record<string, unknown>
 
-function recordingRenderer(): SceneRenderer & { requests: RenderRequest[] } {
+function recordingRenderer(): SceneRenderer & {
+  requests: RenderRequest[]
+  signals: (AbortSignal | undefined)[]
+} {
   const requests: RenderRequest[] = []
+  const signals: (AbortSignal | undefined)[] = []
   return {
     requests,
-    render: async (request) => {
+    signals,
+    render: async (request, signal) => {
       requests.push(request)
+      signals.push(signal)
       return { png: PNG, width: request.size.w, height: request.size.h }
     },
     close: async () => {},
@@ -124,6 +130,17 @@ describe('view_scene with a headless renderer', () => {
           (node) => (node as { type: string }).type === 'wall',
         ),
       ).toHaveLength(5)
+    } finally {
+      await view.close()
+    }
+  })
+
+  test('the abort signal of the call reaches the renderer, so a cancelled call stops drawing', async () => {
+    const renderer = recordingRenderer()
+    const view = await session(renderer)
+    try {
+      await view.call({})
+      expect(renderer.signals[0]).toBeInstanceOf(AbortSignal)
     } finally {
       await view.close()
     }

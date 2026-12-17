@@ -50,6 +50,8 @@ export type SceneViewHost = {
     presentation?: SceneViewPresentation
     /** The light to render it in; the scene's own when absent. */
     lighting?: SceneViewLighting
+    /** Aborted when the client gives up on the call: a host that can stops drawing. */
+    signal?: AbortSignal
   }): Promise<SceneViewCapture>
   /** Crops the reference photo to a region; without it a view with a photo is refused. */
   crop?(
@@ -70,7 +72,7 @@ export function registerViewScene(
       inputSchema: z.object(viewSceneTool.input),
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
     },
-    async (input) => {
+    async (input, context) => {
       try {
         if (!views)
           refuse(
@@ -98,6 +100,7 @@ export function registerViewScene(
             ...(interior ? { interior } : {}),
             ...(presentation ? { presentation } : {}),
             ...(lighting ? { lighting } : {}),
+            signal: context.mcpReq.signal,
           }),
           crop ? views!.crop!(crop) : undefined,
         ])

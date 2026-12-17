@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtemp } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import room from './__fixtures__/room.json'
+import { assetFile, assetTarget, browserEnv } from './chromium'
 import { chromiumFromEnv, createChromiumSceneRenderer, RenderUnavailableError } from './index'
 
 // The drawing tests need a Chromium: CI's viewer lane names the runner's Chrome in
@@ -64,6 +66,125 @@ describe('createChromiumSceneRenderer refusals', () => {
   })
 })
 
+describe('asset requests', () => {
+  test('a path with a bad percent escape names no file, instead of throwing', () => {
+    expect(assetFile('/srv/assets', '/items/%zz/x.png')).toBeNull()
+    expect(assetFile('/srv/assets', '/items/%E0%A4%A/x.png')).toBeNull()
+  })
+
+  test('a path stays inside the assets folder', () => {
+    expect(assetFile('/srv/assets', '/items/door/model.glb')).toBe(
+      '/srv/assets/items/door/model.glb',
+    )
+    expect(assetFile('/srv/assets', '/items/%2e%2e/%2e%2e/etc/passwd')).toBeNull()
+    expect(assetFile('/srv/assets', '/../../etc/passwd')).toBeNull()
+  })
+
+  test('a request cannot move the fetch to another host', () => {
+    const base = 'http://editor.internal:3000'
+    expect(assetTarget(base, '/material/a.ktx2', '?v=1')).toBe(
+      'http://editor.internal:3000/material/a.ktx2?v=1',
+    )
+    // A path that begins with two slashes is a path on the configured host, never a host.
+    for (const pathname of [
+      '//127.0.0.1:9/probe.png',
+      '/.//127.0.0.1:9/probe.png',
+      '//evil.test/x',
+    ]) {
+      const target = assetTarget(base, pathname, '')
+      expect(target === null || new URL(target).origin === base).toBe(true)
+      if (target) expect(new URL(target).hostname).toBe('editor.internal')
+    }
+    expect(assetTarget('not a url', '/x', '')).toBeNull()
+  })
+})
+
+describe('browserEnv', () => {
+  test('keeps what Chromium needs and drops the server secrets', () => {
+    const env = browserEnv({
+      PATH: '/usr/bin',
+      HOME: '/tmp',
+      LANG: 'C.UTF-8',
+      PASCAL_MCP_HTTP_TOKEN: 'secret',
+      PASCAL_ADMIN_PASSWORD: 'secret',
+      NODE_OPTIONS: '--inspect',
+    })
+    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/tmp', LANG: 'C.UTF-8' })
+  })
+})
+
+describe('a renderer started with a stand-in browser', () => {
+  /** A page folder the driver accepts, and a "browser" that records what it was given and quits. */
+  async function standIn() {
+    const dir = await mkdtemp(join(tmpdir(), 'scene-view-'))
+    await writeFile(join(dir, 'index.html'), '<!doctype html>')
+    const record = join(dir, 'env.txt')
+    const binary = join(dir, 'browser.sh')
+    await writeFile(binary, `#!/bin/sh\nenv > "${record}"\nexit 1\n`)
+    await chmod(binary, 0o755)
+    return { dir, record, binary }
+  }
+
+  const request = {
+    scene,
+    pose: { projection: 'perspective', position: [6, 5, 6], target: [0, 1, 0], fov: 45 },
+    size: { w: 320, h: 200 },
+  } as const
+
+  test('the browser does not inherit the server environment', async () => {
+    const { dir, record, binary } = await standIn()
+    const before = process.env.PASCAL_MCP_HTTP_TOKEN
+    process.env.PASCAL_MCP_HTTP_TOKEN = 'a-token-the-browser-must-not-see'
+    const renderer = createChromiumSceneRenderer({ pageDir: dir, executablePath: binary })
+    try {
+      await refusal(renderer.render(request))
+      const seen = await readFile(record, 'utf8')
+      expect(seen).toContain('PATH=')
+      expect(seen).not.toContain('PASCAL_MCP_HTTP_TOKEN')
+      expect(seen).not.toContain('a-token-the-browser-must-not-see')
+    } finally {
+      if (before === undefined) delete process.env.PASCAL_MCP_HTTP_TOKEN
+      else process.env.PASCAL_MCP_HTTP_TOKEN = before
+      await renderer.close()
+    }
+  })
+
+  test('requests past one running and one waiting are refused at once, view_busy', async () => {
+    const { dir, binary } = await standIn()
+    const renderer = createChromiumSceneRenderer({ pageDir: dir, executablePath: binary })
+    try {
+      const [first, second, third] = await Promise.allSettled([
+        renderer.render(request),
+        renderer.render(request),
+        renderer.render(request),
+      ])
+      expect(third.status).toBe('rejected')
+      expect((third as PromiseRejectedResult).reason.code).toBe('view_busy')
+      // The two that were let in ran, and failed only because the stand-in is no browser.
+      for (const settled of [first, second])
+        expect((settled as PromiseRejectedResult).reason.code).toBe('view_unavailable')
+      // The queue empties: a later request is let in again.
+      expect((await refusal(renderer.render(request))).code).toBe('view_unavailable')
+    } finally {
+      await renderer.close()
+    }
+  })
+
+  test('a request cancelled before its turn is dropped without starting the browser', async () => {
+    const { dir, record, binary } = await standIn()
+    const renderer = createChromiumSceneRenderer({ pageDir: dir, executablePath: binary })
+    try {
+      const controller = new AbortController()
+      controller.abort()
+      const error = await refusal(renderer.render(request, controller.signal))
+      expect(error.message).toContain('cancelled')
+      expect(existsSync(record)).toBe(false)
+    } finally {
+      await renderer.close()
+    }
+  })
+})
+
 describe.skipIf(!chromium)('createChromiumSceneRenderer in Chromium', () => {
   const renderer = createChromiumSceneRenderer({ executablePath: chromium })
   afterAll(() => renderer.close())
@@ -105,6 +226,21 @@ describe.skipIf(!chromium)('createChromiumSceneRenderer in Chromium', () => {
     })
     expect(pngSize(plan.png)).toMatchObject({ width: 320, height: 200 })
   }, 240_000)
+
+  test('a picture that times out leaves nothing running and the renderer closes promptly', async () => {
+    const slow = createChromiumSceneRenderer({ executablePath: chromium, timeoutMs: 300 })
+    const error = await refusal(
+      slow.render({
+        scene,
+        pose: { projection: 'perspective', position: [8, 6, 8], target: [0, 1, 0], fov: 45 },
+        size: { w: 320, h: 200 },
+      }),
+    )
+    expect(error.code).toBe('view_timeout')
+    const closing = performance.now()
+    await slow.close()
+    expect(performance.now() - closing).toBeLessThan(20_000)
+  }, 120_000)
 
   test('a scene that cannot be drawn leaves the renderer able to draw the next', async () => {
     const broken = await renderer

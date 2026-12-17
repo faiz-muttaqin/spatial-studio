@@ -130,7 +130,8 @@ catalogue folder, and no network. Without the variable `view_scene` answers `vie
 
 Pictures are taken one at a time. The first takes the longest (the page compiles its shaders in
 software); the page then stays open for five minutes between pictures. Refusals: `view_unavailable`
-(no browser, or the page is not built), `view_timeout`, `view_failed`.
+(no browser, or the page is not built), `view_busy` (one picture is drawing and one is waiting),
+`view_timeout`, `view_failed`.
 
 ## Live editor updates
 
