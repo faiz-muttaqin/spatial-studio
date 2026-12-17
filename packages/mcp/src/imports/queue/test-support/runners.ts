@@ -1,8 +1,9 @@
 /**
  * Runners for tests only. They exercise the supervisor's paths that the refusing runner never
- * reaches (staging, wall time, cancellation, result collection). None runs a converter: the
- * canned runner writes a fixed result itself, and the process runner starts a test script.
- * `selectRunner` never returns either of them.
+ * reaches (staging, wall time, cancellation, result collection, review). None runs a converter:
+ * the canned runner writes a fixture GLB and a valid result itself, and the process runner starts
+ * a test script. `selectRunner` never returns either of them, no runtime entry point exports them,
+ * and no setting selects them.
  */
 import { createHash } from 'node:crypto'
 import { mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -14,6 +15,7 @@ import {
   MASTER_BUDGET,
   type OutputBudget,
 } from '@pascal-app/core/import-contract'
+import { cubeGlb } from '../../review/test-support/models'
 import { spawnProcessGroup } from '../../worker/process-group'
 import type { AttemptRoots, ConverterRunner, RunningConversion } from '../../worker/runner'
 
@@ -24,7 +26,7 @@ const PASSING = {
   ],
 }
 
-const sha256 = (data: string) => createHash('sha256').update(data).digest('hex')
+const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
 const ones = Object.fromEntries(Object.keys(MASTER_BUDGET).map((k) => [k, 1])) as OutputBudget
 
 export function cannedReport(
@@ -76,13 +78,21 @@ export type CannedMode =
   | 'odd-log-name'
   | 'deep-logs'
 
-export const MODEL_BYTES = 'glTF model bytes'
+/** The master the canned runner writes: a real 1 × 1 × 1 m cube that admission accepts. */
+export const MODEL_BYTES = cubeGlb()
 
 /** Writes what a converter would, synchronously, and reports an exit that has already happened. */
 export function cannedRunner(
   mode: CannedMode,
-  options: { outside?: string } = {},
+  options: {
+    outside?: string
+    /** The master's bytes instead of `MODEL_BYTES`, e.g. a hostile GLB. */
+    model?: Uint8Array
+    /** Adds a desktop delivery file, `model-desktop.glb`. */
+    delivery?: Uint8Array
+  } = {},
 ): ConverterRunner {
+  const model = options.model ?? MODEL_BYTES
   return {
     name: `canned-${mode}`,
     converts: true,
@@ -112,9 +122,19 @@ export function cannedRunner(
       }
       if (mode === 'symlink-output')
         symlinkSync(options.outside!, join(attemptRoot, 'output', 'model.glb'))
-      else if (mode !== 'crash' && mode !== 'exit-0-no-result')
-        writeFileSync(join(attemptRoot, 'output', 'model.glb'), MODEL_BYTES)
-      const hash = mode === 'wrong-hash' ? 'f'.repeat(64) : sha256(MODEL_BYTES)
+      else if (mode !== 'crash' && mode !== 'exit-0-no-result') {
+        writeFileSync(join(attemptRoot, 'output', 'model.glb'), model)
+        if (options.delivery)
+          writeFileSync(join(attemptRoot, 'output', 'model-desktop.glb'), options.delivery)
+      }
+      const hash = mode === 'wrong-hash' ? 'f'.repeat(64) : sha256(model)
+      const delivery = options.delivery && {
+        role: 'delivery-desktop' as const,
+        path: 'model-desktop.glb',
+        bytes: options.delivery.byteLength,
+        sha256: sha256(options.delivery),
+        mediaType: 'model/gltf-binary',
+      }
       let result: ConversionResult | null = null
       if (mode === 'fail')
         result = {
@@ -132,12 +152,16 @@ export function cannedRunner(
             {
               role: 'master',
               path: 'model.glb',
-              bytes: Buffer.byteLength(MODEL_BYTES),
+              bytes: model.byteLength,
               sha256: hash,
               mediaType: 'model/gltf-binary',
             },
+            ...(delivery ? [delivery] : []),
           ],
-          report: cannedReport(request, { 'model.glb': hash }),
+          report: cannedReport(request, {
+            'model.glb': hash,
+            ...(delivery ? { [delivery.path]: delivery.sha256 } : {}),
+          }),
         }
       if (mode === 'crash') code = 1
       if (result) {

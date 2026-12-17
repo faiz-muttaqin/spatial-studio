@@ -47,6 +47,16 @@
       "import": "./dist/imports/worker/index.js",
       "default": "./dist/imports/worker/index.js"
     },
+    "./imports/review": {
+      "types": "./dist/imports/review/index.d.ts",
+      "import": "./dist/imports/review/index.js",
+      "default": "./dist/imports/review/index.js"
+    },
+    "./imports/review/scene-view": {
+      "types": "./dist/imports/review/scene-view.d.ts",
+      "import": "./dist/imports/review/scene-view.js",
+      "default": "./dist/imports/review/scene-view.js"
+    },
     "./operations": {
       "types": "./dist/operations/index.d.ts",
       "import": "./dist/operations/index.js",

@@ -343,3 +343,4 @@ jobs:
           echo "Chromium: $PASCAL_VIEW_CHROMIUM"
           bun run --cwd packages/scene-view test
           bun run --cwd packages/mcp test src/tools/headless-scene-views.test.ts
+          bun run --cwd packages/mcp test src/imports/review/scene-view.test.ts
