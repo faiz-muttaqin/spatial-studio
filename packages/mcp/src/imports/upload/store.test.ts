@@ -48,6 +48,7 @@ async function openStore(options: ImportUploadStoreOptions = {}) {
   const store = await ImportUploadStore.open({
     databasePath: databasePath(),
     freeBytes: PLENTY,
+    log: () => {},
     ...options,
   })
   open.push(store)
@@ -562,7 +563,8 @@ describe('broken connections', () => {
 
 describe('concurrency', () => {
   test('files of one job arriving at once all land, and the job is queued exactly once', async () => {
-    const store = await openStore()
+    // Room for all six at once: the cap on bodies in flight has its own test.
+    const store = await openStore({ maxActiveUploads: 6 })
     const parts = Array.from({ length: 6 }, (_, i) => bytesOf((20 + i) * KiB, i))
     const created = await createJob(
       store,
@@ -895,6 +897,153 @@ describe('cancel', () => {
   })
 })
 
+describe('leftovers and passing faults', () => {
+  test('a file a crash left in source/ before its commit is removed by a reissue', async () => {
+    const store = await openStore()
+    const model = bytesOf(4 * KiB)
+    const created = await createJob(store, [file('model.blend', model)])
+    const upload = created.uploads[0] as IssuedUpload
+    const source = sourcePath(importsRoot(databasePath()), created.job.id, upload.fileId)
+    mkdirSync(dirname(source), { recursive: true })
+    writeFileSync(source, 'renamed but never committed')
+    const fresh = (await store.reissueUpload(created.job.id, upload.fileId)) as IssuedUpload
+    expect(existsSync(source)).toBe(false)
+    expect(expectOk(await put(store, fresh, model)).job.state).toBe('queued')
+  })
+
+  test('a file a crash left in source/ is removed by the sweep with its dead session', async () => {
+    let clock = Date.now()
+    const store = await openStore({ now: () => clock, idleTimeoutMs: 1000 })
+    const model = bytesOf(4 * KiB)
+    const created = await createJob(store, [file('model.blend', model)])
+    const upload = created.uploads[0] as IssuedUpload
+    ;(await inspect())
+      .query(`UPDATE import_upload_sessions SET state = 'receiving', updated_at = ? WHERE id = ?`)
+      .run(clock, upload.uploadId)
+    const source = sourcePath(importsRoot(databasePath()), created.job.id, upload.fileId)
+    mkdirSync(dirname(source), { recursive: true })
+    writeFileSync(source, 'renamed but never committed')
+    clock += 10_000
+    await store.recover()
+    expect(await sessionState(upload.uploadId)).toBe('failed')
+    expect(existsSync(source)).toBe(false)
+  })
+
+  test.skipIf(process.getuid?.() === 0)(
+    'a passing read fault leaves the job validating and is logged without paths; the sweep queues it later',
+    async () => {
+      const logged: string[] = []
+      const store = await openStore({ log: (message) => logged.push(message) })
+      const model = bytesOf(4 * KiB)
+      const created = await createJob(store, [file('model.blend', model)])
+      const upload = created.uploads[0] as IssuedUpload
+      expectOk(await put(store, upload, model))
+      const { manifest_sha256 } = await jobRow(created.job.id)
+      const source = sourcePath(importsRoot(databasePath()), created.job.id, upload.fileId)
+      chmodSync(source, 0o000)
+      ;(await inspect())
+        .query(
+          `UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL, expires_at = ?
+           WHERE id = ?`,
+        )
+        .run(Date.now() + 60_000, created.job.id)
+      await store.recover()
+      expect(await jobRow(created.job.id)).toMatchObject({ state: 'validating', error_code: null })
+      expect(logged).toEqual([`validation of job ${created.job.id} will be retried: EACCES`])
+      chmodSync(source, 0o444)
+      await store.recover()
+      expect(await jobRow(created.job.id)).toMatchObject({ state: 'queued', manifest_sha256 })
+      for (const line of logged) expect(line).not.toContain(dir)
+    },
+  )
+
+  test('a validation past its expiry is left for the reconciler', async () => {
+    const store = await openStore()
+    const model = bytesOf(1000)
+    const created = await createJob(store, [file('model.blend', model)])
+    expectOk(await put(store, created.uploads[0] as IssuedUpload, model))
+    ;(await inspect())
+      .query(
+        `UPDATE import_jobs SET state = 'validating', manifest_sha256 = NULL, expires_at = ?
+         WHERE id = ?`,
+      )
+      .run(Date.now() - 1, created.job.id)
+    await store.recover()
+    expect((await jobRow(created.job.id)).state).toBe('validating')
+  })
+
+  test('entering validating sets when the validation counts as abandoned; queued clears it', async () => {
+    const store = await openStore()
+    const model = bytesOf(1000)
+    const created = await createJob(store, [file('model.blend', model)])
+    const db = await inspect()
+    // A trigger records the row as each move leaves it.
+    db.exec(`CREATE TABLE seen (state TEXT, expires_at INTEGER)`)
+    db.exec(`CREATE TRIGGER watch AFTER UPDATE OF state ON import_jobs
+             BEGIN INSERT INTO seen VALUES (NEW.state, NEW.expires_at); END`)
+    const before = Date.now()
+    expectOk(await put(store, created.uploads[0] as IssuedUpload, model))
+    const seen = db.query(`SELECT state, expires_at FROM seen`).all() as {
+      state: string
+      expires_at: number | null
+    }[]
+    expect(seen.map((row) => row.state)).toEqual(['validating', 'queued'])
+    expect(seen[0]?.expires_at).toBeGreaterThanOrEqual(before + 10 * 60_000)
+    expect(seen[1]?.expires_at).toBeNull()
+  })
+})
+
+describe('caps', () => {
+  test('bodies in flight are capped: the next waits its turn without being read', async () => {
+    const store = await openStore({ maxActiveUploads: 1 })
+    const a = bytesOf(32 * KiB)
+    const b = bytesOf(32 * KiB, 2)
+    const created = await createJob(store, [file('a.bin', a), file('b.bin', b, 'dependency')])
+    const [ua, ub] = created.uploads as [IssuedUpload, IssuedUpload]
+    let open!: () => void
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const first = store.receiveUpload(ua.uploadId, ua.token, feed(a, { gate }).stream)
+    await sleep(20)
+    const waiting = feed(b)
+    expect(await store.receiveUpload(ub.uploadId, ub.token, waiting.stream)).toMatchObject({
+      ok: false,
+      code: 'too_many_uploads',
+    })
+    expect(waiting.pulls).toBe(0)
+    expect(await sessionState(ub.uploadId)).toBe('open')
+    open()
+    expectOk(await first)
+    expect(expectOk(await put(store, ub, b)).job.state).toBe('queued')
+  })
+
+  test('jobs taking files are capped; abandoned and finished ones do not count', async () => {
+    let clock = Date.now()
+    const store = await openStore({ maxUploadingJobs: 2, now: () => clock })
+    const model = bytesOf(100)
+    const declare = () =>
+      store.createImportJob({
+        principal: 'admin',
+        profile: 'balanced',
+        files: [file('model.blend', model)],
+      })
+    const first = expectOk(await declare()) as CreatedImportJob
+    expectOk(await declare())
+    expect(await declare()).toMatchObject({ ok: false, code: 'too_many_jobs' })
+    expectOk(await store.cancelImportJob(first.job.id))
+    const third = expectOk(await declare()) as CreatedImportJob
+    expectOk(await put(store, third.uploads[0] as IssuedUpload, model))
+    expectOk(await declare())
+    expect(await declare()).toMatchObject({ ok: false, code: 'too_many_jobs' })
+    clock += IMPORT_LIMITS.uploadTokenTtlMs + 1
+    expectOk(await declare())
+    expect((await inspect()).query(`SELECT count(*) AS n FROM import_jobs`).get()).toEqual({
+      n: 5,
+    })
+  })
+})
+
 describe('secrecy', () => {
   test('tokens never reach the database files, the job view or the console', async () => {
     const logged: string[] = []
@@ -904,7 +1053,7 @@ describe('secrecy', () => {
       }),
     )
     try {
-      const store = await openStore()
+      const store = await openStore({ log: (message) => logged.push(message) })
       const model = bytesOf(8 * KiB)
       const tex = bytesOf(4 * KiB, 2)
       const created = await createJob(store, [

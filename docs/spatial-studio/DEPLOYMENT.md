@@ -117,7 +117,8 @@ Status: the editor has the routes (model import phase 2). Nothing on the VM chan
 **Where files go.** Files land in `pascal.db.imports/` beside the database, on the project volume.
 - A body is written to `staging/` while it arrives and counted and hashed as it goes. It moves to `source/` only once it matches its declaration.
 - A body is refused unless at least 64 MiB of free space would remain after it (`statfs` on the volume, less what other bodies in flight have reserved).
-- A body that sends nothing for 60 s is dropped.
+- If a body sends nothing for 60 s, the editor stops reading it at once. It answers `408` (`stalled`), fails the session, deletes the partial file and frees its share of the free space. The connection itself can stay open until Nginx's `client_body_timeout` or Node's request timeout closes it.
+- At most 4 bodies are received at once and at most 20 jobs take files at once (jobs past their `expires_at` do not count). Beyond that the editor answers `429` with `Retry-After`.
 - While the editor runs, a sweep each minute fails uploads whose receiver went silent for over two minutes (for example across a restart) and finishes any handoff the database refused. A client whose upload was cut by a restart can get a new capability about two minutes later.
 
 **Inside the editor.** The editor streams the body. Its proxy matcher skips `/api/imports/uploads/`, because Next reads the whole body into memory before the route runs whenever its proxy runs, and cuts it at `proxyClientMaxBodySize`.
@@ -127,11 +128,20 @@ Status: the editor has the routes (model import phase 2). Nothing on the VM chan
 - Uploads still work, but not streamed end to end. The editor's checks (capability, size, free space) run only after Nginx has taken the whole body.
 - Nginx also refuses a body over the server block's `client_max_body_size`; Nginx's default is 1 MiB when none is set. The live value has not been checked for this note.
 
-**Proposed location.** Put it in the HTTPS server block for `spatial-studio.faizmuttaqin.com`, beside `location /`:
+**Proposed location.** It needs a connection-count zone, declared once in the `http` context (for example in a file under `/etc/nginx/conf.d/`), not inside a `server` block:
+
+```nginx
+# Concurrent model uploads per client address.
+limit_conn_zone $binary_remote_addr zone=imports_upload:1m;
+```
+
+Then put the location in the HTTPS server block for `spatial-studio.faizmuttaqin.com`, beside `location /`:
 
 ```nginx
 # Model import upload: pass the body to the editor as it arrives.
 location ^~ /api/imports/uploads/ {
+    limit_conn imports_upload 4;
+    limit_conn_status 429;
     proxy_pass http://127.0.0.1:4310;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -150,6 +160,7 @@ location ^~ /api/imports/uploads/ {
 How it works:
 - `client_max_body_size 17m` matches the 16 MiB limit plus headroom, as `proxyClientMaxBodySize` does. A declared length over it is refused by Nginx before any bytes are sent on.
 - The two 60 s timeouts match the editor's idle timeout.
+- `limit_conn` allows 4 upload connections per client address, the same as the editor's own cap on bodies in flight. Nginx answers `429` beyond that, before the editor is involved.
 - It sends no `X-Forwarded-For`, like the live block. That header goes together with `PASCAL_TRUSTED_PROXY_HOPS` (see above), and the upload route does not use a client address.
 - Node's own `requestTimeout` (300 s by default; `next start` does not change it) still ends any request that takes longer as a whole. Once bodies stream through, a 16 MiB file therefore needs at least about 56 KB/s (about 450 kbit/s). Slower clients are cut off and must retry with a new capability.
 

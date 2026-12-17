@@ -31,7 +31,13 @@ export function gateRequest(request: Request): NextResponse | null {
   const { pathname } = url
   if (OPEN_PATHS.has(pathname) || OPEN_PREFIXES.some((prefix) => pathname.startsWith(prefix)))
     return null
-  if (SELF_GUARDED_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return null
+  // Whole path segments only: `/api/imports/...`, never `/api/importsx`.
+  if (
+    SELF_GUARDED_API_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    )
+  )
+    return null
 
   const mode = resolveAuthMode(request)
   if (mode === 'open') return null

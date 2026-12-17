@@ -158,6 +158,9 @@ describe('route config', () => {
       expect([path, unstable_doesMiddlewareMatch({ config, url: path })]).toEqual([path, true])
     for (const path of ['/api/imports', '/api/imports/abcdefghijklmnop'])
       expect(gateRequest(plain(path, 'GET'))).toBeNull()
+    // Whole path segments only: a look-alike prefix is gated like any other API path.
+    for (const path of ['/api/importsx', '/api/importsx/uploads/abc', '/api/scenesx'])
+      expect([path, gateRequest(plain(path, 'GET'))?.status]).toEqual([path, 401])
   })
 })
 
@@ -376,6 +379,32 @@ describe('uploading a file', () => {
     expect((await put(upload, model)).status).toBe(409)
     expect((await put(fresh, model)).status).toBe(201)
     expect((await reissue(cookie())).status).toBe(409)
+  })
+})
+
+describe('load caps', () => {
+  test('too many jobs taking files answers 429 with Retry-After', async () => {
+    await useStore({ maxUploadingJobs: 1 })
+    const files = [{ path: 'model.blend', role: 'primary', bytes: 10 }]
+    await declare(files)
+    const response = await createRoute.POST(
+      json('/api/imports', 'POST', { profile: 'balanced', files }, cookie()),
+    )
+    expect([response.status, response.headers.get('retry-after')]).toEqual([429, '60'])
+    expect(((await response.json()) as { error: string }).error).toBe('too_many_jobs')
+  })
+
+  test('too many bodies in flight answers 429 with Retry-After, without reading', async () => {
+    await useStore({ maxActiveUploads: 0 })
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 100 }])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    const feed = body(bytesOf(100))
+    const response = await uploadRoute.PUT(
+      putRequest(upload.url, upload.token, feed.stream, 100),
+      params({ uploadId: upload.uploadId }),
+    )
+    expect([response.status, response.headers.get('retry-after')]).toEqual([429, '5'])
+    expect(feed.pulls).toBe(0)
   })
 })
 

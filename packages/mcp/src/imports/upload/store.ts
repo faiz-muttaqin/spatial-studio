@@ -29,7 +29,7 @@ import {
   type SourceManifest,
 } from '@pascal-app/core/import-contract'
 import { z } from 'zod'
-import { openSqliteDatabase, type SqliteDatabase } from '../../storage/sqlite-driver'
+import type { SqliteDatabase } from '../../storage/sqlite-driver'
 import { resolveDefaultDatabasePath } from '../../storage/sqlite-scene-store'
 import {
   IMPORT_ID,
@@ -37,7 +37,8 @@ import {
   importsRoot,
   type JobState,
   jobDir,
-  migrateImportTables,
+  manifestRoleOf,
+  openImportDatabase,
   sourcePath,
   stagingPath,
   transitionJob,
@@ -55,6 +56,15 @@ export const DEFAULT_IDLE_TIMEOUT_MS = 60_000
 const PROGRESS_INTERVAL_MS = 1_000
 /** How often `recover()` runs while the store is open. */
 export const DEFAULT_SWEEP_INTERVAL_MS = 60_000
+/** Bodies one process receives at once; more wait their turn (429). */
+export const DEFAULT_MAX_ACTIVE_UPLOADS = 4
+/** Jobs still taking files at once; a new one waits until one finishes or lapses (429). */
+export const DEFAULT_MAX_UPLOADING_JOBS = 20
+/**
+ * How long validation may take before the job counts as abandoned (`expires_at` while
+ * `validating`): a validation that keeps failing on a passing fault is retried until then.
+ */
+export const VALIDATION_WINDOW_MS = 10 * 60_000
 /** A parse bound only: the job limit is `IMPORT_LIMITS.maxFilesPerJob`, reported on its own. */
 const MAX_DECLARED_FILES = 1024
 
@@ -69,6 +79,8 @@ export const UPLOAD_ERROR_CODES = [
   'too_many_files',
   'file_too_large',
   'job_too_large',
+  'too_many_jobs',
+  'too_many_uploads',
   'not_found',
   'invalid_token',
   'token_expired',
@@ -200,6 +212,10 @@ export interface ImportUploadStoreOptions {
   openSink?: (path: string) => Promise<UploadSink>
   /** How often `recover()` runs while open; 0 runs it only on open. */
   sweepIntervalMs?: number
+  maxActiveUploads?: number
+  maxUploadingJobs?: number
+  /** Where operational messages go: job ids and error codes, never a token or a disk path. */
+  log?: (message: string) => void
 }
 
 /** Thrown inside a receive to stop it with a known code. */
@@ -253,8 +269,6 @@ interface JobRow {
 }
 
 const USER_ROLES = `role IN ('source', 'dependency')`
-const roleOf = (role: FileRow['role']): DeclaredRole =>
-  role === 'source' ? 'primary' : 'dependency'
 const ignore = () => {}
 
 export class ImportUploadStore {
@@ -274,6 +288,9 @@ export class ImportUploadStore {
   private readonly diskReserveBytes: number
   private readonly freeBytes: (directory: string) => Promise<number>
   private readonly openSink: (path: string) => Promise<UploadSink>
+  private readonly maxActiveUploads: number
+  private readonly maxUploadingJobs: number
+  private readonly log: (message: string) => void
 
   private constructor(
     private readonly db: SqliteDatabase,
@@ -285,6 +302,9 @@ export class ImportUploadStore {
     this.diskReserveBytes = options.diskReserveBytes ?? DEFAULT_DISK_RESERVE_BYTES
     this.freeBytes = options.freeBytes ?? volumeFreeBytes
     this.openSink = options.openSink ?? openFileSink
+    this.maxActiveUploads = options.maxActiveUploads ?? DEFAULT_MAX_ACTIVE_UPLOADS
+    this.maxUploadingJobs = options.maxUploadingJobs ?? DEFAULT_MAX_UPLOADING_JOBS
+    this.log = options.log ?? ((message) => console.warn(`import upload: ${message}`))
   }
 
   /**
@@ -294,13 +314,8 @@ export class ImportUploadStore {
    */
   static async open(options: ImportUploadStoreOptions = {}): Promise<ImportUploadStore> {
     const databasePath = options.databasePath ?? resolveDefaultDatabasePath(options.env)
-    mkdirSync(dirname(databasePath), { recursive: true })
-    const db = await openSqliteDatabase(databasePath)
+    const db = await openImportDatabase(databasePath)
     try {
-      db.exec('PRAGMA foreign_keys = ON')
-      db.exec('PRAGMA journal_mode = WAL')
-      db.exec('PRAGMA busy_timeout = 5000')
-      migrateImportTables(db)
       const root = importsRoot(databasePath)
       mkdirSync(root, { recursive: true })
       const store = new ImportUploadStore(db, root, options)
@@ -308,7 +323,7 @@ export class ImportUploadStore {
       const interval = options.sweepIntervalMs ?? DEFAULT_SWEEP_INTERVAL_MS
       if (interval > 0) {
         store.sweep = setInterval(() => {
-          store.recover().catch(ignore)
+          store.recover().catch((error) => store.log(`sweep failed: ${errorName(error)}`))
         }, interval)
         store.sweep.unref?.()
       }
@@ -356,7 +371,15 @@ export class ImportUploadStore {
       token: newUploadToken(),
       expiresAt,
     }))
-    this.transaction(() => {
+    const busy = this.transaction(() => {
+      // Abandoned jobs (past `expires_at`) do not count: the reconciler expires them.
+      const open = this.db
+        .query(
+          `SELECT count(*) AS n FROM import_jobs
+           WHERE state = 'uploading' AND (expires_at IS NULL OR expires_at > ?)`,
+        )
+        .get(now) as { n: number }
+      if (open.n >= this.maxUploadingJobs) return true
       this.db
         .query(
           `INSERT INTO import_jobs (id, state, principal, profile, created_at, updated_at, expires_at)
@@ -368,14 +391,17 @@ export class ImportUploadStore {
         this.insertFile(jobId, upload.fileId, file, now)
         this.insertSession(jobId, upload, now)
       })
+      return false
     })
+    if (busy) return failure('too_many_jobs', `at most ${this.maxUploadingJobs} jobs taking files`)
     return { ok: true, job: { id: jobId, state: 'uploading', expiresAt }, uploads }
   }
 
   /**
-   * A new capability for a file that has not arrived, for its owner (a failed body, a lost or
-   * expired token). Earlier capabilities for the file stop working. Refused while a body for the
-   * file is still arriving.
+   * A new capability for a file that has not arrived (a failed body, a lost or expired token).
+   * Earlier capabilities for the file stop working. Refused while a body for the file is still
+   * arriving. The caller decides who may ask: this deployment has one admin, and the admin session
+   * and the scene API token are equally trusted, so `principal` is recorded, not enforced.
    */
   async reissueUpload(jobId: string, fileId: string): Promise<IssuedUpload | UploadFailure> {
     if (!IMPORT_ID.test(jobId) || !IMPORT_ID.test(fileId)) return failure('not_found')
@@ -406,7 +432,7 @@ export class ImportUploadStore {
       uploadId: randomId(),
       fileId,
       path: file.manifest_path,
-      role: roleOf(file.role),
+      role: manifestRoleOf(file.role),
       bytes: file.bytes,
       token: newUploadToken(),
       expiresAt: now + IMPORT_LIMITS.uploadTokenTtlMs,
@@ -428,8 +454,10 @@ export class ImportUploadStore {
       return true
     })
     if (!issued) return failure('job_not_uploading')
-    // Whatever a failed or abandoned body left behind; no live receiver writes here now.
+    // Whatever a failed or abandoned body left behind, including a file a crash left in source/
+    // before its row said `present`; no live receiver writes here now.
     await rm(stagingPath(this.root, jobId, fileId), { force: true })
+    await rm(sourcePath(this.root, jobId, fileId), { force: true })
     return upload
   }
 
@@ -508,6 +536,7 @@ export class ImportUploadStore {
       return refuse('insufficient_storage', 'free space could not be measured')
     }
     // From here to the claim nothing awaits, so the check and the reservation are one step.
+    if (this.active.size >= this.maxActiveUploads) return refuse('too_many_uploads')
     if (free - this.reservedBytes < session.max_bytes + this.diskReserveBytes)
       return refuse('insufficient_storage')
     const claimedAt = this.now()
@@ -544,7 +573,7 @@ export class ImportUploadStore {
       if (!received.ok) return received
       // The file is stored whatever happens next; a validation the database refused now is
       // finished by the next `recover()`.
-      if (received.validate) await this.validate(session.job_id).catch(ignore)
+      if (received.validate) await this.validate(session.job_id)
       const job = this.db
         .query(`SELECT state FROM import_jobs WHERE id = ?`)
         .get(session.job_id) as {
@@ -643,16 +672,24 @@ export class ImportUploadStore {
           .get(jobId) as { n: number }
         // The last file: the move to `validating` commits with it, so no job is ever left with
         // every file present and still `uploading`. Exactly one receiver sees n === 0.
-        return row.n === 0 && transitionJob(this.db, jobId, 'uploading', 'validating', now)
+        return (
+          row.n === 0 &&
+          transitionJob(this.db, jobId, 'uploading', 'validating', now, {
+            expiresAt: now + VALIDATION_WINDOW_MS,
+          })
+        )
       })
       // Cancelled (or expired) while the body was arriving: the bytes are not wanted.
       if (lastFile === null) throw new UploadAbort('job_not_uploading')
       return { ok: true, bytes: received, sha256, validate: lastFile }
     } catch (error) {
+      // Not awaited: on a Node request body (undici over a Node stream) a cancel waits for the
+      // pending read, which a silent client never ends, so awaiting it would hold the session,
+      // its reservation and its partial file until Node's own request timeout.
+      reader?.cancel().catch(ignore)
       await sink?.close().catch(ignore)
       await rm(staging, { force: true }).catch(ignore)
       if (moved) await rm(source, { force: true }).catch(ignore)
-      await reader?.cancel().catch(ignore)
       this.db
         .query(
           `UPDATE import_upload_sessions SET state = 'failed', received_bytes = ?, updated_at = ?
@@ -702,6 +739,9 @@ export class ImportUploadStore {
     this.validating.add(jobId)
     try {
       await this.validateOnce(jobId)
+    } catch (error) {
+      // A refused database write: the job stays `validating` and the sweep tries again.
+      this.log(`validation of job ${jobId} will be retried: ${errorName(error)}`)
     } finally {
       this.validating.delete(jobId)
     }
@@ -712,23 +752,28 @@ export class ImportUploadStore {
     try {
       manifest = await this.buildManifest(jobId)
     } catch (error) {
+      // A passing fault (EIO, EMFILE, EAGAIN, EBUSY and the like) is not the files' fault: the
+      // job stays `validating`, and the sweep retries until its `expires_at`.
+      if (!(error instanceof HandoffProblem) && errnoCode(error) !== null) {
+        this.log(`validation of job ${jobId} will be retried: ${errorName(error)}`)
+        return
+      }
       const problem =
         error instanceof HandoffProblem
           ? error
           : new HandoffProblem('internal_error', 'the source manifest could not be built')
-      this.transaction(() => {
-        if (transitionJob(this.db, jobId, 'validating', 'failed', this.now()))
-          this.db
-            .query(`UPDATE import_jobs SET error_code = ?, error_detail = ? WHERE id = ?`)
-            .run(problem.code, problem.message, jobId)
+      this.log(`validation of job ${jobId} failed: ${problem.code}`)
+      // `expires_at` is left for retention to set; the upload's abandonment time means nothing now.
+      transitionJob(this.db, jobId, 'validating', 'failed', this.now(), {
+        errorCode: problem.code,
+        errorDetail: problem.message,
+        expiresAt: null,
       })
       return
     }
-    this.transaction(() => {
-      if (transitionJob(this.db, jobId, 'validating', 'queued', this.now()))
-        this.db
-          .query(`UPDATE import_jobs SET manifest_sha256 = ? WHERE id = ?`)
-          .run(manifest.manifestSha256, jobId)
+    // One guarded move: the queue never sees `queued` without the hash.
+    transitionJob(this.db, jobId, 'validating', 'queued', this.now(), {
+      manifestSha256: manifest.manifestSha256,
     })
   }
 
@@ -745,15 +790,15 @@ export class ImportUploadStore {
       if (file.state !== 'present' || file.sha256 === null)
         throw new HandoffProblem('manifest_mismatch', `file ${file.id} is not verified`)
       const path = sourcePath(this.root, jobId, file.id)
-      const info = await stat(path).catch(() => null)
+      const info = await stat(path).catch(missingAsNull)
       if (!info?.isFile() || info.size !== file.bytes)
         throw new HandoffProblem('manifest_mismatch', `file ${file.id} does not match its record`)
       // Read back what is on disk: the manifest describes these bytes, not the upload's report.
-      if ((await hashFile(path).catch(() => null)) !== file.sha256)
+      if ((await hashFile(path).catch(missingAsNull)) !== file.sha256)
         throw new HandoffProblem('manifest_mismatch', `file ${file.id} does not match its record`)
       entries.push({
         path: file.manifest_path,
-        role: roleOf(file.role),
+        role: manifestRoleOf(file.role),
         bytes: file.bytes,
         sha256: file.sha256,
       })
@@ -781,10 +826,16 @@ export class ImportUploadStore {
     const now = this.now()
     const dead = this.db
       .query(
-        `SELECT id, job_id, file_id FROM import_upload_sessions
-         WHERE state = 'receiving' AND updated_at < ?`,
+        `SELECT s.id, s.job_id, s.file_id, f.state AS file_state
+         FROM import_upload_sessions s JOIN import_files f ON f.id = s.file_id
+         WHERE s.state = 'receiving' AND s.updated_at < ?`,
       )
-      .all(now - this.staleAfterMs()) as { id: string; job_id: string; file_id: string }[]
+      .all(now - this.staleAfterMs()) as {
+      id: string
+      job_id: string
+      file_id: string
+      file_state: FileRow['state']
+    }[]
     for (const session of dead) {
       if (this.active.has(session.id)) continue
       const changed = this.db
@@ -793,12 +844,20 @@ export class ImportUploadStore {
            WHERE id = ? AND state = 'receiving'`,
         )
         .run(now, session.id).changes
-      if (changed === 1)
-        await rm(stagingPath(this.root, session.job_id, session.file_id), { force: true })
+      if (changed !== 1) continue
+      this.log(`upload ${session.id} of job ${session.job_id} stopped reporting and was failed`)
+      await rm(stagingPath(this.root, session.job_id, session.file_id), { force: true })
+      // A crash between the rename and the commit leaves the bytes in source/ unrecorded.
+      if (session.file_state !== 'present')
+        await rm(sourcePath(this.root, session.job_id, session.file_id), { force: true })
     }
+    // Past `expires_at` a validation is abandoned: the queue's reconciler expires it.
     const validating = this.db
-      .query(`SELECT id FROM import_jobs WHERE state = 'validating'`)
-      .all() as { id: string }[]
+      .query(
+        `SELECT id FROM import_jobs
+         WHERE state = 'validating' AND (expires_at IS NULL OR expires_at > ?)`,
+      )
+      .all(now) as { id: string }[]
     for (const { id } of validating) await this.validate(id)
     for (const { id } of this.cancelledHere())
       if (existsSync(jobDir(this.root, id))) await removeUploadFolders(this.root, id)
@@ -863,7 +922,7 @@ export class ImportUploadStore {
         return {
           id: file.id,
           path: file.manifest_path,
-          role: roleOf(file.role),
+          role: manifestRoleOf(file.role),
           bytes: file.bytes,
           state: file.state,
           sha256: file.state === 'present' ? file.sha256 : null,
@@ -1065,6 +1124,23 @@ function failureCode(error: unknown): UploadErrorCode {
   const code = (error as NodeJS.ErrnoException | null)?.code
   if (code === 'ENOSPC' || code === 'EDQUOT') return 'insufficient_storage'
   return 'write_failed'
+}
+
+/** The `code` of a filesystem or database error, or null for anything else. */
+function errnoCode(error: unknown): string | null {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : null
+}
+
+/** What a log line may say about an error: its code or class, never its message (paths). */
+const errorName = (error: unknown) =>
+  errnoCode(error) ?? (error instanceof Error ? error.name : 'unknown error')
+
+/** A missing file reads as null; any other error stays an error. */
+function missingAsNull(error: unknown): null {
+  const code = errnoCode(error)
+  if (code === 'ENOENT' || code === 'ENOTDIR') return null
+  throw error
 }
 
 function throwIfAborted(signal: AbortSignal): void {

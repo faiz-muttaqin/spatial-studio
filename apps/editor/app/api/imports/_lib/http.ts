@@ -9,6 +9,8 @@ const STATUS: Record<UploadErrorCode, number> = {
   path_collision: 400,
   primary_count: 400,
   too_many_files: 400,
+  too_many_jobs: 429,
+  too_many_uploads: 429,
   file_too_large: 413,
   job_too_large: 413,
   not_found: 404,
@@ -38,6 +40,9 @@ export function failureResponse(request: Request, failure: UploadFailure): Respo
   )
   if (failure.code === 'invalid_token' || failure.code === 'token_expired')
     response.headers.set('WWW-Authenticate', 'Bearer error="invalid_token"')
+  // A body slot frees within seconds; a job slot when an upload finishes or lapses.
+  if (failure.code === 'too_many_uploads') response.headers.set('Retry-After', '5')
+  if (failure.code === 'too_many_jobs') response.headers.set('Retry-After', '60')
   return response
 }
 

@@ -11,7 +11,10 @@ export function OPTIONS(request: Request) {
 
 /**
  * `{ fileId }`: a new capability for a file that has not arrived (its body failed, or its token
- * was lost or expired). Only the job's owner can ask; a failed capability is never reused.
+ * was lost or expired); a failed capability is never reused. It takes the admin session or the
+ * scene API token, like every other import route: this deployment has one admin, both credentials
+ * are equally trusted, and the job's recorded `principal` is not enforced. An upload capability
+ * cannot ask.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ jobId: string }> }) {
   const guard = guardSceneApiRequest(request)
