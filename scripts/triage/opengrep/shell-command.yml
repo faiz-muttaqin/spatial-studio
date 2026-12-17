@@ -1,0 +1,105 @@
+# A command line built at run time and handed to a shell. Product code spawns programs with an
+# argument array and no shell (packages/cli, packages/mcp worker, geometry scripts), so a new
+# match is a departure worth a look. Scripts and tests are left out: they run the developer's own
+# commands.
+rules:
+  - id: shell-command-built-at-run-time
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      A shell runs a command line built at run time; a value interpolated into it can run commands
+      of its own. Pass the program and its arguments as an array (execFile, or spawn without
+      `shell`), or prove every interpolated value is fixed.
+    metadata:
+      cwe: 'CWE-78: OS command injection'
+      why: Product code spawns with argument arrays and no shell, so a match has no baseline noise.
+    paths:
+      include:
+        - /apps/
+        - /packages/
+      exclude:
+        - '*.test.ts'
+        - '*.test.tsx'
+        - __tests__
+        - test-support
+        - __fixtures__
+        - /packages/*/scripts/
+        - /apps/*/scripts/
+    pattern-either:
+      # exec and execSync always run a shell.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., exec, ... } from '$CP'
+                  ...
+              - pattern-inside: |
+                  import { ..., execSync, ... } from '$CP'
+                  ...
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(node:)?child_process$
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+          - pattern-not: exec('...', ...)
+          - pattern-not: execSync('...', ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import * as $NS from '$CP'
+                  ...
+              - pattern-inside: |
+                  import $NS from '$CP'
+                  ...
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(node:)?child_process$
+          - pattern-either:
+              - pattern: $NS.exec($CMD, ...)
+              - pattern: $NS.execSync($CMD, ...)
+          - pattern-not: $NS.exec('...', ...)
+          - pattern-not: $NS.execSync('...', ...)
+      # spawn, execFile and their sync forms run a shell only when told to.
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $FN($CMD, $ARGS, {..., shell: $SHELL, ...})
+              - pattern: |
+                  $FN($CMD, {..., shell: $SHELL, ...})
+              - pattern: |
+                  $NS.$FN($CMD, $ARGS, {..., shell: $SHELL, ...})
+              - pattern: |
+                  $NS.$FN($CMD, {..., shell: $SHELL, ...})
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(spawn|spawnSync|execFile|execFileSync)$
+          - pattern-not: |
+              $F($C, $A, {..., shell: false, ...})
+          - pattern-not: |
+              $F($C, {..., shell: false, ...})
+          - pattern-not: |
+              $N.$F($C, $A, {..., shell: false, ...})
+          - pattern-not: |
+              $N.$F($C, {..., shell: false, ...})
+          # A fixed command with no arguments. With arguments the shell joins them into the line,
+          # so a literal program name alone is not enough.
+          - pattern-not: $F('...', {...})
+          - pattern-not: $N.$F('...', {...})
+      # `sh -c <string>` by hand, through child_process or Bun.
+      - patterns:
+          - pattern-either:
+              - pattern: $FN('$SH', ['-c', $CMD, ...], ...)
+              - pattern: $NS.$FN('$SH', ['-c', $CMD, ...], ...)
+              - pattern: Bun.spawn(['$SH', '-c', $CMD, ...], ...)
+              - pattern: Bun.spawnSync(['$SH', '-c', $CMD, ...], ...)
+              - pattern: |
+                  Bun.spawn({..., cmd: ['$SH', '-c', $CMD, ...], ...})
+              - pattern: |
+                  Bun.spawnSync({..., cmd: ['$SH', '-c', $CMD, ...], ...})
+          - metavariable-regex:
+              metavariable: $SH
+              regex: ^(/bin/|/usr/bin/)?(sh|bash|zsh|dash)$
+          - metavariable-pattern:
+              metavariable: $CMD
+              patterns:
+                - pattern-not: "'...'"
