@@ -181,7 +181,7 @@ export function chromiumFromEnv(env: NodeJS.ProcessEnv = process.env): string | 
  */
 export function createChromiumSceneRenderer(
   options: ChromiumSceneRendererOptions = {},
-): SceneRenderer {
+): SceneRenderer & { warm(): boolean } {
   const pageDir = resolve(options.pageDir ?? defaultPageDir())
   const assetsDir = options.assetsDir ? resolve(options.assetsDir) : undefined
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -279,11 +279,26 @@ export function createChromiumSceneRenderer(
 
   type Warm = { context: BrowserContext; page: Page; problems: string[] }
   let warm: Warm | undefined
-  /** Every context open, a warm-up in progress included, so closing reaches an abandoned one. */
+  /** Every context open, a warm-up included, so closing reaches one that is still starting. */
   const open = new Set<BrowserContext>()
+  /** Counts the times the page was thrown away: work begun before one must not outlive it. */
+  let generation = 0
   let idleTimer: ReturnType<typeof setTimeout> | undefined
+  /** Pictures running or waiting. */
+  let queued = 0
+  /** The last picture's work, settled or not: one the caller left may still be loading a scene. */
+  let inflight: Promise<void> = Promise.resolve()
+
+  function armIdle(): void {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      if (queued === 0) void dropWarm()
+    }, idleMs)
+    idleTimer.unref?.()
+  }
 
   async function dropWarm(): Promise<void> {
+    generation++
     warm = undefined
     if (idleTimer) clearTimeout(idleTimer)
     const closing = [...open]
@@ -295,6 +310,7 @@ export function createChromiumSceneRenderer(
   /** The page that draws, kept between pictures: its shaders are compiled, which costs most of a first picture. */
   async function warmPage(): Promise<Warm> {
     if (warm && !warm.page.isClosed()) return warm
+    const began = generation
     const instance = await browserForRender()
     const context = await instance.newContext({
       // The scene builds in a small window: a software renderer's frame costs its pixels.
@@ -306,6 +322,8 @@ export function createChromiumSceneRenderer(
     const problems: string[] = []
     const debug = process.env.PASCAL_VIEW_DEBUG === '1'
     try {
+      // Thrown away while the browser or this context was starting: nothing may use it.
+      if (began !== generation) throw new Error('The page was closed while it started.')
       const page = await context.newPage()
       page.on('pageerror', (error) => problems.push(error.message))
       page.on('console', (message) => {
@@ -317,8 +335,8 @@ export function createChromiumSceneRenderer(
       await page.waitForFunction(
         () => (globalThis as unknown as { pascalRender?: PageApi }).pascalRender?.ready === true,
       )
-      // Dropped while it warmed up: it is already closed, and nothing may use it.
-      if (!open.has(context)) throw new Error('The page was closed while it started.')
+      if (began !== generation || !open.has(context))
+        throw new Error('The page was closed while it started.')
       warm = { context, page, problems }
       return warm
     } catch (error) {
@@ -331,29 +349,42 @@ export function createChromiumSceneRenderer(
     }
   }
 
+  const cancelled = () => new RenderUnavailableError('view_failed', 'The view was cancelled.')
+
   async function renderOnce(request: RenderRequest, signal?: AbortSignal): Promise<RenderResult> {
-    if (signal?.aborted) throw new RenderUnavailableError('view_failed', 'The view was cancelled.')
+    if (signal?.aborted) throw cancelled()
     let timer: ReturnType<typeof setTimeout> | undefined
     let problems: string[] = []
+    // Where the picture has got to. A caller that leaves before the capture starts costs the page
+    // nothing: what is loading finishes, the picture is skipped and the page stays warm. One that
+    // leaves during the capture leaves the page mid-frame, which is thrown away.
+    let phase: 'preparing' | 'capturing' = 'preparing'
+    let leftBy: 'abort' | 'timeout' | undefined
     try {
-      const aborted = new Promise<never>((_, reject) => {
-        const stop = () =>
-          reject(new RenderUnavailableError('view_failed', 'The view was cancelled.'))
+      const left = new Promise<never>((_, reject) => {
+        const stop = () => {
+          leftBy ??= 'abort'
+          reject(cancelled())
+        }
         if (signal?.aborted) stop()
         signal?.addEventListener('abort', stop, { once: true })
-        timer = setTimeout(
-          () =>
-            reject(
-              new RenderUnavailableError(
-                'view_timeout',
-                `The picture was not ready in ${Math.round(timeoutMs / 1000)} s: ask for a smaller one (maxPx) or a simpler view.`,
-              ),
+        timer = setTimeout(() => {
+          leftBy = 'timeout'
+          reject(
+            new RenderUnavailableError(
+              'view_timeout',
+              `The picture was not ready in ${Math.round(timeoutMs / 1000)} s: ask for a smaller one (maxPx) or a simpler view.`,
             ),
-          timeoutMs,
-        )
+          )
+        }, timeoutMs)
       })
       if (idleTimer) clearTimeout(idleTimer)
+      const previous = inflight
       const work = (async () => {
+        // The last caller may have left while its scene was still loading: let that finish, or
+        // throw the page away if it is stuck, before this picture loads its own.
+        if (!(await settledWithin(previous, timeoutMs))) await dropWarm()
+        if (leftBy) throw cancelled()
         const current = await warmPage()
         problems = current.problems
         problems.length = 0
@@ -363,6 +394,8 @@ export function createChromiumSceneRenderer(
           (scene) => (globalThis as unknown as { pascalRender: PageApi }).pascalRender.load(scene),
           request.scene,
         )
+        if (leftBy) throw cancelled()
+        phase = 'capturing'
         await page.setViewportSize({ width: request.size.w, height: request.size.h })
         const { scene: _scene, ...view } = request
         const shot = await page.evaluate(
@@ -372,8 +405,12 @@ export function createChromiumSceneRenderer(
         )
         return shot as PageCapture
       })()
+      inflight = work.then(
+        () => {},
+        () => {},
+      )
       work.catch(() => {})
-      const shot = await Promise.race([work, aborted])
+      const shot = await Promise.race([work, left])
       return {
         png: new Uint8Array(Buffer.from(shot.png, 'base64')),
         width: shot.width,
@@ -381,8 +418,9 @@ export function createChromiumSceneRenderer(
         ...(shot.presentation ? { presentation: shot.presentation } : {}),
       }
     } catch (error) {
-      // A page that failed or was abandoned may be mid-render: the next picture starts afresh.
-      await dropWarm()
+      // A page that failed, timed out or was left mid-capture may be mid-frame: the next picture
+      // starts afresh. A caller that left earlier keeps the page its picture warmed.
+      if (!(leftBy === 'abort' && phase === 'preparing')) await dropWarm()
       if (error instanceof RenderUnavailableError) throw error
       const detail = problems.length ? ` Page errors: ${problems.slice(0, 3).join(' | ')}` : ''
       throw new RenderUnavailableError(
@@ -391,18 +429,14 @@ export function createChromiumSceneRenderer(
       )
     } finally {
       if (timer) clearTimeout(timer)
-      if (warm) {
-        idleTimer = setTimeout(() => void dropWarm(), idleMs)
-        idleTimer.unref?.()
-      }
+      armIdle()
     }
   }
 
   const maxQueue = Math.max(0, options.maxQueue ?? DEFAULT_MAX_QUEUE)
-  /** Pictures running or waiting. */
-  let queued = 0
-
   return {
+    /** Whether a page is open and ready: the next picture skips its start-up. */
+    warm: () => warm !== undefined && !warm.page.isClosed(),
     render(request, signal) {
       if (queued > maxQueue)
         return Promise.reject(
@@ -446,6 +480,20 @@ export function createChromiumSceneRenderer(
       )
     },
   }
+}
+
+/** Whether `promise` settles within `ms`, either way. */
+async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const finished = await Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms)
+      timer.unref?.()
+    }),
+  ])
+  if (timer) clearTimeout(timer)
+  return finished
 }
 
 /** `promise`, or nothing after `ms`: a close that hangs must not hold the caller. */

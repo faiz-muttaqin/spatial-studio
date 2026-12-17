@@ -227,6 +227,33 @@ describe.skipIf(!chromium)('createChromiumSceneRenderer in Chromium', () => {
     expect(pngSize(plan.png)).toMatchObject({ width: 320, height: 200 })
   }, 240_000)
 
+  test('a caller that leaves while the scene loads costs the page nothing', async () => {
+    const patient = createChromiumSceneRenderer({ executablePath: chromium })
+    try {
+      const request = {
+        scene,
+        pose: { projection: 'perspective', position: [8, 6, 8], target: [0, 1, 0], fov: 45 },
+        size: { w: 320, h: 200 },
+      } as const
+      const controller = new AbortController()
+      const first = patient.render(request, controller.signal)
+      // The page is ready and the scene is loading, which is where a client that gives up after
+      // its own timeout leaves a cold start.
+      while (!patient.warm()) await new Promise((resolve) => setTimeout(resolve, 20))
+      controller.abort()
+      const error = await refusal(first)
+      expect(error.message).toContain('cancelled')
+      // The page it warmed stays, and its picture is skipped; the next request waits for the
+      // scene that was loading and draws on that page.
+      expect(patient.warm()).toBe(true)
+      const next = await patient.render(request)
+      expect(pngSize(next.png)).toMatchObject({ width: 320, height: 200 })
+      expect(patient.warm()).toBe(true)
+    } finally {
+      await patient.close()
+    }
+  }, 240_000)
+
   test('a picture that times out leaves nothing running and the renderer closes promptly', async () => {
     const slow = createChromiumSceneRenderer({ executablePath: chromium, timeoutMs: 300 })
     const error = await refusal(
