@@ -249,7 +249,8 @@ JSON, not heap: the fourth review measured deep-copied heap at about 4 times the
 13 to 25 times for empty arrays and objects, so a hostile file could still reach roughly 300 to
 500 MB of heap. That is bounded, not small; the preview isolation and device limits of §9 still
 matter. Two more rules close what the same review found: an extension the loader parses only when
-`extensionsUsed` lists it (`KHR_materials_unlit`, `KHR_texture_transform`, `KHR_mesh_quantization`)
+`extensionsUsed` lists it (`KHR_materials_unlit`, `KHR_texture_transform`, `KHR_mesh_quantization`,
+and Draco, which is refused anyway)
 counts toward the cap when it is not listed, and morph `weights` on a mesh or node must have exactly
 one entry per morph target (glTF 2.0; every primitive of a mesh has the same targets), because the
 loader writes them into every primitive object. The 1 KiB cap refuses some character models: 52
@@ -610,7 +611,7 @@ working no-network, restricted-filesystem sandbox has been demonstrated here.
    separation must come from the kernel, not from a naming convention. Without the Docker API an
    application cannot start a container per job, and **one shared imports root with every job running
    as the same uid fails** the cross-job probes (P4, P12, P13, P14 in the
-   [recorded result](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/results/2026-12-17-this-vm.json)): a converter reads and writes its neighbour's input and
+   [recorded result](../../tools/import-isolation-gate/results/2026-12-17-v2-run1.json)): a converter reads and writes its neighbour's input and
    finds its residue. The earlier text of this section accepted that exposure for a
    single-administrator installation; it is withdrawn. Two layouts pass every probe that can run
    here, and PR #34 chooses between them:
@@ -663,17 +664,17 @@ working no-network, restricted-filesystem sandbox has been demonstrated here.
 | 14 | Residue planted world-readable by the previous job in every place it could write | Not found by the next job |
 
 The harness, its fourteen probes (P11 is not run without the Blender image), two negative controls
-that must fail and the recorded result are in [tools/import-isolation-gate/README.md](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/README.md).
-On this VM (kernel 7.0.0-44, Docker 29.10.1, cgroup v2, runc) the two layouts above pass every probe
-that ran, in three consecutive runs (one result file is kept); the application container with
-nothing added fails eleven (including a fork bomb after which the application container could not
-start a new process), and the shared root with a single uid fails four. **That is evidence that the
-mechanisms work here, not permission to run a converter**: P11 has not run, no supervisor exists, and
-the worker image does not exist yet. An independent review of the harness (PR #36) found that its
-application-liveness check could not report the application process as dead, that the sweep spared
-processes by command line, and that a candidate missing a probe was not reported as an error; the
-recorded result predates those fixes, so the gate must be re-run with the fixed harness, on a
-disposable host and on the real worker image with P11, before it is cited as passed.
+that must fail and the recorded results are in [tools/import-isolation-gate/README.md](../../tools/import-isolation-gate/README.md)
+(merged in PR #36, after an independent review whose fixes made the liveness check able to report
+the application process as dead, stopped the sweep sparing processes by command line, and made a
+missing probe or a cut-short search an error). With the fixed harness, on the production VM at the
+owner's choice (kernel 7.0.0-44, Docker 29.10.1, cgroup v2, runc; editor image `db904710`), three
+runs, all committed, gave identical verdicts: the two layouts above pass every probe that ran, the
+application container with nothing added fails eleven (including a fork bomb after which the
+application container could not start a new process), and the shared root with a single uid fails
+four. **That is evidence that the mechanisms work here, not permission to run a converter**: P11 has
+not run, no supervisor exists, and the worker image does not exist yet, so the gate must pass again
+on the real worker image with P11 before any conversion.
 
 `preflight` re-runs the cheap subset (1, 2, 3, 4, 5, 12) every time a worker starts and before every
 job, and returns `ok: false` with `isolation_unavailable` on any failure.

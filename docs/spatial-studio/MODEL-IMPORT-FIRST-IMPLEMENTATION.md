@@ -23,7 +23,7 @@ the lifecycle in PR #34's [independent review](https://github.com/faiz-muttaqin/
 
 | Step | What | Status |
 | --- | --- | --- |
-| **0. Isolation gate harness** (tooling and a recorded result, no product code) | `tools/import-isolation-gate/`: fourteen probes run from inside disposable containers that carry the production service's security options, two negative controls that must fail and two candidate layouts | PR #36. Built and run on this VM; layouts that separate jobs pass every probe that can run; P11 not run. Review found three harness defects (liveness check, sweep exemption, missing probes not reported); the result must be re-run with the fixed harness |
+| **0. Isolation gate harness** (tooling and a recorded result, no product code) | `tools/import-isolation-gate/`: fourteen probes run from inside disposable containers that carry the production service's security options, two negative controls that must fail and two candidate layouts | Merged (PR #36) after its review fixes; three runs of the fixed harness on the production VM gave identical verdicts: layouts that separate jobs pass every probe that can run; P11 not run |
 | **1. Contract and admission** (this document) | Contract schemas plus a hardened, tested GLB admission check | Meets the acceptance below, including the loader allocation gate |
 | 2. Streaming data plane | PR #34's phase B: native `PUT`, scoped capabilities, early auth, proxy exclusion | Gated by PR #34's streaming gate |
 | 3+. Worker, queue, adapters, review and publish | As in the decision's §5 | **Gated by the isolation gate being passed again on the real worker image, with P11** |
