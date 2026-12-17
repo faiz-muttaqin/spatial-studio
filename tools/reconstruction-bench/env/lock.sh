@@ -12,4 +12,4 @@ pick() {
 light=(numpy open3d-cpu opencv-python-headless xatlas fast-simplification onnxruntime flatbuffers packaging protobuf)
 pick "${light[@]}" | uv pip compile - "${common[@]}" -o light.lock
 pick numpy open3d-cpu opencv-python-headless xatlas fast-simplification trimesh scipy pycolmap | uv pip compile - "${common[@]}" -o geometry.lock
-uv pip compile freeze.txt "${common[@]}" --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match -o models.lock
+uv pip compile freeze.txt "${common[@]}" --torch-backend cpu -o models.lock

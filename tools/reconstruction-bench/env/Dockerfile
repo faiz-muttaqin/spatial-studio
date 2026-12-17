@@ -19,6 +19,5 @@ RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system --no-deps 
 FROM geometry AS models
 COPY models.lock /tmp/
 # DA3 imports moviepy only to export videos; an empty module stands in for it.
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system --no-deps --require-hashes --index-strategy unsafe-best-match \
-      --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/models.lock \
+RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system --no-deps --require-hashes --torch-backend cpu -r /tmp/models.lock \
  && d=/usr/local/lib/python3.12/site-packages/moviepy && mkdir -p $d && touch $d/__init__.py $d/editor.py
