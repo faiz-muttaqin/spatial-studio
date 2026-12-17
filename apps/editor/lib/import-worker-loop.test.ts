@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ImportQueue, type ReconcileReport } from '@pascal-app/mcp/imports/queue'
@@ -40,7 +40,7 @@ afterEach(async () => {
   dir = ''
 })
 
-async function setUp(overrides: ImportWorkerOverrides = {}) {
+async function setUp(overrides: ImportWorkerOverrides = {}, env: Record<string, string> = {}) {
   dir = mkdtempSync(join(tmpdir(), 'import-worker-'))
   const databasePath = join(dir, 'pascal.db')
   const clock = { now: Date.now() }
@@ -54,7 +54,7 @@ async function setUp(overrides: ImportWorkerOverrides = {}) {
   const logs: string[] = []
   const start = () => {
     handle = startImportWorker({
-      env: { PASCAL_DB_PATH: databasePath },
+      env: { PASCAL_DB_PATH: databasePath, ...env },
       holder: {},
       host: { on() {}, removeListener() {}, listenerCount: () => 0 } as unknown as HostProcess,
       log: (line) => logs.push(line),
@@ -62,6 +62,7 @@ async function setUp(overrides: ImportWorkerOverrides = {}) {
         launchImportWorker(env, log, {
           queue: { now, ...overrides.queue },
           worker: { pollMs: 5, ...overrides.worker },
+          slot: overrides.slot,
         }),
     })
     return handle?.ready
@@ -196,14 +197,63 @@ test('the running reconciler expires an upload left past its expires_at', async 
   ])
 })
 
-test('PASCAL_IMPORT_CONVERSION=enabled keeps the loop from starting, before the database opens', async () => {
+test('a conversion or slot setting it does not accept keeps the loop from starting, before the database opens', async () => {
   dir = mkdtempSync(join(tmpdir(), 'import-worker-'))
   const databasePath = join(dir, 'pascal.db')
-  const env = { PASCAL_DB_PATH: databasePath, PASCAL_IMPORT_CONVERSION: 'enabled' }
-  await expect(launchImportWorker(env, () => {})).rejects.toMatchObject({
-    code: 'PASCAL_IMPORT_CONVERSION',
-  })
+  await expect(
+    launchImportWorker({ PASCAL_DB_PATH: databasePath, PASCAL_IMPORT_CONVERSION: 'yes' }, () => {}),
+  ).rejects.toMatchObject({ code: 'PASCAL_IMPORT_CONVERSION' })
+  await expect(
+    launchImportWorker(
+      {
+        PASCAL_DB_PATH: databasePath,
+        PASCAL_IMPORT_CONVERSION: 'enabled',
+        PASCAL_IMPORT_SLOT_IN: join(dir, 'in'),
+      },
+      () => {},
+    ),
+  ).rejects.toMatchObject({ code: 'PASCAL_IMPORT_SLOT_IN' })
   expect(existsSync(databasePath)).toBe(false)
+})
+
+test('conversion enabled without a slot: it starts, and a queued job still fails, saying why', async () => {
+  const { store, logs, start } = await setUp({}, { PASCAL_IMPORT_CONVERSION: 'enabled' })
+  const created = await queuedJob(store)
+  await start()
+  expect(logs).toContain(
+    'started (one slot; conversion is enabled but no worker slot is configured, so a queued job ends failed)',
+  )
+  await until(() => store.getImportJob(created.job.id)?.state === 'failed', 'the job to fail')
+  const failed = store.getImportJob(created.job.id)
+  expect(failed?.error?.code).toBe('isolation_unavailable')
+  expect(failed?.error?.detail).toContain('no worker slot is configured')
+})
+
+test('conversion enabled with a slot: the slot runner is used, and with no worker the job waits for none', async () => {
+  const slots = mkdtempSync(join(tmpdir(), 'import-slot-'))
+  mkdirSync(join(slots, 'in'))
+  mkdirSync(join(slots, 'out'))
+  try {
+    const { store, logs, start } = await setUp(
+      { slot: { readyTimeoutMs: 200, pollMs: 20 } },
+      {
+        PASCAL_IMPORT_CONVERSION: 'enabled',
+        PASCAL_IMPORT_SLOT_IN: join(slots, 'in'),
+        PASCAL_IMPORT_SLOT_OUT: join(slots, 'out'),
+      },
+    )
+    const created = await queuedJob(store)
+    await start()
+    expect(logs).toContain('started (one slot; conversion is enabled, through worker slot 1)')
+    await until(() => store.getImportJob(created.job.id)?.state === 'failed', 'the job to fail')
+    const failed = store.getImportJob(created.job.id)
+    // The slot runner published an epoch and waited for a worker generation that never came.
+    expect(failed?.error?.code).toBe('isolation_unavailable')
+    expect(failed?.error?.detail).toContain('no worker answered in slot 1')
+    expect(existsSync(join(slots, 'in', 'epoch.json'))).toBe(true)
+  } finally {
+    rmSync(slots, { recursive: true, force: true })
+  }
 })
 
 test('a stop during a reconcile claims nothing more', async () => {

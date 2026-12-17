@@ -110,8 +110,8 @@ const report = (checks: SelfCheck[]): IsolationReport => ({
  * liveness FIFO, copies the result out within the attempt's limits, then wipes the slot and
  * publishes a fresh epoch for the next generation.
  *
- * It is not selected by any setting and not wired into any start-up: enabling conversion is a
- * later change, after the isolation gate passes on the real image.
+ * `selectRunner` returns it only when `PASCAL_IMPORT_CONVERSION=enabled` and the slot's two
+ * directories are configured.
  */
 export function createSlotRunner(options: SlotRunnerOptions): ConverterRunner {
   const slot = new Slot(options)
