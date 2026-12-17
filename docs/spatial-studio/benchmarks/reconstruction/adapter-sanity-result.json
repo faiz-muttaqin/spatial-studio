@@ -1,0 +1,14 @@
+{
+  "scope": "synthetic algebra only; not engine or physical accuracy",
+  "python": "3.12.16",
+  "numpy": "2.3.5",
+  "machine": "x86_64",
+  "points": 19200,
+  "max_world_error_m": 0.0,
+  "max_reprojection_error_px": 6.703246762680666e-14,
+  "max_z_error_m": 8.881784197001252e-16,
+  "negative_control_median_axis_error_m": 5.217629680191378,
+  "negative_control_median_ray_range_error_m": 0.23091753596923514,
+  "negative_control_median_half_pixel_error_m": 0.014187050865559195,
+  "negative_control_mm_as_m_scale": 1000.0
+}
