@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import { deflateSync } from 'node:zlib'
-import { crc32, packCaptureBundle } from '@pascal-app/core/capture'
+import { crc32, packCaptureBundle, ScanBundleMetadataSchema } from '@pascal-app/core/capture'
 
 export const ROOM = { min: [-2, 0, -1.5], max: [2, 2.6, 1.5] } as const
 
@@ -154,6 +154,16 @@ export function syntheticCapture(options: SyntheticCaptureOptions = {}) {
     })
     trajectory.push({ segment: 0, timestamp, transform: m })
   }
+  // Checked against the contract's schema, as the browser bundle writes its own.
+  const metadata = ScanBundleMetadataSchema.parse({
+    provider: 'android-arcore',
+    appVersion: 'synthetic',
+    device: { manufacturer: null, model: null, os: null },
+    createdAt: '2026-12-17T00:00:00Z',
+    trackingLossCount: 0,
+    warnings: [],
+    camera: { convention: 'opengl', frame: 'image-readout', sensorOrientationDeg: null },
+  })
   const manifest = json({
     schemaVersion: 2,
     sessionId: 'synthetic-room',
@@ -194,15 +204,7 @@ export function syntheticCapture(options: SyntheticCaptureOptions = {}) {
         },
       },
     ],
-    metadata: {
-      provider: 'android-arcore',
-      appVersion: 'synthetic',
-      device: { manufacturer: null, model: null, os: null },
-      createdAt: '2026-12-17T00:00:00Z',
-      trackingLossCount: 0,
-      warnings: [],
-      camera: { convention: 'opengl', frame: 'image-readout', sensorOrientationDeg: null },
-    },
+    metadata,
   })
   const manifestSha256 = sha(manifest)
   files.set(manifestSha256, manifest)
