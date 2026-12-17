@@ -1,0 +1,547 @@
+import { describe, expect, test } from 'bun:test'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DESKTOP_DELIVERY_BUDGET, type OutputBudget } from '../import-contract/budgets'
+import { GlbBuilder, jpegHeader, pngHeader, U16, U32, webpHeader } from './glb-fixture.test-helpers'
+import {
+  ADMISSION_BUDGET,
+  type GlbIssueCode,
+  inspectEmbeddedGlb,
+  isEmbeddedItemGlb,
+  MAX_ITEM_BYTES,
+} from './workspace-glb'
+
+const codes = (bytes: Uint8Array, budget?: OutputBudget) =>
+  inspectEmbeddedGlb(bytes, budget).issues.map((i) => i.code)
+const accepted = (b: GlbBuilder | Uint8Array) => {
+  const result = inspectEmbeddedGlb(b instanceof GlbBuilder ? b.build() : b)
+  expect(result.issues).toEqual([])
+  expect(result.ok).toBe(true)
+  return result
+}
+const refused = (b: GlbBuilder | Uint8Array, code: GlbIssueCode, budget?: OutputBudget) => {
+  const found = codes(b instanceof GlbBuilder ? b.build() : b, budget)
+  expect(found).toContain(code)
+}
+
+describe('the admission budget', () => {
+  test('keeps the production byte limit and uses the contract desktop ceilings', () => {
+    expect(ADMISSION_BUDGET.maxBytes).toBe(MAX_ITEM_BYTES)
+    expect(MAX_ITEM_BYTES).toBe(16 * 1024 * 1024)
+    expect(ADMISSION_BUDGET).toEqual(DESKTOP_DELIVERY_BUDGET)
+  })
+})
+
+describe('what is accepted', () => {
+  test('one triangle', () => {
+    const r = accepted(GlbBuilder.triangle())
+    expect(r.measured).toMatchObject({
+      maxTriangles: 1,
+      maxNodes: 1,
+      maxPrimitives: 1,
+      maxMaterials: 0,
+    })
+  })
+
+  test('an indexed mesh with a required KHR_mesh_quantization', () => {
+    const b = new GlbBuilder()
+    const position = b.accessor({ type: 'VEC3', componentType: 5122, count: 4 })
+    const indices = b.accessor({ type: 'SCALAR', componentType: U16, count: 6 })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position }, indices }]) })
+    b.json.extensionsUsed = ['KHR_mesh_quantization']
+    b.json.extensionsRequired = ['KHR_mesh_quantization']
+    expect(accepted(b).measured?.maxTriangles).toBe(2)
+  })
+
+  test('an extension that is used but not required', () => {
+    const b = GlbBuilder.triangle()
+    b.json.extensionsUsed = ['KHR_materials_unlit', 'KHR_texture_transform']
+    accepted(b)
+  })
+
+  test('a mesh shared by two nodes', () => {
+    const b = GlbBuilder.triangle()
+    b.node({ mesh: 0 })
+    accepted(b)
+  })
+})
+
+describe('the container and the byte limit', () => {
+  test('exactly 16 MiB passes and 4 bytes more does not', () => {
+    const at = GlbBuilder.triangle().build({ totalBytes: MAX_ITEM_BYTES })
+    expect(at.byteLength).toBe(MAX_ITEM_BYTES)
+    accepted(at)
+    const above = GlbBuilder.triangle().build({ totalBytes: MAX_ITEM_BYTES + 4 })
+    refused(above, 'too_large')
+    accepted(GlbBuilder.triangle().build({ totalBytes: MAX_ITEM_BYTES - 4 }))
+  })
+
+  test('smaller than a container, truncated, bad magic, a wrong declared length', () => {
+    refused(new Uint8Array(20), 'too_small')
+    const good = GlbBuilder.triangle().build()
+    refused(good.slice(0, good.length - 8), 'bad_container')
+    const magic = good.slice()
+    magic[0] = 0
+    refused(magic, 'bad_container')
+    const length = good.slice()
+    new DataView(length.buffer).setUint32(8, good.length + 4, true)
+    refused(length, 'bad_container')
+  })
+
+  test('JSON that does not parse', () => {
+    const good = GlbBuilder.triangle().build()
+    const broken = good.slice()
+    broken.set(new TextEncoder().encode('not json'), 20)
+    refused(broken, 'bad_json')
+  })
+
+  test('external resources: a buffer or an image with a uri', () => {
+    const buffer = GlbBuilder.triangle()
+    buffer.json.buffers[0].uri = 'model.bin'
+    refused(buffer, 'schema')
+    const image = GlbBuilder.triangle()
+    image.image(pngHeader(4, 4), 'image/png')
+    image.json.images[0].uri = 'https://example.invalid/a.png'
+    refused(image, 'schema')
+  })
+
+  test('more than one buffer', () => {
+    const b = GlbBuilder.triangle()
+    b.json.buffers.push({ byteLength: 8 })
+    refused(b, 'schema')
+  })
+})
+
+describe('accessors must lie inside their views', () => {
+  test('an accessor larger than its view', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(24)
+    const position = b.accessor({ type: 'VEC3', count: 100, bufferView: view })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    refused(b, 'accessor')
+  })
+
+  test('an accessor with a byteOffset that pushes it past the view', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(36)
+    const position = b.accessor({ type: 'VEC3', count: 3, bufferView: view, byteOffset: 12 })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    refused(b, 'accessor')
+  })
+
+  test('a view stride that is narrower than the element', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(64, { byteStride: 8 })
+    const position = b.accessor({ type: 'VEC3', count: 3, bufferView: view })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    refused(b, 'accessor')
+  })
+
+  test('an accessor pointing at a missing view', () => {
+    const b = GlbBuilder.triangle()
+    b.json.accessors[0].bufferView = 99
+    refused(b, 'accessor')
+  })
+
+  test('an accessor that is not aligned to its component size', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(64)
+    const position = b.accessor({ type: 'VEC3', count: 3, bufferView: view, byteOffset: 2 })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    refused(b, 'accessor')
+  })
+
+  test('an interleaved accessor needs (count - 1) strides plus one element', () => {
+    const b = new GlbBuilder()
+    const view = b.zeroView(2 * 32 + 12, { byteStride: 32 })
+    const position = b.accessor({ type: 'VEC3', count: 3, bufferView: view })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    accepted(b)
+    b.json.bufferViews[view].byteLength -= 4
+    refused(b, 'accessor')
+  })
+
+  test('a view outside the buffer, and a count above the loader bound', () => {
+    const b = GlbBuilder.triangle()
+    b.json.bufferViews[0].byteLength = 1_000_000
+    refused(b, 'buffer_view')
+    const c = new GlbBuilder()
+    const position = c.accessor({ type: 'VEC3', count: 4_000_001, bufferView: null })
+    c.node({ mesh: c.mesh([{ attributes: { POSITION: position } }]) })
+    refused(c, 'schema')
+  })
+
+  test('sparse accessors: indices and values must lie inside their views', () => {
+    const b = new GlbBuilder()
+    const indices = b.zeroView(4)
+    const values = b.zeroView(12)
+    const position = b.accessor({
+      type: 'VEC3',
+      count: 10,
+      bufferView: null,
+      sparse: {
+        count: 1,
+        indices: { bufferView: indices, componentType: U16 },
+        values: { bufferView: values },
+      },
+    })
+    b.node({ mesh: b.mesh([{ attributes: { POSITION: position } }]) })
+    accepted(b)
+    b.json.accessors[position].sparse.count = 2
+    refused(b, 'accessor')
+  })
+})
+
+describe('references and the node graph', () => {
+  test('a primitive that uses an accessor that does not exist', () => {
+    const b = GlbBuilder.triangle()
+    b.json.meshes[0].primitives[0].attributes.POSITION = 9
+    refused(b, 'reference')
+  })
+
+  test('a node with a mesh that does not exist, or no mesh at all', () => {
+    const b = GlbBuilder.triangle()
+    b.node({ mesh: 7 })
+    refused(b, 'reference')
+    const none = GlbBuilder.triangle()
+    delete none.json.nodes[0].mesh
+    refused(none, 'reference')
+  })
+
+  test('a cycle, a node with two parents, a node that is its own child, a missing child', () => {
+    const cycle = GlbBuilder.triangle()
+    const a = cycle.node({ children: [2] })
+    cycle.node({ children: [a] })
+    refused(cycle, 'node_graph')
+
+    const twoParents = GlbBuilder.triangle()
+    twoParents.node({ children: [0] })
+    twoParents.node({ children: [0] })
+    refused(twoParents, 'node_graph')
+
+    const self = GlbBuilder.triangle()
+    self.json.nodes[0].children = [0]
+    refused(self, 'node_graph')
+
+    const missing = GlbBuilder.triangle()
+    missing.json.nodes[0].children = [5]
+    refused(missing, 'node_graph')
+  })
+
+  test('a deep tree is a forest', () => {
+    const b = GlbBuilder.triangle()
+    for (let i = 1; i < 500; i++) b.node({ children: i < 499 ? [i + 1] : [] })
+    b.json.nodes[0].children = [1]
+    accepted(b)
+  })
+})
+
+describe('extensions', () => {
+  test('an unknown required extension', () => {
+    const b = GlbBuilder.triangle()
+    b.json.extensionsRequired = ['KHR_materials_variants']
+    refused(b, 'extension_required_unsupported')
+  })
+
+  test('Draco is refused wherever it appears, whether or not it is required', () => {
+    const used = GlbBuilder.triangle()
+    used.json.extensionsUsed = ['KHR_draco_mesh_compression']
+    refused(used, 'draco_not_supported')
+
+    const required = GlbBuilder.triangle()
+    required.json.extensionsRequired = ['KHR_draco_mesh_compression']
+    expect(codes(required.build())).toEqual(['draco_not_supported'])
+
+    const onPrimitive = GlbBuilder.triangle()
+    onPrimitive.json.meshes[0].primitives[0].extensions = {
+      KHR_draco_mesh_compression: { bufferView: 0, attributes: {} },
+    }
+    refused(onPrimitive, 'draco_not_supported')
+  })
+
+  test('meshopt and KTX2 are refused wherever they appear', () => {
+    const meshopt = GlbBuilder.triangle()
+    meshopt.json.bufferViews[0].extensions = {
+      EXT_meshopt_compression: { buffer: 0, byteLength: 1, count: 1, byteStride: 4 },
+    }
+    refused(meshopt, 'meshopt_not_supported')
+
+    const ktx = GlbBuilder.triangle()
+    ktx.json.textures = [{ extensions: { KHR_texture_basisu: { source: 0 } } }]
+    refused(ktx, 'ktx2_not_supported')
+
+    const listed = GlbBuilder.triangle()
+    listed.json.extensionsUsed = ['KHR_texture_basisu', 'EXT_meshopt_compression']
+    expect(codes(listed.build()).sort()).toEqual(['ktx2_not_supported', 'meshopt_not_supported'])
+  })
+})
+
+describe('textures are measured from their headers, never decoded', () => {
+  test('a 16,384 x 16,384 texture in a file of about a kilobyte', () => {
+    const b = GlbBuilder.triangle()
+    b.image(pngHeader(16384, 16384, 600), 'image/png')
+    const bytes = b.build()
+    expect(bytes.byteLength).toBeLessThan(2000)
+    const r = inspectEmbeddedGlb(bytes)
+    expect(r.ok).toBe(false)
+    expect(r.issues.map((i) => i.detail).join(' ')).toContain('maxImageSidePx: 16384 > 2048')
+    expect(r.measured?.maxTotalImagePixels).toBe(16384 * 16384)
+    expect(r.measured?.maxDecodedTextureBytes).toBe(Math.ceil((16384 * 16384 * 16) / 3))
+  })
+
+  test('sizes read from PNG, JPEG and the three WebP encodings', () => {
+    const sizes = (image: Uint8Array, mime: string) => {
+      const b = GlbBuilder.triangle()
+      b.image(image, mime)
+      return accepted(b).measured
+    }
+    expect(sizes(pngHeader(300, 200), 'image/png')?.maxTotalImagePixels).toBe(60_000)
+    expect(sizes(jpegHeader(640, 480), 'image/jpeg')?.maxTotalImagePixels).toBe(307_200)
+    for (const kind of ['VP8X', 'VP8L', 'VP8 '] as const)
+      expect(sizes(webpHeader(kind, 512, 256), 'image/webp')?.maxTotalImagePixels).toBe(131_072)
+  })
+
+  test('the texture ceilings: each side, total pixels, and decoded bytes', () => {
+    const build = (w: number, h: number, count = 1) => {
+      const b = GlbBuilder.triangle()
+      for (let i = 0; i < count; i++) b.image(pngHeader(w, h), 'image/png')
+      return b.build()
+    }
+    expect(codes(build(2049, 16))).toContain('budget_exceeded')
+    accepted(build(2048, 2048))
+    // Four 2048 x 2048 images are 16,777,216 pixels (at the ceiling); a fifth is over it.
+    accepted(build(2048, 2048, 4))
+    expect(codes(build(2048, 2048, 5)).join()).toContain('budget_exceeded')
+  })
+
+  test('an unreadable header, a header that is not the declared type, and a missing view', () => {
+    const empty = GlbBuilder.triangle()
+    empty.image(new Uint8Array(40), 'image/png')
+    refused(empty, 'image_header')
+    const wrong = GlbBuilder.triangle()
+    wrong.image(jpegHeader(8, 8), 'image/png')
+    refused(wrong, 'image_header')
+    const missing = GlbBuilder.triangle()
+    missing.image(pngHeader(8, 8), 'image/png')
+    missing.json.images[0].bufferView = 50
+    refused(missing, 'image_header')
+  })
+})
+
+describe('decoded accessor bytes come from every accessor the file uses (contract 5.2.1)', () => {
+  const measure = (b: GlbBuilder) =>
+    inspectEmbeddedGlb(b.build(), { ...ADMISSION_BUDGET, maxDecodedAccessorBytes: 2 ** 40 })
+      .measured?.maxDecodedAccessorBytes
+
+  test('a plain mesh is the sum of its attributes and indices at their stored width', () => {
+    const b = new GlbBuilder()
+    b.node({
+      mesh: b.mesh([
+        {
+          attributes: {
+            POSITION: b.accessor({ type: 'VEC3', count: 1000 }),
+            NORMAL: b.accessor({ type: 'VEC3', count: 1000 }),
+            TEXCOORD_0: b.accessor({ type: 'VEC2', count: 1000 }),
+          },
+          indices: b.accessor({ type: 'SCALAR', componentType: U32, count: 3000 }),
+        },
+      ]),
+    })
+    expect(measure(b)).toBe(1000 * (12 + 12 + 8) + 3000 * 4)
+  })
+
+  test('extra attributes: tangents, a second UV set, vertex colours and a custom attribute', () => {
+    const b = new GlbBuilder()
+    b.node({
+      mesh: b.mesh([
+        {
+          attributes: {
+            POSITION: b.accessor({ type: 'VEC3', count: 100 }),
+            TANGENT: b.accessor({ type: 'VEC4', count: 100 }),
+            TEXCOORD_1: b.accessor({ type: 'VEC2', count: 100 }),
+            COLOR_0: b.accessor({ type: 'VEC4', componentType: 5121, count: 100 }),
+            _BATCHID: b.accessor({ type: 'SCALAR', componentType: U16, count: 100 }),
+          },
+        },
+      ]),
+    })
+    expect(measure(b)).toBe(100 * (12 + 16 + 8 + 4 + 2))
+  })
+
+  test('skinning: joints, weights and the inverse bind matrices', () => {
+    const b = new GlbBuilder()
+    const skin = b.accessor({ type: 'MAT4', count: 30 })
+    b.json.skins = [{ joints: [0], inverseBindMatrices: skin }]
+    b.node({
+      skin: 0,
+      mesh: b.mesh([
+        {
+          attributes: {
+            POSITION: b.accessor({ type: 'VEC3', count: 500 }),
+            JOINTS_0: b.accessor({ type: 'VEC4', componentType: U16, count: 500 }),
+            WEIGHTS_0: b.accessor({ type: 'VEC4', count: 500 }),
+          },
+        },
+      ]),
+    })
+    expect(measure(b)).toBe(500 * (12 + 8 + 16) + 30 * 64)
+  })
+
+  test('morph targets are counted per target, per attribute', () => {
+    const b = new GlbBuilder()
+    const target = () => ({
+      POSITION: b.accessor({ type: 'VEC3', count: 200 }),
+      NORMAL: b.accessor({ type: 'VEC3', count: 200 }),
+    })
+    b.node({
+      mesh: b.mesh([
+        {
+          attributes: { POSITION: b.accessor({ type: 'VEC3', count: 200 }) },
+          targets: [target(), target(), target()],
+        },
+      ]),
+    })
+    expect(measure(b)).toBe(200 * 12 + 3 * 200 * 24)
+  })
+
+  test('animation samplers are counted', () => {
+    const b = GlbBuilder.triangle()
+    const input = b.accessor({ type: 'SCALAR', count: 60 })
+    const output = b.accessor({ type: 'VEC3', count: 60 })
+    b.json.animations = [{ samplers: [{ input, output }] }]
+    expect(measure(b)).toBe(3 * 12 + 60 * 4 + 60 * 12)
+  })
+
+  test('a sparse accessor counts dense, and a shared accessor counts once', () => {
+    const b = new GlbBuilder()
+    const indices = b.zeroView(4)
+    const values = b.zeroView(12)
+    const sparse = b.accessor({
+      type: 'VEC3',
+      count: 1000,
+      bufferView: null,
+      sparse: {
+        count: 1,
+        indices: { bufferView: indices, componentType: U16 },
+        values: { bufferView: values },
+      },
+    })
+    const mesh = b.mesh([
+      { attributes: { POSITION: sparse } },
+      { attributes: { POSITION: sparse } },
+    ])
+    b.node({ mesh })
+    expect(measure(b)).toBe(1000 * 12)
+  })
+
+  test('an accessor nothing refers to is not decoded', () => {
+    const b = GlbBuilder.triangle()
+    b.accessor({ type: 'VEC3', count: 1_000_000 })
+    expect(measure(b)).toBe(36)
+  })
+
+  test('a file with no bytes behind its accessors cannot hide morph targets from the budget', () => {
+    // 100,000 vertices and 64 morph targets, none of them stored (zero-filled accessors): about
+    // 3 KB of file, 80 MB of arrays once loaded. The earlier per-vertex estimate saw 3.2 MB.
+    const b = new GlbBuilder()
+    b.zeroView(4)
+    const n = 100_000
+    const targets = Array.from({ length: 64 }, () => ({
+      POSITION: b.accessor({ type: 'VEC3', count: n, bufferView: null }),
+    }))
+    b.node({
+      mesh: b.mesh([
+        {
+          attributes: { POSITION: b.accessor({ type: 'VEC3', count: n, bufferView: null }) },
+          targets,
+        },
+      ]),
+    })
+    const bytes = b.build()
+    expect(bytes.byteLength).toBeLessThan(20_000)
+    const r = inspectEmbeddedGlb(bytes)
+    expect(r.measured?.maxDecodedAccessorBytes).toBe(65 * n * 12)
+    expect(r.ok).toBe(false)
+    expect(r.issues.map((i) => i.detail).join(' ')).toContain(
+      'maxDecodedAccessorBytes: 78000000 > 67108864',
+    )
+    expect(n * 32 + 0).toBeLessThan(ADMISSION_BUDGET.maxDecodedAccessorBytes)
+  })
+})
+
+describe('the other ceilings', () => {
+  const tight = (over: Partial<OutputBudget>): OutputBudget => ({ ...ADMISSION_BUDGET, ...over })
+
+  test('triangles by primitive mode and by index or vertex count', () => {
+    const count = (mode: number, indexed: boolean) => {
+      const b = new GlbBuilder()
+      const attributes = { POSITION: b.accessor({ type: 'VEC3', count: 10 }) }
+      const indices = indexed
+        ? b.accessor({ type: 'SCALAR', componentType: U16, count: 30 })
+        : undefined
+      b.node({
+        mesh: b.mesh([{ attributes, mode, ...(indices === undefined ? {} : { indices }) }]),
+      })
+      return inspectEmbeddedGlb(b.build()).measured?.maxTriangles
+    }
+    expect(count(4, false)).toBe(3)
+    expect(count(4, true)).toBe(10)
+    expect(count(5, false)).toBe(8)
+    expect(count(6, true)).toBe(28)
+    expect(count(1, true)).toBe(0)
+  })
+
+  test('triangles, nodes, primitives and materials', () => {
+    const b = GlbBuilder.triangle()
+    b.node({ mesh: 0 })
+    b.json.materials = [{}, {}, {}]
+    refused(b, 'budget_exceeded', tight({ maxNodes: 1 }))
+    refused(b, 'budget_exceeded', tight({ maxMaterials: 2 }))
+    refused(b, 'budget_exceeded', tight({ maxTriangles: 0 }))
+    refused(b, 'budget_exceeded', tight({ maxPrimitives: 0 }))
+    accepted(b)
+  })
+
+  test('200,000 nodes in a file well under the byte limit', () => {
+    const b = GlbBuilder.triangle()
+    for (let i = 1; i < 200_000; i++) b.node()
+    const bytes = b.build()
+    expect(bytes.byteLength).toBeLessThan(MAX_ITEM_BYTES)
+    const r = inspectEmbeddedGlb(bytes)
+    expect(r.ok).toBe(false)
+    expect(r.issues.map((i) => i.detail).join(' ')).toContain('maxNodes: 200000 > 5000')
+  })
+
+  test('the wrapper keeps its old boolean signature', () => {
+    expect(isEmbeddedItemGlb(GlbBuilder.triangle().build())).toBe(true)
+    expect(isEmbeddedItemGlb(new Uint8Array(40))).toBe(false)
+  })
+
+  test('issues are capped so a hostile file cannot make the report large', () => {
+    const b = GlbBuilder.triangle()
+    for (let i = 0; i < 200; i++) b.node({ mesh: 99 })
+    expect(inspectEmbeddedGlb(b.build()).issues.length).toBe(20)
+  })
+})
+
+// The shipped catalog is the largest set of real files in the repository. It is not saved through
+// admission, so this is a check of the check: what the stricter rules would say about real models.
+describe('the built-in catalog', () => {
+  const root = join(import.meta.dir, '../../../../apps/editor/public/items')
+  const models = existsSync(root)
+    ? readdirSync(root)
+        .map((d) => join(root, d, 'model.glb'))
+        .filter((f) => existsSync(f))
+    : []
+
+  test('only Draco compression, nothing else, is newly refused', () => {
+    expect(models.length).toBeGreaterThan(100)
+    let passed = 0
+    for (const file of models) {
+      const found = codes(new Uint8Array(readFileSync(file)))
+      if (found.length === 0) passed++
+      else expect({ file, found }).toEqual({ file, found: ['draco_not_supported'] })
+    }
+    expect(passed).toBeGreaterThan(0)
+  })
+})

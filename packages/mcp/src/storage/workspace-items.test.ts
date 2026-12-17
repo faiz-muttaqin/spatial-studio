@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
-import { artifactHash } from '@pascal-app/core'
+import { artifactHash, artifactUrl } from '@pascal-app/core'
 import { ItemNode } from '@pascal-app/core/schema'
 import { createSessionBridge } from '../bridge/session-scene'
 import { createPascalMcpServer } from '../server'
@@ -17,7 +18,8 @@ const metadata = {
   scale: 0.5,
   offset: [0, 0.25, 0] as [number, number, number],
 }
-const file = join(import.meta.dir, '../../../../apps/editor/public/items/sofa/model.glb')
+// Most catalog models are Draco-compressed, which new uploads no longer accept; this one is not.
+const file = join(import.meta.dir, '../../../../apps/editor/public/items/bean-bag/model.glb')
 
 test('an open MCP session sees editor uploads and unlisting leaves placed artifacts readable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'workspace-library-'))
@@ -131,6 +133,49 @@ test('a broken or foreign file in the listing directory is skipped, not fatal to
     const found = await library.catalog(builtInCatalog).search({ text: 'workspace walnut' })
     expect(found.items.map((item) => item.id)).toEqual([saved!.id])
     expect(await library.catalog(builtInCatalog).byId([`workspace_${'a'.repeat(32)}`])).toEqual([])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// E-003: tightening admission applies to new files only. What an earlier version saved still loads.
+test('a Draco upload is refused now, and an item saved earlier with Draco still lists, searches and reads', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'workspace-library-'))
+  const db = join(dir, 'scene.db')
+  const library = new WorkspaceItems(db)
+  try {
+    const draco = await readFile(
+      join(import.meta.dir, '../../../../apps/editor/public/items/sofa/model.glb'),
+    )
+    expect(await library.save(metadata, draco)).toBeNull()
+    expect(await library.list()).toEqual([])
+
+    // Written the way an earlier version saved it: the bytes in the artifact store, a listing beside them.
+    const modelHash = createHash('sha256').update(draco).digest('hex')
+    await library.artifacts.put(modelHash, draco)
+    const id = `workspace_${'c'.repeat(32)}`
+    await mkdir(`${db}.items`, { recursive: true })
+    await writeFile(
+      join(`${db}.items`, id),
+      JSON.stringify({
+        id,
+        name: 'Saved sofa',
+        dimensions: [2, 1, 1],
+        offset: [0, 0.5, 0],
+        scale: [1, 1, 1],
+        category: 'furniture',
+        tags: ['workspace', 'floor'],
+        source: 'mine',
+        isDraft: true,
+        src: artifactUrl(modelHash),
+        thumbnail: '/icons/cube.webp',
+      }),
+    )
+    expect((await library.list()).map((item) => item.id)).toEqual([id])
+    expect((await library.catalog(builtInCatalog).byId([id])).map((item) => item.name)).toEqual([
+      'Saved sofa',
+    ])
+    expect(Buffer.from((await library.artifacts.read(modelHash)) ?? [])).toEqual(draco)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
