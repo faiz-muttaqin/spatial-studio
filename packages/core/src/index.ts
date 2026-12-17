@@ -956,6 +956,7 @@ export {
   wallFaceScriptSkirtingGap,
 } from './lib/wall-face-script'
 export * from './lib/window-interaction'
+export { isEmbeddedItemGlb, MAX_ITEM_BYTES } from './lib/workspace-glb'
 export { ZONE_COLOR_PALETTE, zoneColorForSeed } from './lib/zone-colors'
 export {
   deriveZoneQuantityReport,

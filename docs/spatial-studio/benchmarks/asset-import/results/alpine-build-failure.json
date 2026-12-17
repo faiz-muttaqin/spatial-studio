@@ -1,0 +1,7 @@
+{
+  "runtime": "Node 22.23.4 Alpine",
+  "operation": "Next fixture build",
+  "result": "failed",
+  "reason": "glibc SWC could not load; @next/swc-linux-x64-musl absent; wasm fallback could not be installed on read-only dependency mount",
+  "interpretation": "environment mismatch; no conclusion about tus compatibility"
+}

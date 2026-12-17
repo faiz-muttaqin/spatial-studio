@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { link, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { link, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 /** Immutable artifacts beside the SQLite scene database. */
@@ -41,6 +41,27 @@ export class DiskArtifactStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error
+    }
+  }
+
+  async readRange(sha256: string, start: number, end: number): Promise<Uint8Array> {
+    const file = await open(this.path(sha256), 'r')
+    try {
+      const buffer = Buffer.alloc(end - start)
+      let offset = 0
+      while (offset < buffer.length) {
+        const { bytesRead } = await file.read(
+          buffer,
+          offset,
+          buffer.length - offset,
+          start + offset,
+        )
+        if (!bytesRead) break
+        offset += bytesRead
+      }
+      return buffer.subarray(0, offset)
+    } finally {
+      await file.close()
     }
   }
 

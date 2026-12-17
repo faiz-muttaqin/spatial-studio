@@ -1,0 +1,10 @@
+{
+  "name": "asset-import-lab",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@tus/file-store": "2.1.2",
+    "@tus/server": "2.4.6"
+  }
+}

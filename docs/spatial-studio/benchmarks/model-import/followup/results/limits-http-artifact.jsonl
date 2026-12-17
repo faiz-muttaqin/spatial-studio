@@ -1,0 +1,3 @@
+{"mode":"artifact","file":"size-16MiB-minus-4.glb","bytes":16777212,"status":200,"seconds":0.201,"body":"{\"sha256\":\"<id>\"}"}
+{"mode":"artifact","file":"size-16MiB-exact.glb","bytes":16777216,"status":200,"seconds":0.18,"body":"{\"sha256\":\"<id>\"}"}
+{"mode":"artifact","file":"size-16MiB-plus-4.glb","bytes":16777220,"status":413,"seconds":0.058,"body":"{\"error\":\"too_large\",\"maxBytes\":16777216}"}

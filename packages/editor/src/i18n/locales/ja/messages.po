@@ -423,6 +423,134 @@ msgstr "プロジェクト名を変更"
 msgid "app.editorNavbar.share"
 msgstr "共有"
 
+# Source-Hash: caaeda9d02d381cc
+# Review: required
+# English: "Built-in"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.builtIn"
+msgstr "標準"
+
+# Source-Hash: c0774c185060fc13
+# Review: required
+# English: "Cancel"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.cancel"
+msgstr "キャンセル"
+
+# Source-Hash: 81279844f2e7ff8a
+# Review: required
+# English: "Remove this item from the library? Placed copies will stay in their projects."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.confirm"
+msgstr "このアイテムをライブラリから削除しますか？配置済みのコピーは各プロジェクトに残ります。"
+
+# Source-Hash: 5d58b9df95c35300
+# Review: required
+# English: "Add a model up to 16 MiB to reuse it in any project."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.empty"
+msgstr "16 MiB 以下のモデルを追加すると、どのプロジェクトでも再利用できます。"
+
+# Source-Hash: a610aedb8ad591d5
+# Review: required
+# English: "Could not update the library. Try again."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.failure"
+msgstr "ライブラリを更新できませんでした。もう一度お試しください。"
+
+# Source-Hash: 8b5f4444e5d7dd08
+# Review: required
+# English: "Choose a self-contained GLB or a solid STL up to 16 MiB."
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.invalid"
+msgstr "16 MiB 以下の自己完結型 GLB またはソリッドの STL を選択してください。"
+
+# Source-Hash: 28edf3b77ba7ecb2
+# Review: required
+# English: "Item name"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.name"
+msgstr "アイテム名"
+
+# Source-Hash: 8746eba58eacfe24
+# Review: required
+# English: "No matching items"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.noMatch"
+msgstr "一致するアイテムはありません"
+
+# Source-Hash: 815210efff068346
+# Review: required
+# English: "Refresh library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.refresh"
+msgstr "ライブラリを更新"
+
+# Source-Hash: 7f9b360d68fd2f43
+# Review: required
+# English: "Remove from library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.remove"
+msgstr "ライブラリから削除"
+
+# Source-Hash: e4497158df792a00
+# Review: required
+# English: "Add to library"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.save"
+msgstr "ライブラリに追加"
+
+# Source-Hash: 24763847d2e11f82
+# Review: required
+# English: "Search workspace"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.search"
+msgstr "ワークスペースを検索"
+
+# Source-Hash: f693abb1a2605a9a
+# Review: required
+# English: "STL units"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.units"
+msgstr "STL の単位"
+
+# Source-Hash: d5118b80239c354e
+# Review: required
+# English: "Upload GLB or STL"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.upload"
+msgstr "GLB または STL をアップロード"
+
+# Source-Hash: 9789bd6ad39f00d4
+# Review: required
+# English: "Width (cm)"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.width"
+msgstr "幅 (cm)"
+
+# Source-Hash: 2393f54dc748af83
+# Review: required
+# English: "Workspace"
+#: apps/editor/components/workspace-items.tsx
+#, fuzzy
+msgid "app.items.workspace"
+msgstr "ワークスペース"
+
 # Source-Hash: 4b2f676fb4c9ec63
 # Review: required
 # AI-Provider: claude-code

@@ -9,7 +9,13 @@ import { chromiumFromEnv, createChromiumSceneRenderer } from '@spatial-studio/sc
 import { createSessionBridge } from '../bridge/session-scene'
 import { version } from '../index'
 import { createPascalMcpServer } from '../server'
-import { createSceneStore, DiskArtifactStore, resolveDefaultDatabasePath } from '../storage'
+import {
+  createSceneStore,
+  DiskArtifactStore,
+  resolveDefaultDatabasePath,
+  WorkspaceItems,
+} from '../storage'
+import { builtInCatalog } from '../tools/asset-catalog'
 import { headlessSceneViews } from '../tools/headless-scene-views'
 import { localGeometryScripts } from '../tools/local-geometry-scripts'
 import { connectHttp } from '../transports/http'
@@ -86,7 +92,7 @@ async function main(): Promise<void> {
 
   setSdfChecks(sdfChecksFromEnv(process.env.PASCAL_SDF_CHECKS))
   const store = await createSceneStore()
-  const captureArtifacts = new DiskArtifactStore(resolveDefaultDatabasePath())
+  const workspaceItems = new WorkspaceItems(resolveDefaultDatabasePath())
   const sceneJson = values.scene ? readFileSync(values.scene, 'utf8') : undefined
   // view_scene needs a browser to draw with, so it is on only where the host names one.
   const chromium = chromiumFromEnv()
@@ -96,7 +102,12 @@ async function main(): Promise<void> {
     return createPascalMcpServer({
       bridge,
       store,
-      captureArtifacts,
+      captureArtifacts: workspaceItems.artifacts,
+      workspaceItems,
+      catalog: workspaceItems.catalog(builtInCatalog),
+      assetViews: workspaceItems.views(),
+      instructions:
+        'Search for "workspace" with search_assets to find uploads and saved objects. Use view_assets for upload pictures, place_items to place them and save_workspace_item to reuse a compiled floor object.',
       geometryScripts: localGeometryScripts(resolveDefaultDatabasePath()),
       ...(renderer
         ? {

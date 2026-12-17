@@ -18,6 +18,7 @@ import { createSceneOperations, type SceneOperations } from './operations'
 import { registerPrompts } from './prompts'
 import { registerResources } from './resources'
 import type { SceneStore } from './storage/types'
+import type { WorkspaceItems } from './storage/workspace-items'
 import { registerTools } from './tools'
 import type { GeometryScriptHost, ObjectMakerHost } from './tools/add-object'
 import type { AssetCatalog } from './tools/asset-catalog'
@@ -25,6 +26,7 @@ import { registerHostedServiceTools } from './tools/hosted-services'
 import { normalizeToolSchemaDialect } from './tools/normalize-schema-dialect'
 import { registerProjectFileTools } from './tools/project-files'
 import { answerRetiredTools } from './tools/retired-tools'
+import { registerSaveWorkspaceItem } from './tools/save-workspace-item'
 import type { CaptureArtifactHost } from './tools/scan-tools'
 import type { PlanReadingHosts } from './tools/shared-tools'
 import type { SceneViewHost } from './tools/view-scene'
@@ -57,6 +59,7 @@ export type CreatePascalMcpServerOptions = {
    * reads what it needs of (the hosted app's published library); without it, a small built-in list.
    */
   catalog?: AssetCatalog
+  workspaceItems?: WorkspaceItems
   /** Runs and stores `add_object` modules; without it the tool answers `scripts_unavailable`. */
   geometryScripts?: GeometryScriptHost
   /** Makes `add_object`'s pieces from words with the host's models; without it they are refused. */
@@ -104,6 +107,7 @@ export function createPascalMcpServer(opts: CreatePascalMcpServerOptions): McpSe
     betweenSteps: opts.betweenSteps,
   })
   registerVisionTools(server, operations)
+  if (opts.workspaceItems) registerSaveWorkspaceItem(server, operations, opts.workspaceItems)
   if (opts.services) registerHostedServiceTools(server, opts.services)
   if (opts.files) registerProjectFileTools(server, opts.files)
   registerResources(server, operations, opts.catalog)

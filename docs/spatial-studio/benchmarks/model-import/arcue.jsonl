@@ -1,0 +1,9 @@
+{"name":"small","seconds":0.068,"peak_rss_kib":72676,"cpu_user_s":0.078041,"input_bytes":455714,"nodes":1,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"name":"small","seconds":0.073,"peak_rss_kib":73008,"cpu_user_s":0.078887,"input_bytes":455714,"nodes":1,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"name":"small","seconds":0.062,"peak_rss_kib":73848,"cpu_user_s":0.071287,"input_bytes":455714,"nodes":1,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"name":"textured-modifier","seconds":0.085,"peak_rss_kib":73772,"cpu_user_s":0.091204,"input_bytes":463830,"nodes":1,"meshes":1,"materials":1,"images":1,"warnings":["modifier-not-applied"]}
+{"name":"textured-modifier","seconds":0.07,"peak_rss_kib":74080,"cpu_user_s":0.080352,"input_bytes":463830,"nodes":1,"meshes":1,"materials":1,"images":1,"warnings":["modifier-not-applied"]}
+{"name":"textured-modifier","seconds":0.063,"peak_rss_kib":74068,"cpu_user_s":0.082072,"input_bytes":463830,"nodes":1,"meshes":1,"materials":1,"images":1,"warnings":["modifier-not-applied"]}
+{"name":"many-objects","seconds":0.377,"peak_rss_kib":98664,"cpu_user_s":0.532069,"input_bytes":2961544,"nodes":400,"meshes":400,"materials":1,"images":0,"warnings":[]}
+{"name":"many-objects","seconds":0.374,"peak_rss_kib":98264,"cpu_user_s":0.511403,"input_bytes":2961544,"nodes":400,"meshes":400,"materials":1,"images":0,"warnings":[]}
+{"name":"many-objects","seconds":0.287,"peak_rss_kib":99680,"cpu_user_s":0.428688,"input_bytes":2961544,"nodes":400,"meshes":400,"materials":1,"images":0,"warnings":[]}

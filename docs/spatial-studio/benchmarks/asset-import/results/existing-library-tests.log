@@ -1,0 +1,25 @@
+bun test v1.4.4 (38afee6c8)
+
+packages/mcp/src/tools/view-assets.test.ts:
+(pass) view_assets over the MCP > is listed with core’s description, read-only [80.18ms]
+(pass) view_assets over the MCP > one item: a label and its picture as image content, the surfaces named [24.46ms]
+(pass) view_assets over the MCP > six items: six labelled pictures in the order asked [5.06ms]
+(pass) view_assets over the MCP > seven ids are refused by the contract [4.13ms]
+(pass) view_assets over the MCP > an unknown id is refused with the fact, nothing is shown [3.01ms]
+(pass) view_assets over the MCP > an item whose model names no surface says so [2.73ms]
+(pass) view_assets over the MCP > a picture that cannot be fetched leaves the text, and says why [2.98ms]
+(pass) view_assets over the MCP > a standalone server’s built-in list has no host to fetch from: text only, and it says so [3.90ms]
+(pass) paint on a catalog item without a role, over the MCP > lists the surfaces its model has [28.62ms]
+(pass) paint on a catalog item without a role, over the MCP > with a role it paints and reads nothing [15.59ms]
+(pass) paint on a catalog item without a role, over the MCP > inside a batch the refusal lists them too [4.83ms]
+(pass) paint on a catalog item without a role, over the MCP > on a host that cannot read the model, the refusal is as it was [3.38ms]
+
+packages/mcp/src/storage/workspace-items.test.ts:
+(pass) an open MCP session sees editor uploads and unlisting leaves placed artifacts readable [52.05ms]
+(pass) refuses truncated GLBs, external resources and invalid dimensions before publishing [2.53ms]
+(pass) a broken or foreign file in the listing directory is skipped, not fatal to search [2.37ms]
+
+ 15 pass
+ 0 fail
+ 56 expect() calls
+Ran 15 tests across 2 files. [1217.00ms]

@@ -1,0 +1,50 @@
+{"tool":"assimp 5.4.3","file":"BlenderDefault_276.blend","exit":0,"output_bytes":2348,"message":""}
+{"tool":"assimp 5.4.3","file":"SuzanneSubdiv_252.blend","exit":0,"output_bytes":6058240,"message":""}
+{"tool":"assimp 5.4.3","file":"TexturedPlane_ImageUvPacked_248.blend","exit":0,"output_bytes":6032,"message":""}
+{"tool":"assimp 5.4.3","file":"centimeter.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: BLENDER magic bytes are missing, couldn't find GZIP header either "}
+{"tool":"assimp 5.4.3","file":"fixture-nodes.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: BLENDER magic bytes are missing, couldn't find GZIP header either "}
+{"tool":"assimp 5.4.3","file":"fixture.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: BLENDER magic bytes are missing, couldn't find GZIP header either "}
+{"tool":"assimp 5.4.3","file":"many-objects.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"small.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"textured-modifier.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"cabinet-moving.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"dense-1m.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"geonodes-instances.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"geonodes-realized.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"linked-library.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"linked-main.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"modifier-array.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"pbr-glass-alpha.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"shapekey-subsurf.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"texture-4k.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"texture-missing.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"unit-cm-animated.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"unit-cm.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"unit-inch.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"unit-m.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"assimp 5.4.3","file":"unit-mm.blend","exit":10,"output_bytes":0,"message":"0 %50 %ERROR: Failed to load file: BLEND: invalid size of file block "}
+{"tool":"@arcue/blend 0.1.0","file":"BlenderDefault_276.blend","ok":false,"error":"Saved by Blender 2.76; files from Blender 2.80 on can be read"}
+{"tool":"@arcue/blend 0.1.0","file":"SuzanneSubdiv_252.blend","ok":false,"error":"Saved by Blender 2.52; files from Blender 2.80 on can be read"}
+{"tool":"@arcue/blend 0.1.0","file":"TexturedPlane_ImageUvPacked_248.blend","ok":false,"error":"Saved by Blender 2.48; files from Blender 2.80 on can be read"}
+{"tool":"@arcue/blend 0.1.0","file":"centimeter.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"fixture-nodes.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"fixture.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"many-objects.blend","ok":true,"meshes":400,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"small.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"textured-modifier.blend","ok":true,"meshes":1,"materials":1,"images":1,"warnings":["modifier-not-applied"]}
+{"tool":"@arcue/blend 0.1.0","file":"cabinet-moving.blend","ok":true,"meshes":3,"materials":3,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"dense-1m.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"geonodes-instances.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":["modifier-not-applied"]}
+{"tool":"@arcue/blend 0.1.0","file":"geonodes-realized.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":["modifier-not-applied"]}
+{"tool":"@arcue/blend 0.1.0","file":"linked-library.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"linked-main.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":["library-not-loaded"]}
+{"tool":"@arcue/blend 0.1.0","file":"modifier-array.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":["modifier-not-applied"]}
+{"tool":"@arcue/blend 0.1.0","file":"pbr-glass-alpha.blend","ok":true,"meshes":3,"materials":3,"images":0,"warnings":["material-approximated"]}
+{"tool":"@arcue/blend 0.1.0","file":"shapekey-subsurf.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":["modifier-not-applied"]}
+{"tool":"@arcue/blend 0.1.0","file":"texture-4k.blend","ok":true,"meshes":1,"materials":1,"images":1,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"texture-missing.blend","ok":true,"meshes":1,"materials":1,"images":1,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"unit-cm-animated.blend","ok":true,"meshes":2,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"unit-cm.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"unit-inch.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"unit-m.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
+{"tool":"@arcue/blend 0.1.0","file":"unit-mm.blend","ok":true,"meshes":1,"materials":1,"images":0,"warnings":[]}
