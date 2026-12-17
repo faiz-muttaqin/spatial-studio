@@ -1,8 +1,10 @@
+import { isAbsolute } from 'node:path'
 import type {
   ConversionRequest,
   IsolationReport,
   ProcessLimits,
 } from '@pascal-app/core/import-contract'
+import { createSlotRunner, type SlotDirectories, type SlotRunnerOptions } from './slot-runner'
 
 /** The two roots an adapter sees (converter contract §3 and §6). */
 export interface AttemptRoots {
@@ -56,51 +58,80 @@ export interface ConverterRunner {
 }
 
 export const ISOLATION_UNAVAILABLE_DETAIL =
-  'conversion is disabled: no worker image has passed the isolation gate with P11 ' +
-  '(converter contract §9), so no converter may run'
+  'conversion is disabled: PASCAL_IMPORT_CONVERSION is not enabled, which it may be only once the ' +
+  'worker image has passed the isolation gate with P11 (converter contract §9), so no converter may run'
 
-/**
- * The only runner in this build. Its preflight always fails, so every attempt ends `failed`
- * with `isolation_unavailable` before any user file is staged or any process is started.
- */
-export const REFUSING_RUNNER: ConverterRunner = {
-  name: 'refusing',
-  converts: false,
-  async preflight() {
-    return {
-      ok: false,
-      checks: [{ name: 'isolation-gate', passed: false, detail: ISOLATION_UNAVAILABLE_DETAIL }],
-    }
-  },
-  async start() {
-    throw new Error(ISOLATION_UNAVAILABLE_DETAIL)
-  },
+/** A runner whose preflight always fails with `detail`: nothing is staged and nothing starts. */
+export function refusingRunner(detail: string): ConverterRunner {
+  return {
+    name: 'refusing',
+    converts: false,
+    async preflight() {
+      return { ok: false, checks: [{ name: 'isolation-gate', passed: false, detail }] }
+    },
+    async start() {
+      throw new Error(detail)
+    },
+  }
 }
 
 /**
- * `PASCAL_IMPORT_CONVERSION`: off unless set, and **not to be enabled**. It exists so that the
- * real runner, once added, sits behind an explicit switch. Until a worker image passes the whole
- * isolation gate with P11 on the deployment runtime, and a reviewed runner is added in its own
- * pull request, `enabled` stops start-up with an error rather than running anything.
+ * The runner while conversion is disabled. Its preflight always fails, so every attempt ends
+ * `failed` with `isolation_unavailable` before any user file is staged or any process is started.
+ */
+export const REFUSING_RUNNER: ConverterRunner = refusingRunner(ISOLATION_UNAVAILABLE_DETAIL)
+
+/**
+ * `PASCAL_IMPORT_CONVERSION`: off unless set to `enabled`. Enable it only once the worker image
+ * has passed the isolation gate with P11 on the deployment's runtime and its Compose service is
+ * applied (DEPLOYMENT.md, "Model import worker image"); conversion then also needs a slot.
  */
 export const CONVERSION_SETTING = 'PASCAL_IMPORT_CONVERSION'
+/** This process's paths to the worker slot's two volumes: both, or neither. */
+export const SLOT_IN_SETTING = 'PASCAL_IMPORT_SLOT_IN'
+export const SLOT_OUT_SETTING = 'PASCAL_IMPORT_SLOT_OUT'
 
 export type ConversionSetting = 'disabled' | 'enabled'
 
-/** Reads the setting. Anything but unset or `disabled` stops start-up, `enabled` included. */
+/** Reads the setting. Anything but unset, `disabled` or `enabled` stops start-up. */
 export function conversionSetting(env: NodeJS.ProcessEnv = process.env): ConversionSetting {
   const value = env[CONVERSION_SETTING]
   if (value === undefined || value === '' || value === 'disabled') return 'disabled'
-  if (value === 'enabled') throw new Error(NO_RUNNER)
-  throw new Error(`${CONVERSION_SETTING} must be unset or "disabled", not ${JSON.stringify(value)}`)
+  if (value === 'enabled') return 'enabled'
+  throw new Error(
+    `${CONVERSION_SETTING} must be unset, "disabled" or "enabled", not ${JSON.stringify(value)}`,
+  )
 }
 
-const NO_RUNNER =
-  `${CONVERSION_SETTING}=enabled: this build has no converter runner. Conversion stays ` +
-  'disabled until the real worker image passes the isolation gate with P11 ' +
-  '(converter contract §9). Unset it.'
+/**
+ * The worker slot from `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT`, or null when neither
+ * is set. One without the other, a relative path or the same path twice stops start-up.
+ */
+export function conversionSlot(env: NodeJS.ProcessEnv = process.env): SlotDirectories | null {
+  const inDir = env[SLOT_IN_SETTING] || undefined
+  const outDir = env[SLOT_OUT_SETTING] || undefined
+  if (!inDir && !outDir) return null
+  if (!inDir || !outDir || !isAbsolute(inDir) || !isAbsolute(outDir) || inDir === outDir)
+    throw new Error(
+      `${SLOT_IN_SETTING} and ${SLOT_OUT_SETTING} must both be set, absolute and distinct`,
+    )
+  return { name: '1', inDir, outDir }
+}
 
-export function selectRunner(setting: ConversionSetting): ConverterRunner {
-  if (setting === 'enabled') throw new Error(NO_RUNNER)
-  return REFUSING_RUNNER
+export const NO_SLOT_DETAIL =
+  `conversion is enabled but no worker slot is configured (${SLOT_IN_SETTING} and ` +
+  `${SLOT_OUT_SETTING}), so no converter may run`
+
+/**
+ * The slot runner when conversion is enabled and a slot is configured; otherwise a runner that
+ * refuses every attempt before anything is staged. The slot runner requires every isolation
+ * check by default; `runnerOptions` is for tests.
+ */
+export function selectRunner(
+  setting: ConversionSetting,
+  slot: SlotDirectories | null = null,
+  runnerOptions: Omit<SlotRunnerOptions, 'slot'> = {},
+): ConverterRunner {
+  if (setting !== 'enabled') return REFUSING_RUNNER
+  return slot ? createSlotRunner({ ...runnerOptions, slot }) : refusingRunner(NO_SLOT_DETAIL)
 }

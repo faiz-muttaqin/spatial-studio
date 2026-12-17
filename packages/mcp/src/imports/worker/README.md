@@ -7,10 +7,13 @@ added in its own pull request.
 
 ## The setting
 
-`PASCAL_IMPORT_CONVERSION` is off when unset. **Do not set it.** `conversionSetting()` itself
-refuses `enabled` (and anything but unset or `disabled`) with an error at start-up, because there is
-no runner to enable; the switch exists so that the real runner, once it exists, sits behind an
-explicit setting that is off by default.
+`PASCAL_IMPORT_CONVERSION` is off when unset. `selectRunner` returns the slot runner only when it
+is `enabled` **and** `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT` name the slot's two
+directories (both absolute, distinct). `enabled` without them keeps a refusing runner whose reason
+says so; off keeps `REFUSING_RUNNER`. A value it does not accept (anything but unset, `disabled` or
+`enabled`; one slot directory without the other; a relative path) stops start-up. **Enable it only
+once the worker image has passed the isolation gate with P11 on the VM and the Compose changes in
+DEPLOYMENT.md are applied.**
 
 A runner says whether it `converts`. The refusing runner does not, so the queue reserves no disk
 for its attempts.
@@ -74,12 +77,11 @@ its own for an untrusted converter, and a real runner must close both gaps:
   runner must enforce `wallTimeMs` by a means that does not depend on the supervisor (the sandbox's
   own limit, or the slot's restart). Housekeeping's abandoned-attempt grace relies on that bound.
 
-## Slot runner (`slot-runner.ts`, `slot/`): slot per worker, not selected
+## Slot runner (`slot-runner.ts`, `slot/`): slot per worker
 
 `createSlotRunner({ slot })` is the runner for the layout the owner chose on 2026-12-17 (converter
-contract §9.1, slot per worker). **Nothing selects it**: no setting names it and no start-up wires it.
-It and the worker image (`Dockerfile.import-worker`) exist so the isolation gate can run against the
-real thing; enabling conversion is a later change, after that gate passes on the VM.
+contract §9.1, slot per worker). The editor's worker selects it only when conversion is enabled and
+the slot is configured (above); otherwise jobs keep failing `isolation_unavailable`.
 
 A slot is two volumes that the worker container and the editor both mount:
 

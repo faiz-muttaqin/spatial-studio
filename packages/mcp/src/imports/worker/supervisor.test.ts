@@ -137,15 +137,11 @@ describe('conversion stays disabled', () => {
     expect(queue.getJob(jobId)!.error_code).toBe('isolation_unavailable')
   })
 
-  test('the setting is off by default and cannot be turned on in this build', () => {
+  test('the setting is off by default, and off selects the refusing runner', () => {
     expect(conversionSetting({})).toBe('disabled')
     expect(conversionSetting({ [CONVERSION_SETTING]: 'disabled' })).toBe('disabled')
-    expect(() => conversionSetting({ [CONVERSION_SETTING]: 'enabled' })).toThrow(
-      'no converter runner',
-    )
     expect(() => conversionSetting({ [CONVERSION_SETTING]: 'yes' })).toThrow()
     expect(selectRunner('disabled')).toBe(REFUSING_RUNNER)
-    expect(() => selectRunner('enabled')).toThrow('no converter runner')
   })
 
   test('limits above the contract maxima are refused', () => {
