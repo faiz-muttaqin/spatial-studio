@@ -257,7 +257,7 @@ fn convert(args: &Args) -> Value {
     }
     let dropped_kinds: HashSet<&str> = dropped.keys().map(|(kind, _)| kind.as_str()).collect();
     let mut coverage: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
-    let classifier = Classifier { doc };
+    let mut classifier = Classifier { doc, known: HashMap::new() };
     for entity in doc.model_space_entities() {
         let handle = entity.common().handle;
         let (kind, accounting) = if in_output.contains(&handle) {
@@ -413,11 +413,13 @@ const MAX_BLOCK_DEPTH: usize = 16;
 
 struct Classifier<'a> {
     doc: &'a CadDocument,
+    /// Each block's answer, so a block shared by many inserts is read once.
+    known: HashMap<String, Option<bool>>,
 }
 
 impl Classifier<'_> {
     /// The coverage kind and accounting of a model-space entity that wrote no faces.
-    fn not_written(&self, entity: &EntityType, dropped_kinds: &HashSet<&str>) -> (String, &'static str) {
+    fn not_written(&mut self, entity: &EntityType, dropped_kinds: &HashSet<&str>) -> (String, &'static str) {
         let kind = kind_of(entity);
         if let EntityType::Insert(insert) = entity {
             let xref = self
@@ -428,7 +430,7 @@ impl Classifier<'_> {
             if xref {
                 return ("Insert (external reference)".to_string(), "unaccounted");
             }
-            return match self.block_surfaces(&insert.block_name, 0, &mut HashSet::new()) {
+            return match self.block_surfaces(&insert.block_name, 0) {
                 Some(false) => (kind.to_string(), "expected-non-visual"),
                 _ => (kind.to_string(), "unaccounted"),
             };
@@ -454,24 +456,40 @@ impl Classifier<'_> {
     }
 
     /// Whether a block holds, directly or through its own inserts, anything that could carry a
-    /// surface. `None` when that cannot be told (too deep, or a kind this ledger does not know).
-    fn block_surfaces(&self, name: &str, depth: usize, seen: &mut HashSet<String>) -> Option<bool> {
-        if depth > MAX_BLOCK_DEPTH || !seen.insert(name.to_string()) {
+    /// surface. `None` when that cannot be told: nested too deep, a block that contains itself, or a
+    /// kind this ledger does not know. Each block is read once, so shared nesting stays linear.
+    fn block_surfaces(&mut self, name: &str, depth: usize) -> Option<bool> {
+        if let Some(answer) = self.known.get(name) {
+            return *answer;
+        }
+        if depth > MAX_BLOCK_DEPTH {
             return None;
         }
-        let mut any = false;
-        for entity in self.doc.entities_in_block(name) {
+        // Until it is answered, a block reached again through itself is unknown.
+        self.known.insert(name.to_string(), None);
+        let mut answer = Some(false);
+        let doc = self.doc;
+        for entity in doc.entities_in_block(name) {
             let kind = kind_of(entity);
-            if let EntityType::Insert(insert) = entity {
-                any |= self.block_surfaces(&insert.block_name, depth + 1, seen)?;
+            let part = if let EntityType::Insert(insert) = entity {
+                self.block_surfaces(&insert.block_name, depth + 1)
             } else if SURFACE_KINDS.contains(&kind) {
-                any = true;
-            } else if !FLAT_FILL_KINDS.contains(&kind) && !NON_SURFACE_KINDS.contains(&kind) {
-                return None;
+                Some(true)
+            } else if FLAT_FILL_KINDS.contains(&kind) || NON_SURFACE_KINDS.contains(&kind) {
+                Some(false)
+            } else {
+                None
+            };
+            answer = match (answer, part) {
+                (Some(a), Some(b)) => Some(a || b),
+                _ => None,
+            };
+            if answer.is_none() {
+                break;
             }
         }
-        seen.remove(name);
-        Some(any)
+        self.known.insert(name.to_string(), answer);
+        answer
     }
 }
 

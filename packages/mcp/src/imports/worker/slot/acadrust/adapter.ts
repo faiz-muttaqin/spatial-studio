@@ -24,6 +24,7 @@ import {
   lstatSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   rmSync,
 } from 'node:fs'
@@ -839,18 +840,26 @@ export interface AdapterEnvironment {
   IMPORT_ACADRUST_CLI?: string
 }
 
+/** A kernel file (cgroup, proc). They report a size of 0, so they are read to their end. */
+const kernelFile = (path: string): string | null => {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
+  }
+}
+
 const oomKills = (): number | null => {
-  const text = readSmallFile('/sys/fs/cgroup/memory.events', 64 * 1024)?.toString('utf8')
-  const value = text && /^oom_kill (\d+)$/m.exec(text)?.[1]
+  const value = /^oom_kill (\d+)$/m.exec(kernelFile('/sys/fs/cgroup/memory.events') ?? '')?.[1]
   return value ? Number(value) : null
 }
 
 /** Peak memory of the worker's cgroup and CPU time of this process and its children, if known. */
 function resources(): { peakMemoryBytes: number; cpuTimeMs: number } {
-  const peak = Number(readSmallFile('/sys/fs/cgroup/memory.peak', 64)?.toString('utf8').trim())
+  const peak = Number(kernelFile('/sys/fs/cgroup/memory.peak')?.trim())
   let cpuTimeMs = Math.round(process.cpuUsage().user / 1000 + process.cpuUsage().system / 1000)
   // utime, stime, cutime and cstime (fields 14 to 17) count this process and its reaped children.
-  const stat = readSmallFile('/proc/self/stat', 4096)?.toString('utf8')
+  const stat = kernelFile('/proc/self/stat')
   const fields = stat?.slice(stat.lastIndexOf(')') + 2).split(' ')
   if (fields && fields.length > 14)
     cpuTimeMs = [11, 12, 13, 14].reduce((sum, i) => sum + Number(fields[i]), 0) * 10
