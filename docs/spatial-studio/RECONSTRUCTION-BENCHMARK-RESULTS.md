@@ -423,6 +423,7 @@ Kept because each would cost the next person time.
 | Frame rate on a phone or a GPU | Untested; only software rendering was available | A device or a GPU browser |
 | Any GPU engine or profile | Untested | A GPU worker |
 | Job queue, admission of jobs into the product, provenance in the editor UI | Not built; this PR is a benchmark | A product decision after the device session |
+| `.scanbundle` files (added to `main` the same day, see [RECONSTRUCTION.md](RECONSTRUCTION.md)) | Untested: `capture.py` reads an unpacked manifest v2 bundle, not the zip | A small adapter, and a measurement of how many keyframes fit its 16 MiB limit, given [section 14](#14-end-to-end-30-to-300-keyframes) |
 | 4096 px textures in the item library | **Blocked by design**: admission limits images to 2048 px | Nothing; not recommended anyway |
 
 ## What the Android session needs to provide
