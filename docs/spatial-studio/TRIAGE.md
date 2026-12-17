@@ -68,7 +68,13 @@ Triage may run on a branch you do not trust yet, so a branch must not be able to
 - zizmor runs with `--no-config`, so a branch's `zizmor.yml` is not read; an inline `# zizmor: ignore[...]` still applies, and it sits on the line it silences, in the diff;
 - triage prints a warning when the branch changes `scripts/triage.ts` or anything under `scripts/triage/`, the ignore file included.
 
-Opengrep, Betterleaks, osv-scanner, zizmor and hadolint read files without running them. knip loads some project config files to find entry points, which runs code from the branch, as `bun run verify` and the tests do anyway. `bun audit` and osv-scanner send the lockfile's package names and versions to the npm registry and to osv.dev; zizmor runs offline unless `GH_TOKEN` is set.
+Scanners run where credentials live, and attackers have gone after scanners for exactly that, so each tool gets the least it needs:
+
+- every tool runs with a minimal environment (`scannerEnv` in the script): `PATH`, `HOME`, temp, locale, proxy and CA certificate settings and the npm registry URL. `GH_TOKEN`, cloud credentials, `NPM_TOKEN`, API keys and anything else in your shell are not passed on;
+- zizmor always runs `--offline`, Opengrep only with the local rules, and nothing runs in a mode that sends a found secret anywhere;
+- what does leave the machine: `bun audit` and osv-scanner send the lockfile's package names and versions to the npm registry and to osv.dev. Nothing sends source code.
+
+Opengrep, Betterleaks, osv-scanner, zizmor and hadolint read files without running them. knip loads some project config files to find entry points, which runs code from the branch, as `bun run verify` and the tests do anyway.
 
 ## Installing the tools
 
@@ -122,6 +128,8 @@ install -m 0755 "$ASSET" ~/.local/bin/opengrep
 ```
 
 Compare the two digests by eye before the last step.
+
+Neither Betterleaks nor Opengrep publishes GitHub build attestations (`gh attestation verify` finds none for these releases), so the Sigstore checks above are the strongest available. Upgrade on purpose: pick a release at least 14 days old, repeat the checks, then update the tested version in `scripts/triage.ts` and here.
 
 ## Design choices
 

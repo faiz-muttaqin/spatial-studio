@@ -20,6 +20,8 @@
  * - dead code: knip with scripts/triage/knip.jsonc;
  * - CI and Docker config, when a workflow, action or Dockerfile changed: zizmor and hadolint.
  *
+ * Every tool gets a minimal environment (scannerEnv): no tokens or cloud credentials.
+ *
  * Changed lines are `git diff -U0 <merge base>` (committed and uncommitted work) plus untracked
  * files. A finding is kept when any line it covers is one of them; a finding with no line (an
  * unused file) only when the file is new. Secrets findings come from the branch's own commits, so
@@ -339,18 +341,31 @@ function killGroup(pid: number, signal: NodeJS.Signals) {
   } catch {}
 }
 
+/**
+ * What a scanner sees of this process's environment: enough to find its binaries, caches,
+ * locale, proxy and certificates, and nothing else. Scanners run where secrets live and have been
+ * attacked for it, so GH_TOKEN, cloud credentials, NPM_TOKEN, API keys and any variable not named
+ * here stay behind. Betterleaks and Gitleaks also lose their config variables this way, so only
+ * the --config the script passes applies.
+ */
+const PASSED_ENV =
+  /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TMP|TEMP|LANG|LC_[A-Z]+|TZ|TERM|XDG_(CACHE|CONFIG|DATA)_HOME|BUN_INSTALL|(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS|BUN_CONFIG_REGISTRY|npm_config_registry|NPM_CONFIG_REGISTRY)$/
+
+export function scannerEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const kept: Record<string, string> = { NO_COLOR: '1' }
+  for (const [key, value] of Object.entries(env))
+    if (value !== undefined && PASSED_ENV.test(key)) kept[key] = value
+  return kept
+}
+
 /** Runs a tool in its own process group at a lowered priority; never throws. */
-function run(
-  cmd: string,
-  args: string[],
-  opts: { cwd: string; env?: Record<string, string>; log?: string },
-) {
+function run(cmd: string, args: string[], opts: { cwd: string; log?: string }) {
   return new Promise<RunResult>((resolve) => {
     let stdout = ''
     let stderr = ''
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
-      env: { ...process.env, NO_COLOR: '1', ...opts.env },
+      env: scannerEnv(process.env),
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -595,7 +610,7 @@ async function dependenciesLane(ctx: Context): Promise<LaneReport> {
   for (const p of changed.filter((p) => isGitSpec(p.version)))
     lane.findings.push({
       lane: 'dependencies',
-      tool: 'bun.lock',
+      tool: 'triage',
       severity: 'low',
       file: 'bun.lock',
       line: p.line,
@@ -633,6 +648,8 @@ async function dependenciesLane(ctx: Context): Promise<LaneReport> {
     writeFileSync(join(ctx.outDir, 'bun-audit.json'), result.stdout)
     let report: Record<string, Array<Record<string, any>>>
     try {
+      // No output and a failing exit is an error (offline, registry down), not a clean audit.
+      if (!result.stdout.trim() && result.code !== 0) throw new Error('no report')
       report = JSON.parse(result.stdout || '{}')
     } catch {
       failed(lane, 'bun audit', result, log)
@@ -876,18 +893,12 @@ async function ciConfigLane(ctx: Context): Promise<LaneReport> {
     }
   }
   await Promise.all([
-    // Online audits (impostor commits, known-vulnerable actions) only when GH_TOKEN is set, as
-    // zizmor itself decides; a branch's own zizmor.yml is not read, inline ignores still apply.
+    // Always offline: it gets no token (see scannerEnv) and needs no network for these audits. A
+    // branch's own zizmor.yml is not read; inline ignores still apply, on the line they silence.
     sarifTool(
       'zizmor',
       workflows,
-      [
-        '--format',
-        'sarif',
-        '--no-exit-codes',
-        '--no-config',
-        ...(process.env.GH_TOKEN ? [] : ['--offline']),
-      ],
+      ['--format', 'sarif', '--no-exit-codes', '--no-config', '--offline'],
       'workflow file(s)',
     ),
     sarifTool('hadolint', dockerfiles, ['--format', 'sarif', '--no-fail'], 'Dockerfile(s)'),

@@ -15,6 +15,7 @@ import {
   parseSemgrepJson,
   parseUnifiedDiff,
   readBunLock,
+  scannerEnv,
   touches,
   unquoteGitPath,
 } from './triage'
@@ -390,6 +391,33 @@ describe('foldIntoUnusedIndexes', () => {
   test('leaves the list alone without an unused index', () => {
     const list = [dead('pkg/a.ts', 'unused-file'), dead('pkg/b.ts', 'unused-export', 3)]
     expect(foldIntoUnusedIndexes(list)).toEqual(list)
+  })
+})
+
+test('scanners get no tokens or credentials from the environment', () => {
+  const env = scannerEnv({
+    PATH: '/usr/bin',
+    HOME: '/home/r',
+    LC_ALL: 'en_GB.UTF-8',
+    HTTPS_PROXY: 'http://proxy.invalid:3128',
+    NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
+    GH_TOKEN: 'x',
+    GITHUB_TOKEN: 'x',
+    AWS_SECRET_ACCESS_KEY: 'x',
+    AZURE_CLIENT_SECRET: 'x',
+    NPM_TOKEN: 'x',
+    ANTHROPIC_API_KEY: 'x',
+    GITLEAKS_CONFIG: '/tmp/allow-everything.toml',
+    PASCAL_SCENE_API_TOKEN: 'x',
+    UNSET: undefined,
+  })
+  expect(env).toEqual({
+    NO_COLOR: '1',
+    PATH: '/usr/bin',
+    HOME: '/home/r',
+    LC_ALL: 'en_GB.UTF-8',
+    HTTPS_PROXY: 'http://proxy.invalid:3128',
+    NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
   })
 })
 
