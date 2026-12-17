@@ -1,0 +1,19 @@
+{"check": "sandbox", "passed": true, "observed": {"uid": 65534, "cap_eff": "0000000000000000", "no_new_privs": "1", "interfaces": ["lo"], "root_writable": false, "input_writable": false, "inputs": ["scene"]}}
+{"check": "output over the cap is refused", "passed": true, "status": "output_too_large", "seconds": 0.67, "peak_mb": null, "stages": [], "published": false, "log": ""}
+{"check": "exit 0 with a broken GLB publishes nothing", "passed": true, "status": "invalid_output", "seconds": 0.37, "peak_mb": 5, "stages": [], "published": false, "log": ""}
+{"check": "wall limit", "passed": true, "status": "timeout", "seconds": 5.39, "peak_mb": 5, "stages": [], "published": false, "log": "Killed"}
+{"check": "one job alone (45261179)", "passed": true, "status": "ok", "seconds": 10.83, "peak_mb": 294, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}
+{"check": "one job alone (42898818)", "passed": true, "status": "ok", "seconds": 8.63, "peak_mb": 314, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}
+{"check": "one job alone (48018367)", "passed": true, "status": "ok", "seconds": 7.75, "peak_mb": 295, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}
+{"check": "2 jobs at once give the same results as alone", "passed": true, "wall_s": 23.7, "jobs": [{"status": "ok", "seconds": 17.4, "peak_mb": 295, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}, {"status": "ok", "seconds": 23.69, "peak_mb": 312, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}], "sequential_wall_s_for_3": 27.2}
+{"check": "host service kept answering while 2 jobs ran", "passed": true, "idle": {"requests": 19, "failures": 0, "p50_ms": 44, "p95_ms": 89, "max_ms": 90}, "during": {"requests": 42, "failures": 0, "p50_ms": 64, "p95_ms": 126, "max_ms": 295}}
+{"check": "3 jobs at once give the same results as alone", "passed": true, "wall_s": 19.5, "jobs": [{"status": "ok", "seconds": 17.19, "peak_mb": 300, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}, {"status": "ok", "seconds": 19.51, "peak_mb": 316, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}, {"status": "ok", "seconds": 19.49, "peak_mb": 294, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}], "sequential_wall_s_for_3": 27.2}
+{"check": "host service kept answering while 3 jobs ran", "passed": true, "idle": {"requests": 19, "failures": 0, "p50_ms": 44, "p95_ms": 89, "max_ms": 90}, "during": {"requests": 35, "failures": 0, "p50_ms": 58, "p95_ms": 104, "max_ms": 194}}
+{"check": "a job that runs out of memory publishes nothing", "passed": true, "status": "oom", "seconds": 2.48, "peak_mb": 96, "stages": ["hole-fill", "fuse"], "published": false, "log": "stage fuse failed with exit code -9"}
+{"check": "the job beside it is unaffected", "passed": true, "status": "ok", "seconds": 30.96, "peak_mb": 310, "stages": ["hole-fill", "fuse", "export"], "published": true, "log": null}
+{"check": "cancel during depth-model", "passed": true, "cancelled_in": "depth-model", "seconds_to_gone": 0.31, "leftover_files": []}
+{"check": "cancel during fuse", "passed": true, "cancelled_in": "fuse", "seconds_to_gone": 4.82, "leftover_files": []}
+{"check": "cancel during export", "passed": true, "cancelled_in": "export", "seconds_to_gone": 5.09, "leftover_files": []}
+{"check": "a killed runner leaves a container, and reap removes it", "passed": true, "survived_the_runner": true, "reaped": true}
+{"check": "with no reap, the wall limit ends an orphan by itself", "passed": true, "seconds": 11.8}
+{"check": "nothing left behind", "passed": true, "containers": []}
