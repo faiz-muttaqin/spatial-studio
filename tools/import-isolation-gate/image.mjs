@@ -78,7 +78,7 @@ const workerOptions = (memory = '512m') => [
 function slotFor(ctx, image, name, { gateRoutes }) {
   const inVolume = ctx.volume(`in-${name}`, `size=16m,uid=1000,gid=1000,mode=0700`)
   const outVolume = ctx.volume(`out-${name}`, `size=${ctx.LIMITS.diskBoundBytes},uid=1000,gid=1000,mode=0700`)
-  const worker = `ig-${ctx.RUN}-w-${name}`
+  const worker = `${ctx.SCOPE}-w-${name}`
   ctx.start(
     worker,
     image,
@@ -95,7 +95,7 @@ function slotFor(ctx, image, name, { gateRoutes }) {
       ? ['--in', '/slot/in', '--out', '/slot/out', '--routes', '/gate/image-routes.json', '--poll-ms', '100']
       : [],
   )
-  const helper = `ig-${ctx.RUN}-app-${name}`
+  const helper = `${ctx.SCOPE}-app-${name}`
   ctx.start(
     helper,
     image,

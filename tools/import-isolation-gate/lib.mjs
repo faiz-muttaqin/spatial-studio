@@ -37,6 +37,29 @@ export function checkScenarioNames(names, defs) {
       throw new Error(`unknown scenario ${name}; known: ${Object.keys(defs).join(', ')}`)
 }
 
+// ---------------------------------------------------------------- names and clean-up
+
+/**
+ * The prefix of every container and volume one scenario creates: unique per run and per scenario,
+ * so a container the daemon has not finished removing never holds the next scenario's name.
+ */
+export const scenarioScope = (run, index) => `ig-${run}-s${index}`
+
+/**
+ * Waits until none of `names` exists, asking `exists(name)` every `intervalMs`, for at most
+ * `timeoutMs`. Returns the names still there (none when all are gone). `sleep` and `now` are
+ * passed in so the selftest can run it without Docker or a real clock.
+ */
+export async function awaitGone(names, exists, { sleep, now = Date.now, timeoutMs = 60_000, intervalMs = 250 }) {
+  const deadline = now() + timeoutMs
+  let left = names.filter((name) => exists(name))
+  while (left.length && now() < deadline) {
+    await sleep(intervalMs)
+    left = left.filter((name) => exists(name))
+  }
+  return left
+}
+
 // ---------------------------------------------------------------- /proc scans
 
 /**
