@@ -230,6 +230,7 @@ describe('a job through the slot', () => {
       'logs/seen.json',
       'output/model.glb',
       'result.json',
+      'review.json',
     ])
     const attempt = queue.listAttempts(jobId)[0]!
     const copied = attemptDir(queue.root, jobId, attempt.id)
