@@ -257,8 +257,9 @@ GPL-3.0-or-later, and its bundled libraries under their own licences (the texts 
   an image leaves the VM.
 - acadrust's MPL-2.0 is a file-level copyleft on its own source files. The 74 other crates the
   `acadrust-import` binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense, 0BSD or BSL-1.0
-  (one also Unicode-3.0), read from `cargo metadata` on 2026-12-17. Giving the image to anyone means
-  making acadrust's source, at the pinned revision, available to them under the MPL.
+  (one also Unicode-3.0), read from `cargo metadata` on 2026-12-17. If the image is ever given to
+  anyone, the MPL's conditions on acadrust's source (the pinned revision) come into play: ask the
+  relevant adviser first, as for Blender.
 
 **The service, for one slot.** Values for the contract's process maxima (§6); lower ones need a
 smaller `out` volume too, or the runner's `slot-bounded` check refuses the slot.
