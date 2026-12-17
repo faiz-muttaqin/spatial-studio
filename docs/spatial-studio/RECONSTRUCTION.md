@@ -110,6 +110,25 @@ the image test of this route (`slot-image.test.ts`) runs only on an x86_64 host 
 3. MCP tools to start the reconstruction of a stored capture and attach the published result as the
    scan's model layer.
 
+## MCP tools
+
+Registered where the MCP server has the editor's import store and the capture artifacts, as
+`pascal-mcp` does ([MCP README](../../packages/mcp/README.md#scan-reconstruction-reconstruct_scan)):
+
+1. `reconstruct_scan` packs a scan's stored capture with `packCaptureBundle` and hands it to the
+   editor's upload store in the same process: the same job, staging, hash checks and handoff to the
+   queue as an uploaded file, with the `balanced` profile. It returns the job and what was packed.
+   The scene is not changed.
+2. The worker fuses it; `get_import_job` follows the job and shows the review (bounds, triangles,
+   warnings), and `publish_import_job` lists the model in the workspace library, as for any import.
+3. `attach_scan_reconstruction` sets the scan node's `url` (its model layer) to the published model,
+   after checking that the GLB's scene extras name this scan's own capture manifest. The scan's
+   transform then places it, aligned with the capture's other layers.
+
+The bundle is written by the MCP process into the shared `<db>.imports/` folder, where the editor's
+worker and housekeeping read and delete it. That works if the MCP container writes the data volume
+as the editor's user, as it already must for the shared scene database; not checked on the VM.
+
 ## What a real Android capture still has to show
 
 - Real ARCore depth through the whole path. Everything here used synthetic or public data, and #55's

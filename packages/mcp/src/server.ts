@@ -28,6 +28,7 @@ import { normalizeToolSchemaDialect } from './tools/normalize-schema-dialect'
 import { registerProjectFileTools } from './tools/project-files'
 import { answerRetiredTools } from './tools/retired-tools'
 import { registerSaveWorkspaceItem } from './tools/save-workspace-item'
+import { registerScanReconstructionTools } from './tools/scan-reconstruction'
 import type { CaptureArtifactHost } from './tools/scan-tools'
 import type { PlanReadingHosts } from './tools/shared-tools'
 import type { SceneViewHost } from './tools/view-scene'
@@ -115,6 +116,11 @@ export function createPascalMcpServer(opts: CreatePascalMcpServerOptions): McpSe
   registerVisionTools(server, operations)
   if (opts.workspaceItems) registerSaveWorkspaceItem(server, operations, opts.workspaceItems)
   if (opts.imports) registerImportTools(server, opts.imports)
+  if (opts.imports && opts.captureArtifacts)
+    registerScanReconstructionTools(server, operations, {
+      imports: opts.imports,
+      artifacts: opts.captureArtifacts,
+    })
   if (opts.services) registerHostedServiceTools(server, opts.services)
   if (opts.files) registerProjectFileTools(server, opts.files)
   registerResources(server, operations, opts.catalog)
