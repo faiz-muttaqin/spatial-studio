@@ -20,6 +20,7 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 - [ROADMAP.md](ROADMAP.md): phases, tests and acceptance criteria.
 - [OBJECTS.md](OBJECTS.md) tracks the workspace item library, import formats and movement experiments.
 - [ASSET-IMPORT-LIFECYCLE.md](ASSET-IMPORT-LIFECYCLE.md): proposed in-app upload, conversion queue, file management and retention research.
+- [ANDROID-CAPTURE-PARITY-RESEARCH-PLAN.md](ANDROID-CAPTURE-PARITY-RESEARCH-PLAN.md): proposed Android room-scanning audit and comparative benchmarks against Pascal Capture iOS workflow, including glass, depth, editable reconstruction, verification and optional external sensors.
 - [INTERIOR_REALISM.md](INTERIOR_REALISM.md): showcase room test, what breaks realism, and development opportunities.
 - [STATUS.md](STATUS.md): handoff and next task.
 
