@@ -7,9 +7,9 @@ import {
   Sha256Schema,
 } from '@pascal-app/core/import-contract'
 import { z } from 'zod'
-import { IMPORT_LIMITS } from '../contract'
+import { attemptDir, IMPORT_LIMITS } from '../contract'
 import { insideRealDirectories, lstatOrNull, newTally, removeManaged } from '../queue/safe-fs'
-import type { RecordedFile } from '../queue/store'
+import { attemptFileKey, type ImportFileRow, type RecordedFile } from '../queue/store'
 import { readBounded } from '../worker/attempt'
 import { admitModels, isModelRole, MODEL_ROLES, type ModelOutput, type Refusal } from './admission'
 import {
@@ -200,4 +200,39 @@ export async function reviewOutputs(
     sha256: createHash('sha256').update(text).digest('hex'),
   })
   return { ok: true, files }
+}
+
+/** `review.json` is a few hundred bytes; anything this large is not one. */
+const MAX_REVIEW_BYTES = 64 * 1024
+
+/**
+ * An attempt's review record, read back from its recorded file: the row must be `present`, the
+ * bytes must hash to what was recorded, and they must parse. Null otherwise (never written, or
+ * released by retention, or changed on disk).
+ */
+export async function readReviewRecord(
+  root: string,
+  jobId: string,
+  attemptId: string,
+  files: readonly ImportFileRow[],
+): Promise<ReviewRecord | null> {
+  const row = files.find(
+    (f) =>
+      f.attempt_id === attemptId &&
+      f.state === 'present' &&
+      f.manifest_path === attemptFileKey(attemptId, REVIEW_FILE),
+  )
+  if (!row) return null
+  const read = await readBounded(
+    root,
+    `${attemptDir(root, jobId, attemptId)}/${REVIEW_FILE}`,
+    MAX_REVIEW_BYTES,
+  )
+  if (!read || read.sha256 !== row.sha256) return null
+  try {
+    const parsed = ReviewRecordSchema.safeParse(JSON.parse(read.data.toString('utf8')))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
 }

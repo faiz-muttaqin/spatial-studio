@@ -79,7 +79,7 @@ Hosted service tools have public contracts in `core/agent-tools` and a shared re
 - **Loop control** — step caps, progress ledgers, prompt injection. The chat owns its loop; MCP clients own theirs.
 - **Session and file operations** of the MCP (scenes, units, templates, export) have no chat counterpart unless the chat needs them.
 - **UI-bound chat tools** (current selection, clarification questions) get an MCP counterpart only when external agents need the same information.
-- **Model import** (`create_import_job`, `get_import_job`, `cancel_import_job`, `reissue_import_upload`) is MCP-only: the data plane is HTTP, and the chat cannot send a file's bytes. See [Model import capability parity](#model-import-capability-parity).
+- **Model import** (`create_import_job`, `get_import_job`, `cancel_import_job`, `reissue_import_upload`, `publish_import_job`) is MCP-only: the data plane is HTTP, and the chat cannot send a file's bytes. See [Model import capability parity](#model-import-capability-parity).
 
 ## Tells that parity is broken
 
@@ -107,14 +107,15 @@ Both surfaces use the zod-only `@pascal-app/core/agent-tools` contracts and the 
 
 ## Model import capability parity
 
-The import tools are MCP-only. They are not scene capabilities: they drive the editor's model import store, whose data plane is HTTP. The MCP declares a job and returns, per file, a single-use capability and a `curl` the agent runs where the file is; the bytes go to the editor's `PUT /api/imports/uploads/<upload>`, never through MCP. The hosted chat cannot send a file's bytes, and a person uses the editor's own import, so neither has these tools. The operation still lives once: the tools and the editor's `/api/imports` routes (and the editor's import screen, when it exists) call the same `ImportUploadStore` (`packages/mcp/src/imports/upload`), and refuse the same input with the same code.
+The import tools are MCP-only. They are not scene capabilities: they drive the editor's model import store, whose data plane is HTTP. The MCP declares a job and returns, per file, a single-use capability and a `curl` the agent runs where the file is; the bytes go to the editor's `PUT /api/imports/uploads/<upload>`, never through MCP. The hosted chat cannot send a file's bytes, and a person uses the editor's own import, so neither has these tools. The operation still lives once: the tools and the editor's `/api/imports` routes (and the editor's import screen, when it exists) call the same `ImportUploadStore` (`packages/mcp/src/imports/upload`), and, for review and publication, the same `importReview` and `publishImportJob` (`packages/mcp/src/imports/review`) on the queue's database and the workspace library, and refuse the same input with the same code.
 
 | Capability | Shared contract | Shared operation | MCP | Hosted AI chat |
 |---|---|---|---|---|
 | `create_import_job` | None: MCP-only (`packages/mcp/src/tools/import-jobs.ts`) | `ImportUploadStore.createImportJob`, as `POST /api/imports` | Registered when the host passes `imports`; returns per file the capability, `PUT` url and `curl` | None: the chat cannot send file bytes |
-| `get_import_job` | None: MCP-only | `ImportUploadStore.getImportJob`, as `GET /api/imports/<job>` | Read-only; never a capability or a disk path | None |
+| `get_import_job` | None: MCP-only | `ImportUploadStore.getImportJob` and `importReview`, as `GET /api/imports/<job>` | Read-only; never a capability or a disk path; from review on, `review` holds the converted models, each preview's state and the published item | None |
 | `cancel_import_job` | None: MCP-only | `ImportUploadStore.cancelImportJob`, as `DELETE /api/imports/<job>` | Destructive; from `uploading` or `validating` only | None |
 | `reissue_import_upload` | None: MCP-only | `ImportUploadStore.reissueUpload`, as `POST /api/imports/<job>/uploads` | Destructive; revokes the file's earlier capabilities | None |
+| `publish_import_job` | None: MCP-only | `publishImportJob`, as `POST /api/imports/<job>/publish` | Additive and idempotent: lists a `review_ready` job's model in the workspace library once, answers a published job's item again | None: the chat has the library already and imports nothing |
 
 The `pascal-3d` skill describes the workflow ([tool workflows](../../skills/pascal-3d/references/tool-workflows.md)); the details, including where the upload address comes from, are in the [MCP README](../../packages/mcp/README.md#model-import-uploads-create_import_job).
 

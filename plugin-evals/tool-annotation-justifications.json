@@ -1086,6 +1086,19 @@
       }
     },
     {
+      "name": "publish_import_job",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "justifications": {
+        "readOnlyHint": "It is not read-only because it lists the reviewed model in the host's workspace library and records the job as published.",
+        "destructiveHint": "It only adds a library entry, whose id is fixed by the model's bytes, so publishing again changes nothing; the job's converted files are released under its own retention, and no scene, project, other item or other job is changed.",
+        "openWorldHint": "It reads the job's files from the host's own import storage and writes the host's own library, without accessing the public internet."
+      }
+    },
+    {
       "name": "pull_site_data",
       "annotations": {
         "readOnlyHint": false,

@@ -180,3 +180,25 @@ test('a Draco upload is refused now, and an item saved earlier with Draco still 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('a listing takes a JPEG or a PNG picture of at most 256 KiB, and shows it with its type', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'workspace-pictures-'))
+  try {
+    const library = new WorkspaceItems(join(dir, 'scene.db'))
+    const bytes = await readFile(file)
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const saved = await library.save(metadata, bytes, png)
+    expect(saved).not.toBeNull()
+    const facts = await library.views()([saved!])
+    expect(facts[saved!.id]?.picture).toBe(
+      `data:image/png;base64,${Buffer.from(png).toString('base64')}`,
+    )
+    for (const picture of [
+      new Uint8Array([0x47, 0x49, 0x46, 0x38]),
+      new Uint8Array(256 * 1024 + 1).fill(0xff),
+    ])
+      expect(await library.save(metadata, bytes, picture)).toBeNull()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
