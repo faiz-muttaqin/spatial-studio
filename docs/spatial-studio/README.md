@@ -9,6 +9,7 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 
 ## Read in order
 - [UPSTREAM_AUDIT.md](UPSTREAM_AUDIT.md): reuse map and license gates.
+- [PASCAL-FORK-ADOPTION-PLAN.md](PASCAL-FORK-ADOPTION-PLAN.md): fork inventory, candidate evaluation and adoption benchmark gates.
 - [ARCHITECTURE.md](ARCHITECTURE.md): data, geometry, permissions, MCP.
 - [MOBILE.md](MOBILE.md): browser and optional native bridge.
 - [CAPTURE_CONTRACT.md](CAPTURE_CONTRACT.md): scan bundle, providers and Android bridge protocol v1.
