@@ -269,18 +269,21 @@ describe.skipIf(!chromium)('createChromiumSceneRenderer in Chromium', () => {
     expect(performance.now() - closing).toBeLessThan(20_000)
   }, 120_000)
 
-  test('a scene that cannot be drawn leaves the renderer able to draw the next', async () => {
+  test('a view the page refuses leaves the renderer able to draw the next', async () => {
+    // An interior view of a floor that is not in the scene: the page throws while it sets up.
     const broken = await renderer
       .render({
-        scene: { nodes: { x: { type: 'wall' } }, rootNodeIds: ['x'] },
+        scene,
         pose: { projection: 'perspective', position: [3, 3, 3], target: [0, 0, 0], fov: 45 },
         size: { w: 320, h: 200 },
+        interior: { levelId: 'level_that_is_not_there' },
       })
       .then(
         () => null,
         (error) => error,
       )
-    expect(broken).toBeInstanceOf(Error)
+    expect(broken).toBeInstanceOf(RenderUnavailableError)
+    expect(broken.code).toBe('view_failed')
     const next = await renderer.render({
       scene,
       pose: { projection: 'perspective', position: [8, 6, 8], target: [0, 1, 0], fov: 45 },
