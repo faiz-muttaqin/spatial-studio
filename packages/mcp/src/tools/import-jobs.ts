@@ -2,6 +2,7 @@ import type { McpServer, ServerContext } from '@modelcontextprotocol/server'
 import { ProfileIdSchema, Sha256Schema } from '@pascal-app/core/import-contract'
 import { z } from 'zod'
 import { IMPORT_LIMITS, type JobState } from '../imports/contract'
+import { FLAT_DRAWING_NEXT, FLAT_DRAWING_WORKFLOW, isFlatDrawing } from '../imports/flat-drawing'
 import { type ImportReviewView, importReview, publishImportJob } from '../imports/review'
 import type {
   ImportJobView,
@@ -198,7 +199,7 @@ function errorView(error: ImportJobView['error']) {
 
 /** Bounded metadata: no token, no disk path, no bytes. */
 function jobView(job: ImportJobView, review: ImportReviewView | null) {
-  const next = NEXT[job.state]
+  const next = isFlatDrawing(job) ? FLAT_DRAWING_NEXT : NEXT[job.state]
   return {
     job: {
       id: job.id,
@@ -281,7 +282,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'create_import_job',
     {
       title: 'Create import job',
-      description: `Declare a model import and get a single-use upload capability per file: the job id and, per file, the editor's PUT url, the capability (shown only here) and a ready curl command. MCP carries no file bytes: the agent runs each curl where the file is. ${UPLOAD_FIELDS} Each capability works once, for ${TOKEN_MINUTES} minutes, for exactly its file's declared bytes; a body that fails needs reissue_import_upload. At most ${IMPORT_LIMITS.maxFilesPerJob} files and ${MAX_MIB} MiB per file and in all. When the last file arrives the job goes to \`validating\`, then \`queued\`; follow it with get_import_job. ${QUEUED} Refusals, as the editor's import route answers them: invalid_path, path_collision, primary_count, file_too_large, job_too_large, too_many_jobs (retry after a minute); and ${STORE_REFUSALS}. A malformed call, more than ${IMPORT_LIMITS.maxFilesPerJob} files included, is invalid_input.`,
+      description: `Declare a model import and get a single-use upload capability per file: the job id and, per file, the editor's PUT url, the capability (shown only here) and a ready curl command. MCP carries no file bytes: the agent runs each curl where the file is. ${UPLOAD_FIELDS} Each capability works once, for ${TOKEN_MINUTES} minutes, for exactly its file's declared bytes; a body that fails needs reissue_import_upload. At most ${IMPORT_LIMITS.maxFilesPerJob} files and ${MAX_MIB} MiB per file and in all. When the last file arrives the job goes to \`validating\`, then \`queued\`; follow it with get_import_job. ${QUEUED} Refusals, as the editor's import route answers them: invalid_path, path_collision, primary_count, file_too_large, job_too_large, too_many_jobs (retry after a minute); and ${STORE_REFUSALS}. A malformed call, more than ${IMPORT_LIMITS.maxFilesPerJob} files included, is invalid_input. A DWG or DXF becomes a model only when it has 3D faces: a 2D plan ends \`failed\`, \`converter_output_invalid\`, and get_import_job's \`next\` then gives what to do instead, which an agent with a 2D drawing can do without importing it. ${FLAT_DRAWING_WORKFLOW}`,
       inputSchema: z.strictObject(createImportJobInput),
       annotations: ADDITIVE_TOOL_ANNOTATIONS,
     },
@@ -308,7 +309,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'get_import_job',
     {
       title: 'Get import job',
-      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). From review on, \`review\` holds the published item's id and the converted models: per model its path, role, bytes, SHA-256, whether publication lists it, what admission measured, its bounds in metres and its preview (\`ready\`, or \`missing\` with the reason); and the converter report's units, hierarchy, coverage and warnings, bounded. Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. ${QUEUED} Refusals: not_found, ${STORE_REFUSALS}.`,
+      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). From review on, \`review\` holds the published item's id and the converted models: per model its path, role, bytes, SHA-256, whether publication lists it, what admission measured, its bounds in metres and its preview (\`ready\`, or \`missing\` with the reason); and the converter report's units, hierarchy, coverage and warnings, bounded. Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. A 2D DWG or DXF (no 3D faces) ends \`failed\`, \`converter_output_invalid\`, and \`next\` then gives the steps to model it from its plan with acadrust-extract on the agent's machine. ${QUEUED} Refusals: not_found, ${STORE_REFUSALS}.`,
       inputSchema: z.strictObject({ jobId: JobIdSchema }),
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
     },

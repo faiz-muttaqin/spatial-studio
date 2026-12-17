@@ -1,0 +1,1016 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1015
+  9
+$INSUNITS
+ 70
+5
+  9
+$HANDSEED
+  5
+A0
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+LAYER
+  5
+2
+100
+AcDbSymbolTable
+ 70
+9
+  0
+LAYER
+  5
+10
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+WALL
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+12
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+DOOR
+ 70
+0
+ 62
+3
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+13
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+WINDOW
+ 70
+0
+ 62
+5
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+14
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+ROOM
+ 70
+0
+ 62
+2
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+15
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+DIM
+ 70
+0
+ 62
+1
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+16
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+FURN
+ 70
+1
+ 62
+8
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+17
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+GRID
+ 70
+0
+ 62
+-9
+  6
+CONTINUOUS
+  0
+LAYER
+  5
+18
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+UNUSED
+ 70
+0
+ 62
+7
+  6
+CONTINUOUS
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+BLOCKS
+  0
+BLOCK
+  5
+30
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+DOOR
+ 70
+0
+ 10
+0
+ 20
+0
+ 30
+0
+  3
+DOOR
+  0
+LINE
+  5
+31
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0
+ 20
+0
+ 30
+0
+ 11
+0
+ 21
+90
+ 31
+0
+  0
+ARC
+  5
+32
+100
+AcDbEntity
+  8
+0
+100
+AcDbCircle
+ 10
+0
+ 20
+0
+ 30
+0
+ 40
+90
+100
+AcDbArc
+ 50
+0
+ 51
+90
+  0
+ENDBLK
+  5
+33
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+34
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+WIN
+ 70
+0
+ 10
+0
+ 20
+0
+ 30
+0
+  3
+WIN
+  0
+LWPOLYLINE
+  5
+35
+100
+AcDbEntity
+  8
+0
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+0
+ 20
+0
+ 10
+120
+ 20
+0
+ 10
+120
+ 20
+20
+ 10
+0
+ 20
+20
+  0
+LINE
+  5
+36
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0
+ 20
+10
+ 30
+0
+ 11
+120
+ 21
+10
+ 31
+0
+  0
+ENDBLK
+  5
+37
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+38
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+ROOMTAG
+ 70
+2
+ 10
+0
+ 20
+0
+ 30
+0
+  3
+ROOMTAG
+  0
+CIRCLE
+  5
+39
+100
+AcDbEntity
+  8
+0
+100
+AcDbCircle
+ 10
+0
+ 20
+0
+ 30
+0
+ 40
+40
+  0
+ATTDEF
+  5
+3A
+100
+AcDbEntity
+  8
+0
+100
+AcDbText
+ 10
+-30
+ 20
+-8
+ 30
+0
+ 40
+16
+  1
+Room
+100
+AcDbAttributeDefinition
+  3
+Room name
+  2
+NAME
+ 70
+0
+  0
+ENDBLK
+  5
+3B
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+LWPOLYLINE
+  5
+40
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+0
+ 20
+0
+ 10
+800
+ 20
+0
+ 10
+800
+ 20
+600
+ 10
+0
+ 20
+600
+  0
+LWPOLYLINE
+  5
+41
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbPolyline
+ 90
+4
+ 70
+1
+ 10
+20
+ 20
+20
+ 10
+780
+ 20
+20
+ 10
+780
+ 20
+580
+ 10
+20
+ 20
+580
+  0
+LINE
+  5
+42
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+395
+ 20
+20
+ 30
+0
+ 11
+395
+ 21
+250
+ 31
+0
+  0
+LINE
+  5
+43
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+395
+ 20
+340
+ 30
+0
+ 11
+395
+ 21
+580
+ 31
+0
+  0
+LINE
+  5
+44
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+405
+ 20
+20
+ 30
+0
+ 11
+405
+ 21
+250
+ 31
+0
+  0
+LINE
+  5
+45
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+405
+ 20
+340
+ 30
+0
+ 11
+405
+ 21
+580
+ 31
+0
+  0
+LINE
+  5
+46
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+395
+ 20
+250
+ 30
+0
+ 11
+405
+ 21
+250
+ 31
+0
+  0
+LINE
+  5
+47
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbLine
+ 10
+395
+ 20
+340
+ 30
+0
+ 11
+405
+ 21
+340
+ 31
+0
+  0
+LWPOLYLINE
+  5
+48
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbPolyline
+ 90
+2
+ 70
+1
+ 10
+585
+ 20
+300
+ 42
+1
+ 10
+615
+ 20
+300
+ 42
+1
+  0
+ARC
+  5
+49
+100
+AcDbEntity
+  8
+WALL
+100
+AcDbCircle
+ 10
+-700
+ 20
+100
+ 30
+0
+ 40
+30
+210
+0
+220
+0
+230
+-1
+100
+AcDbArc
+ 50
+0
+ 51
+90
+  0
+INSERT
+  5
+50
+100
+AcDbEntity
+  8
+DOOR
+100
+AcDbBlockReference
+  2
+DOOR
+ 10
+405
+ 20
+250
+ 30
+0
+ 50
+90
+  0
+INSERT
+  5
+51
+100
+AcDbEntity
+  8
+DOOR
+100
+AcDbBlockReference
+  2
+DOOR
+ 10
+200
+ 20
+0
+ 30
+0
+ 41
+-1
+ 42
+1
+  0
+INSERT
+  5
+52
+100
+AcDbEntity
+  8
+WINDOW
+100
+AcDbBlockReference
+  2
+WIN
+ 10
+540
+ 20
+0
+ 30
+0
+  0
+INSERT
+  5
+53
+100
+AcDbEntity
+  8
+WINDOW
+100
+AcDbBlockReference
+  2
+WIN
+ 10
+260
+ 20
+600
+ 30
+0
+ 50
+180
+  0
+TEXT
+  5
+54
+100
+AcDbEntity
+  8
+ROOM
+100
+AcDbText
+ 10
+175
+ 20
+292
+ 30
+0
+ 40
+20
+  1
+Living
+ 72
+1
+ 11
+200
+ 21
+300
+ 31
+0
+100
+AcDbText
+ 73
+2
+  0
+MTEXT
+  5
+55
+100
+AcDbEntity
+  8
+ROOM
+100
+AcDbMText
+ 10
+600
+ 20
+450
+ 30
+0
+ 40
+20
+ 41
+200
+ 71
+5
+  1
+Bedroom\PEn-suite
+  0
+INSERT
+  5
+56
+100
+AcDbEntity
+  8
+ROOM
+100
+AcDbBlockReference
+ 66
+1
+  2
+ROOMTAG
+ 10
+600
+ 20
+150
+ 30
+0
+  0
+ATTRIB
+  5
+57
+100
+AcDbEntity
+  8
+ROOM
+100
+AcDbText
+ 10
+570
+ 20
+142
+ 30
+0
+ 40
+16
+  1
+Kitchen
+100
+AcDbAttribute
+  2
+NAME
+ 70
+0
+  0
+SEQEND
+  5
+58
+100
+AcDbEntity
+  8
+ROOM
+  0
+DIMENSION
+  5
+59
+100
+AcDbEntity
+  8
+DIM
+100
+AcDbDimension
+  2
+*D1
+ 10
+800
+ 20
+-60
+ 30
+0
+ 11
+400
+ 21
+-50
+ 31
+0
+ 70
+32
+  3
+Standard
+100
+AcDbAlignedDimension
+ 13
+0
+ 23
+0
+ 33
+0
+ 14
+800
+ 24
+0
+ 34
+0
+100
+AcDbRotatedDimension
+ 50
+0
+  0
+CIRCLE
+  5
+5A
+100
+AcDbEntity
+  8
+FURN
+100
+AcDbCircle
+ 10
+200
+ 20
+450
+ 30
+0
+ 40
+50
+  0
+SOLID
+  5
+5B
+100
+AcDbEntity
+  8
+FURN
+100
+AcDbTrace
+ 10
+100
+ 20
+100
+ 30
+0
+ 11
+300
+ 21
+100
+ 31
+0
+ 12
+100
+ 22
+200
+ 32
+0
+ 13
+300
+ 23
+200
+ 33
+0
+  0
+LINE
+  5
+5C
+100
+AcDbEntity
+  8
+GRID
+100
+AcDbLine
+ 10
+0
+ 20
+-100
+ 30
+0
+ 11
+800
+ 21
+-100
+ 31
+0
+  0
+TEXT
+  5
+5D
+100
+AcDbEntity
+  8
+0
+100
+AcDbText
+ 67
+1
+ 10
+10
+ 20
+10
+ 30
+0
+ 40
+5
+  1
+Sheet A1
+100
+AcDbText
+  0
+ENDSEC
+  0
+EOF

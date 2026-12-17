@@ -5,6 +5,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
+import { transitionJob } from '../../../../../packages/mcp/src/imports/contract'
+import {
+  FLAT_DRAWING_NEXT,
+  NO_3D_FACES_DETAIL,
+} from '../../../../../packages/mcp/src/imports/flat-drawing'
 import { ImportQueue } from '../../../../../packages/mcp/src/imports/queue/store'
 import {
   GIT_SHA,
@@ -16,6 +21,7 @@ import {
   type ImportUploadStoreOptions,
 } from '../../../../../packages/mcp/src/imports/upload/store'
 import { ImportWorker } from '../../../../../packages/mcp/src/imports/worker/loop'
+import { openSqliteDatabase } from '../../../../../packages/mcp/src/storage/sqlite-driver'
 import { WorkspaceItems } from '../../../../../packages/mcp/src/storage/workspace-items'
 import { issueSession, SESSION_COOKIE } from '../../../lib/self-host-auth'
 import { config, gateRequest } from '../../../proxy'
@@ -587,5 +593,32 @@ describe('reading and cancelling', () => {
     } finally {
       for (const spy of spies) spy.mockRestore()
     }
+  })
+})
+
+describe('GET /api/imports/<job> for a 2D drawing', () => {
+  test('a drawing that failed for want of 3D faces answers how to model it from its plan', async () => {
+    await useStore()
+    const view = async (path: string, detail: string) => {
+      const created = await declare([{ path, role: 'primary', bytes: 1000 }])
+      const db = await openSqliteDatabase(join(dir, 'pascal.db'))
+      transitionJob(db, created.job.id, 'uploading', 'failed', Date.now(), {
+        errorCode: 'converter_output_invalid',
+        errorDetail: detail,
+      })
+      db.close()
+      const response = await jobRoute.GET(
+        plain(`/api/imports/${created.job.id}`, 'GET', cookie()),
+        params({ jobId: created.job.id }),
+      )
+      expect(response.status).toBe(200)
+      return (await response.json()) as { job: { state: string }; next?: string }
+    }
+    const flat = await view('plans/ground.dxf', `${NO_3D_FACES_DETAIL} (solids, regions, bodies)`)
+    expect(flat.job.state).toBe('failed')
+    expect(flat.next).toBe(FLAT_DRAWING_NEXT)
+    expect(
+      Object.keys(await view('plans/ground.dxf', 'result.json lists an output path twice')),
+    ).toEqual(['job'])
   })
 })
