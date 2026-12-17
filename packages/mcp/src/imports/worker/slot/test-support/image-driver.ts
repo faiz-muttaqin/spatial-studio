@@ -10,8 +10,8 @@
  *   bun image-driver.ts <inDir> <outDir> run-file <path> [wallTimeMs]
  *
  * `run-file` stages that file as the job's source, and also prints the attempt's result.json, the
- * application's admission check of the GLB it produced, and the GLB's root scale and the extents
- * of its first mesh.
+ * application's admission check of the GLB it produced, and the GLB's root scale, the extents and
+ * minimum of its first mesh, and its scene's extras.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -141,7 +141,7 @@ if (scenario === 'ready') {
 }
 queue.close()
 
-/** The admission check's verdict, the root node's scale and the first mesh's POSITION extents. */
+/** The admission check's verdict, the root node's scale, the first mesh's POSITION extents and minimum, and the scene's extras. */
 function describeGlb(bytes: Buffer) {
   const inspection = inspectEmbeddedGlb(new Uint8Array(bytes))
   const jsonLength = bytes.readUInt32LE(12)
@@ -155,5 +155,7 @@ function describeGlb(bytes: Buffer) {
     nodeNames: model.nodes.map((n: { name?: string }) => n.name),
     rootScale: root.scale ?? [1, 1, 1],
     extents: position.max.map((max: number, i: number) => max - position.min[i]),
+    positionMin: position.min,
+    sceneExtras: scene.extras ?? null,
   }
 }

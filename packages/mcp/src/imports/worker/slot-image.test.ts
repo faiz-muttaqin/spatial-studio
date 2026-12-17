@@ -10,7 +10,8 @@
  * files made by the image's own Blender: units and hidden objects, and a file whose embedded
  * scripts only write a marker (they must not run); and the acadrust adapter on the committed DXF
  * and DWG fixtures, a truncated drawing, a file that is not one and a drawing over the master
- * primitive ceiling. It runs none of the isolation gate's probes;
+ * primitive ceiling; and the reconstruction route on a synthetic room capture. It runs none of the
+ * isolation gate's probes;
  * those belong to `tools/import-isolation-gate`. Everything it creates carries a label and is
  * removed at the end. The image is linux/amd64 (Blender publishes no Linux arm64 build).
  */
@@ -21,6 +22,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WORKER_SELF_CHECKS } from './slot/protocol'
+import { ROOM, syntheticBundle } from './slot/test-support/synthetic-capture'
 import { SLOT_CHECKS } from './slot-runner'
 
 setDefaultTimeout(300_000)
@@ -436,6 +438,58 @@ describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
     })
     expect(run.outcome.files).not.toContain('output/model.glb')
     expect(run.result.report.budgets.exceeded).toEqual(['maxPrimitives: 5001 > 5000'])
+  })
+
+  test('reconstruction: a synthetic room capture fuses into an admitted, textured GLB in its own frame', async () => {
+    const bundle = Buffer.from(await syntheticBundle())
+    const run = drive(
+      startSlot(IMAGE!, 'reconstruction'),
+      'run-file',
+      writeFixture('room.scanbundle', bundle),
+      '240000',
+    )
+    const report = run.result?.report
+    console.log(
+      `room.scanbundle (${bundle.length} B): ${run.elapsedMs} ms; ${JSON.stringify(report?.timing)}; ${JSON.stringify(report?.resources)}`,
+    )
+    expect(run.outcome).toMatchObject({ status: 'review_ready', route: 'open3d-tsdf' })
+    expect(run.outcome.files).toContain('output/model.glb')
+    expect(run.result.status).toBe('review_required')
+    expect(report.coverage).toEqual([{ kind: 'keyframe', count: 36, accounting: 'in-output' }])
+    const codes = report.warnings.map((w: { code: string }) => w.code)
+    expect(codes).toContain('reconstruction-estimate')
+    expect(codes).toContain('depth-range-factor-not-applied')
+    // Raw depth throughout: no surface is inferred or of unknown origin.
+    expect(codes).not.toContain('inferred-surface')
+    expect(codes).not.toContain('depth-origin-unknown')
+    expect(report.reductions).toEqual([
+      expect.objectContaining({ kind: 'mesh-simplify', measuredSampledDeviationMm: null }),
+    ])
+    expect(report.converter.tools.map((t: { name: string }) => t.name)).toEqual([
+      'reconstruction-adapter.py',
+      'reconstruction-fusion.py',
+      'numpy',
+      'open3d-cpu',
+      'xatlas',
+      'fast-simplification',
+    ])
+    // The GLB passes the application's own admission check, with the adapter's figures.
+    expect(run.glb.admission).toMatchObject({ ok: true, issues: [] })
+    for (const [key, value] of Object.entries(run.glb.admission.measured as Record<string, number>))
+      expect(report.budgets.measured[key], key).toBe(Math.max(1, value))
+    expect(run.glb.admission.measured.maxTriangles).toBeLessThanOrEqual(20_000)
+    expect(run.glb.admission.measured.maxImageSidePx).toBe(1024)
+    expect(run.glb.nodeNames).toEqual(['measured'])
+    expect(run.glb.sceneExtras.provenance.measured.triangles).toBe(
+      run.glb.admission.measured.maxTriangles,
+    )
+    // The room as it was captured: 4 x 2.6 x 3 m, in the capture's frame, not re-centred.
+    for (let axis = 0; axis < 3; axis += 1) {
+      expect(Math.abs(run.glb.positionMin[axis] - ROOM.min[axis]!)).toBeLessThan(0.05)
+      expect(Math.abs(run.glb.extents[axis] - (ROOM.max[axis]! - ROOM.min[axis]!))).toBeLessThan(
+        0.08,
+      )
+    }
   })
 
   test('the real image: every check passes, and a format with no converter ends with exit 127', () => {

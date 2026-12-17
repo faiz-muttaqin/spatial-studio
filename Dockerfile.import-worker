@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # The model import worker: one slot of the slot-per-worker layout (converter contract §9.1), with
-# two routes: Blender 5.0.1 and its adapter for .blend files, and acadrust and its adapter for .dwg
-# and .dxf. A job for any other format ends with exit 127 and a worker.log line saying so. The
+# three routes: Blender 5.0.1 and its adapter for .blend files, acadrust and its adapter for .dwg
+# and .dxf, and Open3D TSDF fusion for capture bundles (.scanbundle). A job for any other format
+# ends with exit 127 and a worker.log line saying so. The
 # editor uses it only when the deployment enables conversion (PASCAL_IMPORT_CONVERSION and the slot
 # settings in DEPLOYMENT.md); it is off by default.
 #
@@ -10,8 +11,9 @@
 #
 #   docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
 #
-# The image contains Blender, which is GPL-3.0-or-later, and acadrust, which is MPL-2.0: see "Model
-# import worker image" in docs/spatial-studio/DEPLOYMENT.md before giving the image to anyone.
+# The image contains Blender, which is GPL-3.0-or-later, acadrust, which is MPL-2.0, and Open3D
+# (MIT) with the libraries its wheel bundles: see "Model import worker image" in
+# docs/spatial-studio/DEPLOYMENT.md before giving the image to anyone.
 #
 # The Compose service it belongs to is in docs/spatial-studio/DEPLOYMENT.md ("Model import worker
 # image"); it is not applied.
@@ -60,6 +62,19 @@ RUN apt-get update \
     && tar -xJf /tmp/blender.tar.xz -C /opt \
     && mv /opt/blender-5.0.1-linux-x64 /opt/blender
 
+# The reconstruction route (.scanbundle), part 1: its Python packages, exactly the four wheels
+# tools/import-worker/reconstruction/requirements.txt pins by hash (numpy, Open3D for CPUs, xatlas,
+# fast-simplification), for the runtime stage's Python 3.13. Nothing is resolved or built.
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS reconstruction
+COPY tools/import-worker/reconstruction/requirements.txt /tmp/requirements.txt
+# `import open3d` imports plotly for a notebook viewer as a side effect: that one import goes.
+# Compiled here, because the runtime's root is read-only.
+RUN pip install --no-cache-dir --disable-pip-version-check --no-deps --require-hashes \
+      --only-binary :all: --target /opt/reconstruction/site-packages -r /tmp/requirements.txt \
+    && grep -q '^from .draw_plotly import' /opt/reconstruction/site-packages/open3d/visualization/__init__.py \
+    && sed -i '/^from .draw_plotly import/d' /opt/reconstruction/site-packages/open3d/visualization/__init__.py \
+    && python -m compileall -q /opt/reconstruction/site-packages
+
 # Debian (glibc) because Blender's release is a glibc build. The tag and its multi-arch index are
 # pinned together.
 FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6
@@ -67,7 +82,7 @@ FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098b
 LABEL org.opencontainers.image.title="Spatial Studio import worker" \
       org.opencontainers.image.description="Runs one model import job per container start, in a slot with no network, no secrets and a read-only root." \
       org.opencontainers.image.source="https://github.com/faiz-muttaqin/spatial-studio" \
-      org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later AND MPL-2.0"
+      org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later AND MPL-2.0 AND BSD-3-Clause"
 
 # A converter has no use for a package manager. prlimit (util-linux) and coreutils stay: the
 # entrypoint sets per-process limits with prlimit.
@@ -78,10 +93,12 @@ LABEL org.opencontainers.image.title="Spatial Studio import worker" \
 # so node must be exec'd by a process of the worker's own uid: hence the shell in the entrypoint.
 #
 # Blender's own shared libraries are in its release; these are the system ones it links against
-# (found with ldd), with no recommended extras.
+# (found with ldd), with no recommended extras. Python 3.13 and libgomp run the reconstruction
+# route; Open3D's wheel links libGL and libX11, which Blender needs too.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 \
+      python3 libgomp1 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
@@ -95,12 +112,19 @@ COPY --from=bundle /out/entrypoint.mjs /opt/import-worker/entrypoint.mjs
 COPY packages/mcp/src/imports/worker/slot/routes.json /opt/import-worker/routes.json
 COPY --from=acadrust-adapter /out/adapter.mjs /opt/import-worker/acadrust/adapter.mjs
 COPY --from=acadrust /build/target/release/acadrust-import /opt/import-worker/acadrust/acadrust-import
-COPY packages/mcp/src/imports/worker/slot/blender/adapter.py packages/mcp/src/imports/worker/slot/blender/profiles.json /opt/import-worker/blender/
+COPY packages/mcp/src/imports/worker/slot/python/import_contract.py packages/mcp/src/imports/worker/slot/python/profiles.json /opt/import-worker/python/
+COPY packages/mcp/src/imports/worker/slot/blender/adapter.py /opt/import-worker/blender/
+COPY --from=reconstruction /opt/reconstruction/site-packages /opt/reconstruction/site-packages
+COPY tools/import-worker/reconstruction/requirements.txt /opt/reconstruction/requirements.txt
+COPY packages/mcp/src/imports/worker/slot/reconstruction/adapter.py packages/mcp/src/imports/worker/slot/reconstruction/fusion.py /opt/import-worker/reconstruction/
 
 # Blender starts headless, and its bundled Python has NumPy, which the glTF exporter needs.
 RUN HOME=/tmp /opt/blender/blender -b --factory-startup -Y --offline-mode --python-exit-code 1 \
       --python-expr "import numpy, io_scene_gltf2; print('numpy', numpy.__version__)" \
     && rm -rf /tmp/* /tmp/.[!.]*
+
+# The reconstruction route's Python finds its packages and imports them with nothing else.
+RUN python3 -I -B -c "import sys; sys.path.insert(0, '/opt/reconstruction/site-packages'); import numpy, open3d, xatlas, fast_simplification; print('open3d', open3d.__version__, 'numpy', numpy.__version__)"
 
 ENV LANG=C.UTF-8
 

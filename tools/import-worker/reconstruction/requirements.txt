@@ -1,0 +1,14 @@
+# The reconstruction route's Python packages (Dockerfile.import-worker, stage `reconstruction`):
+# exactly these wheels for CPython 3.13 on manylinux x86_64, installed with --no-deps
+# --require-hashes --only-binary :all:, so nothing is resolved or built. The versions are the ones
+# PR #55 measured. Licences: numpy BSD-3-Clause, with its bundled OpenBLAS and other libraries
+# listed in the wheel; open3d-cpu MIT, with its third-party notices in the wheel; xatlas MIT;
+# fast-simplification MIT.
+numpy==2.5.5 \
+    --hash=sha256:824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4
+open3d-cpu==0.20.0 \
+    --hash=sha256:9f0d8e8f2a897f16e04c79864862a042afc5b6e1a0cb16079da12a11f7ac706d
+xatlas==0.0.11 \
+    --hash=sha256:1c2ba5ca5e26dba5e9a04aab98ee5de0e5a0e8c87a1feae83da11052b83d86dd
+fast-simplification==0.2.0 \
+    --hash=sha256:a8784fd759a69336f6886429905b3b12de3e40635fed0b6fded66abe2c7d20c4

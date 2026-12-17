@@ -26,6 +26,15 @@
       "env": {
         "IMPORT_BLENDER_RELEASE_SHA256": "8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09"
       }
+    },
+    "open3d-tsdf": {
+      "extensions": [".scanbundle"],
+      "argv": ["/usr/bin/python3", "-I", "-B", "/opt/import-worker/reconstruction/adapter.py"],
+      "env": {
+        "IMPORT_RECONSTRUCTION_PACKAGES": "/opt/reconstruction/site-packages",
+        "IMPORT_RECONSTRUCTION_LOCK": "/opt/reconstruction/requirements.txt",
+        "OMP_NUM_THREADS": "2"
+      }
     }
   }
 }

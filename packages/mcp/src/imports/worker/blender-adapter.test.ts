@@ -1,6 +1,7 @@
 /**
- * The Blender adapter (slot/blender/adapter.py) checks the input and measures its output in
- * Python, inside the worker. These tests hold its pure helpers to the application's own code: the
+ * The Blender and reconstruction adapters check their input and measure their output in Python,
+ * inside the worker, with one shared module (slot/python/import_contract.py). These tests hold its
+ * helpers to the application's own code: the
  * manifest hash to core's createManifest, the profile table to resolveProfile, and the GLB figures
  * to inspectEmbeddedGlb, the admission check that runs again before any preview. Needs python3.
  */
@@ -18,7 +19,7 @@ import {
   type ManifestEntry,
   resolveProfile,
 } from '@pascal-app/core/import-contract'
-import profiles from './slot/blender/profiles.json'
+import profiles from './slot/python/profiles.json'
 
 const CHECK = fileURLToPath(new URL('./slot/test-support/adapter-check.py', import.meta.url))
 const python = spawnSync('python3', ['--version']).status === 0
