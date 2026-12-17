@@ -37,6 +37,13 @@ location / {
 }
 ```
 
+**The live block differs (checked 2026-12-17).** On the VM, `location /` sets only the WebSocket upgrade headers: it sends no `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `X-Forwarded-For`, and it keeps Nginx's default request buffering. Since the upstream sync of 2026-12-17 (pascalorg #1417), the editor reads a client's address only behind trusted proxies.
+- **Today.** `PASCAL_TRUSTED_PROXY_HOPS` is unset, so every client shares one sign-in budget and one scene API budget per kind of credential. That is safe, but while someone guesses passwords, a browser that has never signed in can be asked to wait.
+- **Per-client budgets.** Setting `X-Forwarded-For $remote_addr` here and `PASCAL_TRUSTED_PROXY_HOPS=1` in `editor.env`, together, gives every client its own budget.
+- **Both or neither.** Do not set the variable without the header: a client could then choose its own address.
+
+This is the owner's choice and has not been made.
+
 The editor's login password is stored in `/etc/spatial-studio/editor.env`, readable by root. `PASCAL_SCENE_API_ORIGINS` in that file allows browser requests from the public HTTPS origin. Use `/api/health` to check the proxy. The editor and optional bearer-authenticated Scene API use the same HTTPS address. An MCP client that launches a stdio server uses no listening port. A standalone MCP HTTP server is optional and has its own configurable port, which defaults to `3917` in the CLI.
 
 ### Project data
