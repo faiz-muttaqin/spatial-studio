@@ -17,7 +17,12 @@ export interface ConversionExit {
   readonly signal: string | null
 }
 
-/** A converter the runner has started inside its sandbox. */
+/**
+ * A converter the runner has started inside its sandbox. The runner must also stop it at the
+ * request's `wallTimeMs` by a means that does not depend on the supervisor's process staying
+ * alive (the sandbox's own limit, or a slot restart): housekeeping relies on that bound when the
+ * supervisor dies with an attempt running.
+ */
 export interface RunningConversion {
   /** Settles when the converter has exited. */
   readonly exited: Promise<ConversionExit>

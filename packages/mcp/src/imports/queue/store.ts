@@ -138,7 +138,7 @@ export interface RecordedFile {
   sha256: string
 }
 
-export type AttemptOutcome =
+export type AttemptOutcome = (
   | {
       status: 'review_ready'
       route: string | null
@@ -153,6 +153,14 @@ export type AttemptOutcome =
       reportSha256?: string | null
       files?: readonly RecordedFile[]
     }
+) & {
+  /**
+   * False when the converter's process tree could not be confirmed gone (a kill that failed).
+   * The attempt is then not recorded as ended, so housekeeping keeps its directory for the
+   * abandoned-attempt grace period instead of removing it under a possible writer.
+   */
+  processEnded?: boolean
+}
 
 export interface CancelSignal {
   jobId: string
@@ -392,7 +400,7 @@ export class ImportQueue {
         )
         .run(
           failure ? 'failed' : 'succeeded',
-          now,
+          outcome.processEnded === false ? null : now,
           failure?.code ?? null,
           outcome.route ?? null,
           outcome.reportSha256 ?? null,

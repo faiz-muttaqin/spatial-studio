@@ -35,6 +35,9 @@ import {
 } from './runner'
 
 const HANG = fileURLToPath(new URL('../queue/test-support/hang-converter.ts', import.meta.url))
+const FORK_EXIT = fileURLToPath(
+  new URL('../queue/test-support/fork-exit-converter.ts', import.meta.url),
+)
 
 let dir: string
 let cleanup: () => void
@@ -219,6 +222,10 @@ describe('result collection (test runners; no converter runs)', () => {
     ['wrong-hash', 'converter_output_invalid'],
     ['symlink-output', 'converter_output_invalid'],
     ['logs-over-limit', 'resource_limit_exceeded'],
+    // A crash is a crash whatever result.json holds, even half-written garbage.
+    ['crash-with-garbage', 'converter_crashed'],
+    // result.json must be a regular file: a link to a file outside is never read.
+    ['result-symlink', 'converter_output_invalid'],
   ] as const
   for (const [mode, code] of failures)
     test(`${mode} → ${code}`, async () => {
@@ -233,6 +240,19 @@ describe('result collection (test runners; no converter runs)', () => {
       expect(readFileSync(outside, 'utf8')).toBe(MODEL_BYTES)
       expect(consistencyProblems(queue, Date.now())).toEqual([])
     })
+
+  test('a log name the queue cannot record is left out, not a reason to fail', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const result = ran(await worker(cannedRunner('odd-log-name')).runOnce())
+    expect(result).toMatchObject({ completed: true, outcome: { status: 'review_ready' } })
+    expect(
+      queue
+        .listFiles(jobId)
+        .filter((f) => f.role === 'log')
+        .map((f) => f.manifest_path!.split('/').at(-1)),
+    ).toEqual(['converter.log'])
+    expect(consistencyProblems(queue, Date.now())).toEqual([])
+  })
 
   test('a source changed on disk after verification is caught while staging', async () => {
     const { jobId, fileIds } = await insertQueuedJob(queue)
@@ -264,7 +284,84 @@ describe('result collection (test runners; no converter runs)', () => {
   })
 })
 
+describe('preflight', () => {
+  test('a preflight that never answers fails the attempt with isolation_unavailable', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const hanging: ConverterRunner = {
+      ...REFUSING_RUNNER,
+      preflight: () => new Promise(() => {}),
+    }
+    const result = ran(await worker(hanging, { preflightTimeoutMs: 200 }).runOnce())
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'isolation_unavailable' })
+    expect(queue.getJob(jobId)!.state).toBe('failed')
+  })
+
+  test('a cancel that arrives during the preflight starts nothing and stages nothing', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    let started = false
+    let staged: string[] = []
+    const canned = cannedRunner('succeed')
+    const runner: ConverterRunner = {
+      ...canned,
+      async preflight(roots, limits) {
+        queue.cancel(jobId)
+        await new Promise((r) => setTimeout(r, 50))
+        staged = readdirSync(roots.inputRoot)
+        return canned.preflight(roots, limits)
+      },
+      async start(...args) {
+        started = true
+        return canned.start(...args)
+      },
+    }
+    const result = ran(await worker(runner).runOnce())
+    expect(result).toMatchObject({ completed: false, refusal: 'cancelled' })
+    expect(started).toBe(false)
+    expect(staged).toEqual([])
+    expect(queue.getJob(jobId)!.state).toBe('cancelled')
+  })
+})
+
 describe('wall time and cancellation stop the whole process tree', () => {
+  test('a normal exit still stops what the converter left running', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    let pids: { parent: number; child: number } | null = null
+    const onStep = (step: ImportStep) => {
+      if (step !== 'attempt:result-collected') return
+      const attempt = queue.listAttempts(jobId)[0]!
+      const file = join(attemptDir(queue.root, jobId, attempt.id), 'scratch', 'pids.json')
+      pids = JSON.parse(readFileSync(file, 'utf8'))
+    }
+    const result = ran(await worker(processRunner(FORK_EXIT), { onStep }).runOnce())
+    // It wrote no result, so the attempt fails; what matters is that its child is gone too.
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'converter_output_invalid' })
+    expect(pids).not.toBeNull()
+    await waitFor(() => !alive(pids!.parent) && !alive(pids!.child))
+  }, 20_000)
+
+  test('a stop that cannot be confirmed is not recorded as ended, and the directory stays', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const canned = cannedRunner('succeed')
+    const stuck: ConverterRunner = {
+      ...canned,
+      async start() {
+        return {
+          exited: new Promise(() => {}),
+          kill: async () => {
+            throw new Error('process group survived SIGKILL')
+          },
+        }
+      },
+    }
+    const result = ran(
+      await worker(stuck, { limits: { ...PROCESS_LIMIT_MAXIMA, wallTimeMs: 300 } }).runOnce(),
+    )
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'timeout', processEnded: false })
+    const attempt = queue.listAttempts(jobId)[0]!
+    expect(attempt).toMatchObject({ state: 'failed', failure_code: 'timeout', finished_at: null })
+    expect(existsSync(attemptDir(queue.root, jobId, attempt.id))).toBe(true)
+  }, 20_000)
+
   test('wall time: the converter and its child are killed, the attempt fails with timeout', async () => {
     const { jobId } = await insertQueuedJob(queue)
     const run = worker(processRunner(HANG), {

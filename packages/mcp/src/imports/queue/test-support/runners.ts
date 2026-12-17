@@ -71,6 +71,9 @@ export type CannedMode =
   | 'wrong-hash'
   | 'symlink-output'
   | 'logs-over-limit'
+  | 'crash-with-garbage'
+  | 'result-symlink'
+  | 'odd-log-name'
 
 export const MODEL_BYTES = 'glTF model bytes'
 
@@ -91,6 +94,15 @@ export function cannedRunner(
       let code = 0
       if (mode === 'logs-over-limit')
         writeFileSync(join(attemptRoot, 'logs', 'huge.log'), 'x'.repeat(2 * 1024 * 1024))
+      if (mode === 'odd-log-name') writeFileSync(join(attemptRoot, 'logs', 'a\\b.log'), 'odd')
+      if (mode === 'crash-with-garbage') {
+        writeFileSync(join(attemptRoot, 'result.json'), '{"status": "succeeded", truncated')
+        return { exited: Promise.resolve({ code: null, signal: 'SIGSEGV' }), kill: async () => {} }
+      }
+      if (mode === 'result-symlink') {
+        symlinkSync(options.outside!, join(attemptRoot, 'result.json'))
+        return { exited: Promise.resolve({ code: 0, signal: null }), kill: async () => {} }
+      }
       if (mode === 'symlink-output')
         symlinkSync(options.outside!, join(attemptRoot, 'output', 'model.glb'))
       else if (mode !== 'crash' && mode !== 'exit-0-no-result')

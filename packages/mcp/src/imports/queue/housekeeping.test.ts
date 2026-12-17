@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -368,6 +369,26 @@ describe('orphans and links', () => {
     expect(existsSync(jobDir(queue.root, 'd'.repeat(32)))).toBe(false)
     expect(report.errors).toEqual([])
     expect(consistencyProblems(queue, clock)).toEqual([])
+  })
+})
+
+describe('errors', () => {
+  test('an unreadable directory is reported and does not stop housekeeping for other jobs', async () => {
+    const review = await insertQueuedJob(queue)
+    const lease = finishAttempt(review.jobId)
+    const output = join(attemptDir(queue.root, review.jobId, lease.attemptId), 'output')
+    const expired = await insertQueuedJob(queue)
+    setJobState(queue, expired.jobId, 'expired')
+    chmodSync(output, 0o000)
+    try {
+      const report = queue.reconcile()
+      expect(report.errors.length).toBeGreaterThan(0)
+      // Unreadable is not missing: the review candidate is not failed for it.
+      expect(queue.getJob(review.jobId)!.state).toBe('review_ready')
+      expect(existsSync(jobDir(queue.root, expired.jobId))).toBe(false)
+    } finally {
+      chmodSync(output, 0o750)
+    }
   })
 })
 

@@ -6,10 +6,13 @@ import type { ConversionExit, RunningConversion } from './runner'
  * process group, so that the leader and every descendant that stays in the group can be stopped
  * together.
  *
- * Limit: a descendant that calls `setsid` leaves the group and survives this kill. The isolation
- * gate's probe P9 shows that a real runner must also sweep every process of the attempt's own uid
- * (per-attempt uid layout) or restart the worker's slot container; a process group alone is not
- * enough for an untrusted converter.
+ * Limits, both of which a real runner must close:
+ * - a descendant that calls `setsid` leaves the group and survives this kill. The isolation gate's
+ *   probe P9 shows that a real runner must also sweep every process of the attempt's own uid
+ *   (per-attempt uid layout) or restart the worker's slot container;
+ * - the group is detached, and its wall time is the supervisor's timer, so if the supervisor's
+ *   process dies the converter runs on. A real runner must stop the converter at its wall time by
+ *   a means that outlives the supervisor (the sandbox's own limit, or the slot's restart).
  */
 export function spawnProcessGroup(
   argv: readonly [string, ...string[]],
@@ -31,9 +34,10 @@ export function spawnProcessGroup(
 }
 
 /**
- * Whether any member of the group can still be signalled. macOS answers EPERM, not ESRCH, once
- * the only members left are zombies waiting to be reaped; every member here runs under this
- * process's own uid, so a member it may not signal is one of those.
+ * Whether any member of the group is left. macOS answers EPERM, not ESRCH, once the only members
+ * left are zombies waiting to be reaped, so there EPERM means gone. On Linux a zombie can be
+ * signalled, so EPERM means a member under another uid that this process cannot stop: it is
+ * reported as alive, and the kill fails rather than claiming a stop it did not make.
  */
 const groupAlive = (pgid: number) => {
   try {
@@ -41,7 +45,8 @@ const groupAlive = (pgid: number) => {
     return true
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ESRCH' || code === 'EPERM') return false
+    if (code === 'ESRCH') return false
+    if (code === 'EPERM') return process.platform !== 'darwin'
     throw error
   }
 }
@@ -64,6 +69,7 @@ export async function killProcessGroup(pgid: number, graceMs: number): Promise<v
       process.kill(-pgid, name)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
+      // Whether anything is left is decided by `groupAlive` below, not by this answer.
       if (code !== 'ESRCH' && code !== 'EPERM') throw error
     }
   }

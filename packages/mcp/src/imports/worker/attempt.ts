@@ -142,10 +142,19 @@ export function prepareAttemptDirectory(
   onStep?: (step: 'prepare:directories' | 'prepare:request-written') => void,
 ): AttemptRoots {
   const attemptRoot = attemptDir(root, request.jobId, request.attemptId)
-  mkdirSync(dirname(attemptRoot), { recursive: true, mode: 0o750 })
-  if (!insideRealDirectories(root, attemptRoot))
-    throw new AttemptFailure('internal_error', 'the job directory is reached through a link')
-  mkdirSync(attemptRoot, { mode: 0o750 })
+  // Housekeeping in another process may remove an empty `attempts/` between the two mkdirs; the
+  // attempt's own directory, once it exists, is protected by its live attempt row.
+  for (let tries = 1; ; tries++) {
+    mkdirSync(dirname(attemptRoot), { recursive: true, mode: 0o750 })
+    if (!insideRealDirectories(root, attemptRoot))
+      throw new AttemptFailure('internal_error', 'the job directory is reached through a link')
+    try {
+      mkdirSync(attemptRoot, { mode: 0o750 })
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || tries >= 5) throw error
+    }
+  }
   for (const sub of SUBDIRECTORIES) mkdirSync(`${attemptRoot}/${sub}`, { mode: 0o750 })
   onStep?.('prepare:directories')
   const temporary = `${attemptRoot}/.request.json.partial`
@@ -247,6 +256,42 @@ function makeReadOnly(dir: string): void {
     else if (stats.isFile()) chmodSync(path, 0o440)
   }
   chmodSync(dir, 0o550)
+}
+
+/**
+ * The whole content of a regular file of at most `maxBytes`, read once through a descriptor
+ * opened without following a final link, so what is hashed is exactly what is parsed. Null when
+ * the path is not a regular file inside real directories, or is larger than `maxBytes`.
+ */
+export async function readBounded(
+  root: string,
+  path: string,
+  maxBytes: number,
+): Promise<{ data: Buffer; sha256: string } | null> {
+  if (!managedFileStats(root, path)) return null
+  let handle: Awaited<ReturnType<typeof open>>
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  } catch {
+    return null
+  }
+  try {
+    const stats = await handle.stat()
+    if (!stats.isFile() || stats.size > maxBytes) return null
+    const data = Buffer.alloc(stats.size)
+    let read = 0
+    while (read < data.length) {
+      const { bytesRead } = await handle.read(data, read, data.length - read, read)
+      if (bytesRead === 0) break
+      read += bytesRead
+    }
+    // A file that grew after the stat is not the file that was measured.
+    const { bytesRead: more } = await handle.read(Buffer.alloc(1), 0, 1, read)
+    if (read !== data.length || more !== 0) return null
+    return { data, sha256: createHash('sha256').update(data).digest('hex') }
+  } finally {
+    await handle.close()
+  }
 }
 
 /** SHA-256 and size of a regular file, read without following a final link. */

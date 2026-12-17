@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import {
   type ConversionRequest,
   ConversionResultSchema,
@@ -13,12 +13,20 @@ import {
 } from '@pascal-app/core/import-contract'
 import { boundDetail } from '../queue/housekeeping'
 import { lstatOrNull, managedFileStats } from '../queue/safe-fs'
-import type { AttemptOutcome, ImportQueue, ImportStep, Lease, RecordedFile } from '../queue/store'
+import {
+  type AttemptOutcome,
+  type ImportQueue,
+  type ImportStep,
+  isRecordablePath,
+  type Lease,
+  type RecordedFile,
+} from '../queue/store'
 import {
   AttemptFailure,
   buildRequest,
   hashFile,
   prepareAttemptDirectory,
+  readBounded,
   stageInput,
   verifiedManifest,
 } from './attempt'
@@ -32,6 +40,8 @@ export interface SupervisorOptions {
   capabilities?: DeploymentCapabilities
   /** Grace between SIGTERM and SIGKILL when a converter is stopped. */
   killGraceMs?: number
+  /** A preflight that has not answered by then counts as failed. Default 60 s. */
+  preflightTimeoutMs?: number
   onStep?: (step: ImportStep) => void
 }
 
@@ -92,27 +102,35 @@ export async function superviseAttempt(
       return failed('cancelled', 'the lease was lost before the converter started')
     options.onStep?.('attempt:running')
 
-    let isolation
-    try {
-      isolation = IsolationReportSchema.parse(await runner.preflight(roots, limits))
-    } catch (error) {
+    const preflight = await withinTime(
+      runner.preflight(roots, limits),
+      options.preflightTimeoutMs ?? 60_000,
+      signal,
+    )
+    if (preflight === 'cancelled') return failed('cancelled', 'cancelled during the preflight')
+    if (preflight === 'timeout')
+      return failed('isolation_unavailable', 'the preflight did not answer in time')
+    const isolation = IsolationReportSchema.safeParse(
+      'error' in preflight ? undefined : preflight.value,
+    )
+    if (!isolation.success)
       return failed(
         'isolation_unavailable',
-        `preflight did not report: ${(error as Error).message}`,
+        `the preflight did not report: ${'error' in preflight ? preflight.error : 'malformed report'}`,
       )
-    }
-    if (!isolation.ok)
+    if (!isolation.data.ok)
       return failed(
         'isolation_unavailable',
-        isolation.checks
+        isolation.data.checks
           .filter((c) => !c.passed)
           .map((c) => `${c.name}: ${c.detail}`)
           .join('; ') || 'preflight reported no checks',
       )
-    if (signal.aborted) return failed('cancelled', 'cancelled before the converter started')
+    if (signal.aborted) return failed('cancelled', 'cancelled before the input was staged')
 
     await stageInput(queue.root, lease.jobId, manifest, files, roots.inputRoot)
-    const exit = await runUnderWallTime(
+    if (signal.aborted) return failed('cancelled', 'cancelled before the converter started')
+    const run = await runUnderWallTime(
       runner,
       request,
       roots,
@@ -120,17 +138,67 @@ export async function superviseAttempt(
       signal,
       options.killGraceMs ?? 5000,
     )
-    if (exit === 'timeout') return failed('timeout', `wall time of ${limits.wallTimeMs} ms elapsed`)
-    if (exit === 'cancelled') return failed('cancelled', 'the attempt was stopped')
-    const outcome = await collectResult(queue.root, request, roots, exit, limits)
+    const unconfirmed = run.stopped
+      ? ''
+      : `; the process tree could not be confirmed stopped: ${run.stopError}`
+    let outcome: AttemptOutcome
+    if (run.kind === 'timeout')
+      outcome = failed('timeout', `wall time of ${limits.wallTimeMs} ms elapsed${unconfirmed}`)
+    else if (run.kind === 'cancelled')
+      outcome = failed('cancelled', `the attempt was stopped${unconfirmed}`)
+    else if (!run.stopped)
+      outcome = failed('converter_crashed', `the converter left processes behind${unconfirmed}`)
+    else outcome = await collectResult(queue.root, request, roots, run.exit, limits)
     options.onStep?.('attempt:result-collected')
-    return outcome
+    return run.stopped ? outcome : { ...outcome, processEnded: false }
   } catch (error) {
     if (error instanceof AttemptFailure) return failed(error.code, error.message)
     return failed('internal_error', (error as Error)?.message ?? String(error))
   }
 }
 
+type Settled<T> = { value: T } | { error: string }
+
+/** Settles `work`, or answers 'timeout' after `ms`, or 'cancelled' when `signal` aborts. */
+async function withinTime<T>(
+  work: Promise<T>,
+  ms: number,
+  signal: AbortSignal,
+): Promise<Settled<T> | 'timeout' | 'cancelled'> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
+  const stop = new Promise<'timeout' | 'cancelled'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), ms)
+    onAbort = () => resolve('cancelled')
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([
+      work.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error: (error as Error)?.message ?? String(error) }),
+      ),
+      stop,
+    ])
+  } finally {
+    clearTimeout(timer)
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+type RunEnd = (
+  | { kind: 'exited'; exit: ConversionExit }
+  | { kind: 'timeout' }
+  | { kind: 'cancelled' }
+) & { stopped: boolean; stopError?: string }
+
+/**
+ * Starts the converter and waits for it to exit, for the wall time to pass or for `signal`. In
+ * every case the whole process tree is then stopped, including after a normal exit, because a
+ * descendant can outlive the converter's own process; only a confirmed stop lets the attempt be
+ * recorded as ended.
+ */
 async function runUnderWallTime(
   runner: ConverterRunner,
   request: ConversionRequest,
@@ -138,27 +206,21 @@ async function runUnderWallTime(
   limits: ProcessLimits,
   signal: AbortSignal,
   killGraceMs: number,
-): Promise<ConversionExit | 'timeout' | 'cancelled'> {
+): Promise<RunEnd> {
   const running = await runner.start(request, roots, limits)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let onAbort: (() => void) | undefined
-  const stop = new Promise<'timeout' | 'cancelled'>((resolve) => {
-    timer = setTimeout(() => resolve('timeout'), limits.wallTimeMs)
-    onAbort = () => resolve('cancelled')
-    if (signal.aborted) onAbort()
-    else signal.addEventListener('abort', onAbort, { once: true })
-  })
+  const first = await withinTime(running.exited, limits.wallTimeMs, signal)
+  let stopped = true
+  let stopError: string | undefined
   try {
-    const first = await Promise.race([running.exited, stop])
-    if (first === 'timeout' || first === 'cancelled') {
-      await running.kill(killGraceMs)
-      return first
-    }
-    return first
-  } finally {
-    clearTimeout(timer)
-    if (onAbort) signal.removeEventListener('abort', onAbort)
+    await running.kill(first === 'timeout' || first === 'cancelled' ? killGraceMs : 0)
+  } catch (error) {
+    stopped = false
+    stopError = (error as Error)?.message ?? String(error)
   }
+  if (first === 'timeout' || first === 'cancelled') return { kind: first, stopped, stopError }
+  if ('error' in first)
+    return { kind: 'exited', exit: { code: null, signal: 'unknown' }, stopped, stopError }
+  return { kind: 'exited', exit: first.value, stopped, stopError }
 }
 
 /**
@@ -175,30 +237,36 @@ export async function collectResult(
   const logs = await collectLogs(root, `${roots.attemptRoot}/logs`, limits.logBytes)
   if (!Array.isArray(logs)) return failed('resource_limit_exceeded', logs.over)
 
-  const exitText = exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`
+  // A non-zero exit or a signal is a crash whatever result.json says, or whether it parses.
+  if (exit.code !== 0 || exit.signal)
+    return failed(
+      'converter_crashed',
+      `the converter stopped with ${exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`}`,
+      logs,
+    )
   const resultPath = `${roots.attemptRoot}/result.json`
-  const stats = managedFileStats(root, resultPath)
-  if (!stats)
-    return exit.code === 0 && !exit.signal
-      ? failed(
-          'converter_output_invalid',
-          'the converter exited 0 without writing result.json',
-          logs,
-        )
-      : failed('converter_crashed', `the converter stopped with ${exitText} and no result`, logs)
-  if (stats.size > MAX_RESULT_BYTES)
-    return failed('converter_output_invalid', `result.json is over ${MAX_RESULT_BYTES} bytes`, logs)
-
-  const resultFile = await hashFile(resultPath)
+  if (!lstatOrNull(resultPath))
+    return failed(
+      'converter_output_invalid',
+      'the converter exited 0 without writing result.json',
+      logs,
+    )
+  const resultFile = await readBounded(root, resultPath, MAX_RESULT_BYTES)
+  if (!resultFile)
+    return failed(
+      'converter_output_invalid',
+      `result.json is not a regular file of at most ${MAX_RESULT_BYTES} bytes`,
+      logs,
+    )
   const report: RecordedFile = {
     role: 'report',
     relativePath: 'result.json',
-    bytes: resultFile.bytes,
+    bytes: resultFile.data.length,
     sha256: resultFile.sha256,
   }
   let parsed
   try {
-    parsed = ConversionResultSchema.safeParse(JSON.parse(readFileSync(resultPath, 'utf8')))
+    parsed = ConversionResultSchema.safeParse(JSON.parse(resultFile.data.toString('utf8')))
   } catch {
     return failed('converter_output_invalid', 'result.json is not JSON', logs)
   }
@@ -224,12 +292,6 @@ export async function collectResult(
     )
 
   const kept = [report, ...logs]
-  if (exit.code !== 0 || exit.signal)
-    return failed(
-      'converter_crashed',
-      `the converter stopped with ${exitText}${result.failure ? `: ${result.failure.detail}` : ''}`,
-      kept,
-    )
   if (result.status === 'failed' || result.status === 'cancelled')
     return {
       ...failed(result.failure!.code, result.failure!.detail, kept),
@@ -242,7 +304,9 @@ export async function collectResult(
   if (new Set(result.outputs.map((o) => o.path)).size !== result.outputs.length)
     return failed('converter_output_invalid', 'result.json lists an output path twice', kept)
   for (const output of result.outputs) {
-    const problem = manifestPathProblem(output.path)
+    const problem =
+      manifestPathProblem(output.path) ??
+      (isRecordablePath(`output/${output.path}`) ? null : 'not a path the queue can record')
     if (problem)
       return failed('converter_output_invalid', `output ${output.path}: ${problem}`, kept)
     const path = `${roots.attemptRoot}/output/${output.path}`
@@ -285,8 +349,9 @@ export async function collectResult(
 }
 
 /**
- * Regular files under `logs/` (links and anything else are ignored), sized first and hashed only
- * when the total is within `maxBytes` and there are at most 1,000 of them.
+ * Regular files under `logs/` (links, other kinds and names the queue cannot record are left for
+ * housekeeping), sized first and hashed only when the total is within `maxBytes` and there are at
+ * most 1,000 of them.
  */
 async function collectLogs(
   root: string,
@@ -309,7 +374,11 @@ async function collectLogs(
       if (stats.isDirectory()) {
         const over = walk(path, `${relative}/${name}`)
         if (over) return over
-      } else if (stats.isFile() && managedFileStats(root, path)) {
+      } else if (
+        stats.isFile() &&
+        isRecordablePath(`${relative}/${name}`) &&
+        managedFileStats(root, path)
+      ) {
         total += stats.size
         found.push({ path, relativePath: `${relative}/${name}` })
         if (total > maxBytes) return `logs exceed ${maxBytes} bytes`

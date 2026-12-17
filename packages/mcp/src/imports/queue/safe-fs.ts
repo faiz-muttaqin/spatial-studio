@@ -18,8 +18,10 @@ import {
  * it was reached by, which catches a component swapped for a link since it was checked.
  *
  * Known limit: Node has no `unlinkat`/`openat`, so a window remains between that check and the
- * listing. Housekeeping therefore never removes a directory that a live attempt may still write
- * (see `housekeeping.ts`); with no writer inside the tree there is nothing to race.
+ * listing. Housekeeping therefore never sweeps an attempt that may still have a writer: one is
+ * treated as live until the supervisor confirms its whole process tree stopped, or, when that was
+ * never confirmed, for the abandoned-attempt grace period, which relies on the runner bounding
+ * the converter's wall time by itself (see `housekeeping.ts` and `RunningConversion`).
  */
 
 export interface RemovalTally {

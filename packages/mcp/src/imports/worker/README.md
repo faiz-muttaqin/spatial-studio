@@ -19,19 +19,25 @@ exists, sits behind an explicit setting that is off by default.
    check it against `import_jobs.manifest_sha256` (`manifest_mismatch`).
 2. Build the `ConversionRequest` from `@pascal-app/core/import-contract` (`request_invalid`).
 3. Create `attempts/<attempt>/{input,scratch,output,logs}` and write `request.json` read-only.
-4. Mark the attempt running, then ask the runner's preflight. Not `ok` ends the attempt with
-   `isolation_unavailable`. With the refusing runner this is where every attempt stops, before any
-   user file is copied.
+4. Mark the attempt running, then ask the runner's preflight (bounded, 60 s by default). Not `ok`,
+   no answer, or a malformed report ends the attempt with `isolation_unavailable`. With the
+   refusing runner this is where every attempt stops, before any user file is copied. A cancel
+   during the preflight or the staging ends it before the converter starts.
 5. Stage the input: copy each source to `input/<manifest path>`, verifying every byte, then make
    `input/` read-only (files 0440, directories 0550). This is the one place a manifest path reaches
    the disk, because the converter contract requires it (§3); see the PR note to the integrator.
 6. Start the converter, enforce `wallTimeMs` (`timeout`), stop it on cancel, a lost lease or a
-   shutdown (`RunningConversion.kill`: SIGTERM, a grace period, SIGKILL, and wait until nothing of
-   the tree is left).
-7. Collect `result.json`: schema, echo of job, attempt and manifest, every output's size and hash
-   against the disk (no links), totals within `outputBytes` and `logBytes`. A non-zero exit is
-   `converter_crashed` whatever the result says; a zero exit with no result is
-   `converter_output_invalid`.
+   shutdown. Whatever ends the run, a normal exit included, the whole tree is then stopped
+   (`RunningConversion.kill`: SIGTERM, a grace period, SIGKILL, and wait until nothing of the tree
+   is left), because a descendant can outlive the converter. If that stop cannot be confirmed, the
+   attempt is not recorded as ended (`processEnded: false`), so housekeeping keeps its directory
+   for the abandoned-attempt grace period.
+7. Collect `result.json`, read once through a descriptor that does not follow links and within
+   4 MiB, so what is hashed is what is parsed: schema, echo of job, attempt and manifest, every
+   output's size and hash against the disk (no links), totals within `outputBytes` and `logBytes`.
+   A non-zero exit or a signal is `converter_crashed` whatever `result.json` holds; a zero exit
+   with no result is `converter_output_invalid`. Log files with names the queue cannot record are
+   left out (housekeeping removes them).
 
 Limits are the contract's process limits, at most its maxima. The supervisor enforces wall time,
 output and log bytes itself; memory, CPU, PIDs, open files and bounded scratch belong to the runner's
@@ -45,6 +51,23 @@ stops the converter's process tree; the attempt is then recorded as ended. `stop
 attempt and leaves the job to its lease, so the next reconcile requeues it. Wiring the loop into the
 editor's or the MCP server's start-up is left to the integrator; one process should run it.
 
-`process-group.ts` is the building block a real runner can use to stop a tree. A descendant that
-calls `setsid` escapes a process group (gate probe P9), so a real runner must also sweep by the
-attempt's uid or restart its slot container.
+`process-group.ts` is the building block a real runner can use to stop a tree. It is not enough on
+its own for an untrusted converter, and a real runner must close both gaps:
+
+- a descendant that calls `setsid` escapes a process group (gate probe P9), so the runner must also
+  sweep by the attempt's uid or restart its slot container;
+- the wall time is the supervisor's timer, so a converter outlives a supervisor that dies; the
+  runner must enforce `wallTimeMs` by a means that does not depend on the supervisor (the sandbox's
+  own limit, or the slot's restart). Housekeeping's abandoned-attempt grace relies on that bound.
+
+## Known limits
+
+- The global slot (`maxRunning`) counts live leases. An attempt that was cancelled, or whose lease
+  expired, is not counted while its converter is still being stopped. With one process running the
+  loop, as intended, a cancel is handled by that loop before it claims again; but after a worker
+  crash, a second worker could start while the dead worker's converter runs on. Counting
+  unconfirmed attempts instead would block the queue for the whole grace period after every
+  restart, so the real runner must stop a dead worker's converter (uid sweep or slot restart)
+  before the slot is reused.
+- The supervisor itself enforces wall time and output and log bytes only. Memory, CPU, PIDs, open
+  files and bounded scratch can only be enforced by the sandbox.

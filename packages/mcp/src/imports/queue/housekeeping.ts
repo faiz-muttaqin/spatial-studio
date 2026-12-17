@@ -30,9 +30,10 @@ export interface ReconcileOptions {
   finishedRetentionMs?: number
   /**
    * How long after it started an attempt whose process was never confirmed ended is left alone.
-   * A lost lease does not kill the old process, so its directory may still be written until the
-   * runner's own wall-time limit stops it. Default 10 min (the contract's 300 s wall time plus
-   * the kill grace, with margin).
+   * A lost lease or a dead supervisor does not stop the converter, so its directory may still be
+   * written until the runner's wall-time limit stops it. That limit must not depend on the
+   * supervisor (see `RunningConversion`); no runner in this build starts a process. Default
+   * 10 min (the contract's 300 s wall time plus the kill grace, with margin).
    */
   abandonedGraceMs?: number
   /** A job directory with no job row is removed only after this long unchanged. Default 1 h. */
@@ -142,7 +143,7 @@ export function tidyJob(
   const tally = newTally(() => queue.step('reconcile:removing'))
   releaseUnkeptFiles(queue, now, jobId)
   const job = queue.getJob(jobId)
-  if (job) sweepJob(queue, job, now, { ...DEFAULT_RECONCILE, ...options }, tally)
+  if (job) sweepJobReportingErrors(queue, job, now, { ...DEFAULT_RECONCILE, ...options }, tally)
   return tally
 }
 
@@ -330,7 +331,16 @@ function checkRecordedFiles(queue: ImportQueue, now: number, report: ReconcileRe
   const missingByJob = new Map<string, ImportFileRow[]>()
   for (const file of files) {
     const path = recordedPath(root, file)
-    const stats = path ? managedFileStats(root, path) : null
+    let stats: ReturnType<typeof managedFileStats>
+    try {
+      stats = path ? managedFileStats(root, path) : null
+    } catch (error) {
+      // Unreadable is not missing: report it and leave the row as it is.
+      report.errors.push(
+        `file ${file.id}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`,
+      )
+      continue
+    }
     if (stats && (file.bytes === null || stats.size === file.bytes)) continue
     missingByJob.set(file.job_id, [...(missingByJob.get(file.job_id) ?? []), file])
   }
@@ -424,13 +434,28 @@ function sweep(
     }
     const job = queue.getJob(name)
     if (job) {
-      sweepJob(queue, job, now, settings, tally)
+      sweepJobReportingErrors(queue, job, now, settings, tally)
       continue
     }
     // No job row: an orphan, unless a writer is between creating the directory and its row.
     const stats = lstatOrNull(jobDir(root, name))
     if (stats && stats.mtimeMs + settings.orphanGraceMs <= now)
       removeManaged(root, jobDir(root, name), tally)
+  }
+}
+
+/** One unreadable entry must not stop housekeeping for every other job. */
+function sweepJobReportingErrors(
+  queue: ImportQueue,
+  job: ImportJobRow,
+  now: number,
+  settings: Required<ReconcileOptions>,
+  tally: RemovalTally,
+) {
+  try {
+    sweepJob(queue, job, now, settings, tally)
+  } catch (error) {
+    tally.errors.push(`job ${job.id}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`)
   }
 }
 

@@ -30,6 +30,7 @@ export interface ImportWorkerOptions {
   reconcile?: ReconcileOptions
   limits?: ProcessLimits
   killGraceMs?: number
+  preflightTimeoutMs?: number
   onStep?: (step: ImportStep) => void
   onError?: (error: unknown) => void
 }
@@ -43,6 +44,13 @@ export type RunOnceResult =
       /** False when the queue refused the outcome (`refusal` says why). */
       completed: boolean
       refusal: FenceRefusal | null
+      /** What tidying the job's directory afterwards removed and reclaimed. */
+      tidied: {
+        removedFiles: number
+        removedDirs: number
+        reclaimedBytes: number
+        errors: string[]
+      }
     }
 
 export const defaultWorkerId = () =>
@@ -109,6 +117,7 @@ export class ImportWorker {
         applicationGitSha: this.options.applicationGitSha,
         limits: this.options.limits,
         killGraceMs: this.options.killGraceMs,
+        preflightTimeoutMs: this.options.preflightTimeoutMs,
         onStep: this.options.onStep,
       })
     } catch (error) {
@@ -123,14 +132,19 @@ export class ImportWorker {
       this.current = null
     }
 
+    const empty = { removedFiles: 0, removedDirs: 0, reclaimedBytes: 0, errors: [] }
     // A shutdown leaves the job to its lease: the next reconcile requeues it.
     if (this.stopping && !refusal)
-      return { kind: 'ran', lease, outcome, completed: false, refusal: null }
-    const done = refusal
-      ? ({ ok: false, reason: refusal } as const)
-      : queue.complete(lease, outcome)
-    if (!done.ok) queue.confirmEnded(lease.attemptId)
-    tidyJob(queue, lease.jobId, queue.now(), this.options.reconcile)
+      return { kind: 'ran', lease, outcome, completed: false, refusal: null, tidied: empty }
+    const done = refusal ? ({ ok: false, reason: refusal } as const) : this.record(lease, outcome)
+    // Only a confirmed stop lets housekeeping remove the attempt's directory straight away.
+    if (!done.ok && outcome.processEnded !== false) queue.confirmEnded(lease.attemptId)
+    const { removedFiles, removedDirs, reclaimedBytes, errors } = tidyJob(
+      queue,
+      lease.jobId,
+      queue.now(),
+      this.options.reconcile,
+    )
     this.options.onStep?.('attempt:pruned')
     return {
       kind: 'ran',
@@ -138,6 +152,28 @@ export class ImportWorker {
       outcome,
       completed: done.ok,
       refusal: done.ok ? null : done.reason,
+      tidied: { removedFiles, removedDirs, reclaimedBytes, errors },
+    }
+  }
+
+  /**
+   * Records the outcome. Should recording it fail (a row the database refuses), the attempt is
+   * still ended, as `internal_error` with no files, rather than left for its lease to run out.
+   */
+  private record(lease: Lease, outcome: AttemptOutcome) {
+    const { queue } = this.options
+    try {
+      return queue.complete(lease, outcome)
+    } catch (error) {
+      ;(this.options.onError ?? console.error)(error)
+      return queue.complete(lease, {
+        status: 'failed',
+        code: 'internal_error',
+        detail: boundDetail(
+          `the outcome could not be recorded: ${(error as Error)?.message ?? String(error)}`,
+        ),
+        processEnded: outcome.processEnded,
+      })
     }
   }
 
