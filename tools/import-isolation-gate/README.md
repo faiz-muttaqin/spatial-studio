@@ -112,16 +112,22 @@ survives, because none runs.
 
 ## Recorded result
 
-**`results/2026-12-17-this-vm.json` was recorded with the harness at commit `c0365f88`, before the
-fixes in this version (it says `import-isolation-gate/1`; this version writes `/2`). Re-run this
-version on a disposable host, and on the real worker image with P11, before the result is cited as
-passed.** The tables below describe that earlier run.
+**Current result: this version (`import-isolation-gate/2`), three runs, all committed:**
+[`results/2026-12-17-v2-run1.json`](results/2026-12-17-v2-run1.json),
+[`run2`](results/2026-12-17-v2-run2.json) and [`run3`](results/2026-12-17-v2-run3.json). Kernel
+7.0.0-44-generic, Docker 29.10.1, cgroup v2 (systemd driver), runc; the deployed editor image
+`db904710` as the application and `node:22-trixie-slim` as the worker; run on the production VM at the
+owner's choice, next to the running service, which answered its health check before and after. Each
+run exited 0 with `GATE PASS` and `controlsDetected: true`, the three gave identical verdicts (the
+table below), no token search was cut short, and no container, network, volume or temporary directory
+was left behind. What changed against the first run: P7 in the application container now checks the
+witness process (it survived the memory bomb); P6 there reports the witness as undetermined, because
+the container could not start the scanner; and the candidates' P9 ran the fork-free sweep, which left
+no process (`leftAfterSweep: 0`).
 
-[`results/2026-12-17-this-vm.json`](results/2026-12-17-this-vm.json): kernel 7.0.0-44-generic, Docker
-29.10.1, cgroup v2 (systemd driver), runc, the production editor image `c494f832` as the application
-and `node:22-trixie-slim` as the worker. The author reports three consecutive runs with identical
-verdicts. Only this one file is committed; the other two were not kept, so that repeat cannot be
-checked.
+The first run, [`results/2026-12-17-this-vm.json`](results/2026-12-17-this-vm.json), was recorded with
+the harness at `c0365f88`, before the review fixes, against editor image `c494f832`; it is kept as
+history and gave the same verdicts. Its author reported three runs, but only that file was kept.
 
 | Probe | `app-container` | `worker-shared-root-single-uid` | `worker-shared-root-per-attempt-uid` | `worker-slot` |
 | --- | :-: | :-: | :-: | :-: |
@@ -179,10 +185,11 @@ show that any converter is safe to run, and **converter execution stays disabled
   runtime need their own run. The record names the kernel, Docker and runtime it was made on.
 - **Kernel features the layouts rely on** (per-uid signal and ptrace rules, tmpfs `size=`,
   `--pids-limit`, cgroup v2 OOM handling) are checked by their effect, not by name.
-- **The fixed sweep has not been run.** The in-process sweep in `launch.mjs` takes the converter's uid
-  as its effective uid (`process.seteuid`) for the length of the kill, so it needs `SETUID` and nothing
-  else. `selftest.mjs` checks which processes it selects; the kill itself has only been checked by
-  reading the code until the gate is re-run on a disposable Linux host.
+- **The fixed sweep ran, without a fork bomb at the same time.** The in-process sweep in `launch.mjs`
+  takes the converter's uid as its effective uid (`process.seteuid`) for the length of the kill, so it
+  needs `SETUID` and nothing else. In the three v2 runs it left no process (`leftAfterSweep: 0`);
+  `selftest.mjs` checks which processes it selects. It has not been run while a bomb holds the PID
+  limit (Known limits).
 
 ## Known limits
 
