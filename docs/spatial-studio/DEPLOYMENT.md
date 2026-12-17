@@ -214,6 +214,82 @@ Scenes, artifacts and the rest of the volume are not touched. Names under `pasca
 - After a restart inside an attempt's lease, the next claim waits for the lease to run out and the next reconcile, up to about two minutes.
 - While idle, the loop asks for a job every 5 seconds, and each claim takes SQLite's write lock (`BEGIN IMMEDIATE`) briefly, even when nothing is queued. It is a short transaction under the 5-second busy timeout, so other writers wait at most for it; a read first would avoid the lock, but that is a change to the queue's claim.
 
+### Model import worker image (not applied)
+
+Status: **not applied, and not to be applied yet.** The image and the slot runner exist so the
+isolation gate can run against them (model import phase 4). Nothing in the editor or the MCP server
+selects the runner, so adding this service would change nothing until a later change wires it, after
+the gate passes on the VM with P11 and the owner agrees. The layout is slot per worker, the owner's
+choice of 2026-12-17 (converter contract §9.1).
+
+**The image.** `Dockerfile.import-worker` at the repository root, built from the same commit as the
+other two images:
+
+    docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
+
+It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint and
+an empty route table: no converter yet. It runs as 1000:1000, has no package manager, and its `node`
+is execute-only so that PID 1 cannot be traced by a converter of the same uid.
+
+**The service, for one slot.** Values for the contract's process maxima (§6); lower ones need a
+smaller `out` volume too, or the runner's `slot-bounded` check refuses the slot.
+
+```yaml
+services:
+  import-worker-1:
+    image: spatial-studio-import-worker:<sha8>
+    pull_policy: never
+    restart: unless-stopped
+    # Must be the editor's uid:gid (`sudo docker compose -f /etc/spatial-studio/compose.yml exec editor id`),
+    # so the editor can always wipe what the worker wrote.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    ipc: none
+    # The contract's memoryBytes. The out tmpfs is charged to this limit as the worker writes it.
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2
+    # The contract's maxProcesses; threads count too.
+    pids_limit: 128
+    volumes:
+      - import-slot-1-in:/slot/in:ro
+      - import-slot-1-out:/slot/out
+    # Nothing else: no environment or env_file, no project volume, no ports, no Docker socket,
+    # and no `init: true` (the entrypoint must be PID 1).
+
+  editor:
+    volumes:
+      # Added beside its existing volumes.
+      - import-slot-1-in:/import-slots/1/in
+      - import-slot-1-out:/import-slots/1/out
+
+volumes:
+  import-slot-1-in:
+    driver: local
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=32m,uid=1000,gid=1000,mode=0700" }
+  import-slot-1-out:
+    # scratchBytes 1024 MiB + outputBytes 80 MiB + logBytes 1 MiB + 8 MiB for control files.
+    driver: local
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1113m,uid=1000,gid=1000,mode=0700" }
+```
+
+**What that means.**
+- `uid` and `gid` in both volumes' options must equal the service's `user`. The `in` volume holds
+  one job's input (16 MiB today) and its request.
+- Both volumes are tmpfs: their content is in memory and goes when the last container using them
+  stops, and a host reboot leaves nothing behind. The editor holds them mounted, so a worker restart
+  keeps them.
+- More concurrency means more slots: a service and two volumes each, with the editor mounting every
+  pair. One slot matches the queue's one conversion slot today.
+- The update script would build this image beside the other two and keep the same tag scheme. A new
+  release recreates the worker, which ends a job in progress: its attempt fails and the job is retried.
+- Docker restarts a container that exits within 10 s of starting after a growing delay (doubling, up
+  to one minute). The runner waits up to 45 s for a ready worker, so back-to-back short jobs can make
+  an attempt fail with `isolation_unavailable` and be retried.
+
 ## Initial private single-workspace smoke
 Prerequisites: Git, Docker Engine, reachable VM, DNS domain pointing to VM, Caddy or existing trusted TLS proxy. Allow inbound 80/443 if using Caddy public ACME; restrict SSH. Do not expose raw editor port to internet. Domain below is a placeholder; substitute actual domain. Do not add secrets to repo or shell history.
 
