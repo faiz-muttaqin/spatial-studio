@@ -107,7 +107,7 @@ Both surfaces use the zod-only `@pascal-app/core/agent-tools` contracts and the 
 
 ## Model import capability parity
 
-The import tools are MCP-only. They are not scene capabilities: they drive the editor's model import store, whose data plane is HTTP. The MCP declares a job and returns, per file, a single-use capability and a `curl` the agent runs where the file is; the bytes go to the editor's `PUT /api/imports/uploads/<upload>`, never through MCP. The hosted chat cannot send a file's bytes, and a person uses the editor's own import, so neither has these tools. The operation still lives once: the tools, the editor's `/api/imports` routes and the editor's import UI call the same `ImportUploadStore` (`packages/mcp/src/imports/upload`), and refuse the same input with the same code.
+The import tools are MCP-only. They are not scene capabilities: they drive the editor's model import store, whose data plane is HTTP. The MCP declares a job and returns, per file, a single-use capability and a `curl` the agent runs where the file is; the bytes go to the editor's `PUT /api/imports/uploads/<upload>`, never through MCP. The hosted chat cannot send a file's bytes, and a person uses the editor's own import, so neither has these tools. The operation still lives once: the tools and the editor's `/api/imports` routes (and the editor's import screen, when it exists) call the same `ImportUploadStore` (`packages/mcp/src/imports/upload`), and refuse the same input with the same code.
 
 | Capability | Shared contract | Shared operation | MCP | Hosted AI chat |
 |---|---|---|---|---|

@@ -1,5 +1,25 @@
 # Development status and handoff
 
+2026-12-17 model import, wiring and MCP tools. Built in parallel by two sessions, integrated here.
+- **#48 (`69e0592f`), the editor's worker.** The editor's Node server starts the import worker loop and reconciler once per process, in the Node runtime only and never during the build.
+  - `PASCAL_IMPORT_WORKER=off` turns it off.
+  - On SIGTERM it stops within Next's exit (held at most 3 s). A stop during a reconcile claims nothing more.
+  - Failed starts log the cause and retry with backoff up to an hour.
+  - Conversion stays disabled, so a queued job ends `failed(isolation_unavailable)`.
+  - Its review ran the production runtime against a seeded live-style volume: nothing outside `<db>.imports/` was touched.
+- **#49 (`bba7957a`), the MCP tools.** `create_import_job`, `get_import_job`, `cancel_import_job` and `reissue_import_upload`, on the same store as the HTTP routes.
+  - The bytes go over HTTPS with a single-use capability and a `curl` that fails on redirects; MCP carries no file bytes.
+  - The upload URL comes from `PASCAL_PUBLIC_URL`, the packed CLI's editor origin, or a plain DNS request host (never one with a port), always `https`.
+  - The fixes also closed a race in the store's reissue that could delete a verified file.
+- **#50 (`3ff345a1`).** Order- and speed-dependent upstream nodes tests made deterministic, test-side: whole nodes suite 6,966/0 in random and default order.
+- **Reviews.** Each PR had an independent review. The reviewers verified the fixes by re-running their own reproductions, and checked that the tests catch the bugs by mutating the code back.
+- **Open.**
+  - `PASCAL_PUBLIC_URL` in the MCP container is recommended (an owner VM change), so upload URLs are always absolute.
+  - A small follow-up: the worker's start-failure log keeps only error codes.
+  - The editor's import screen and publication (phase 6) and converter adapters (phase 4, gated on the isolation gate with P11).
+  - Masking of unexpected error text in `get_import_job` is heuristic; today's details are fixed strings.
+  - One upstream glazed-roof test fails under one random order on main too.
+
 2026-12-17 model import phases 2 and 3 (code). Built in parallel by two sessions against a shared contract, integrated here.
 - **#41 (`379fd2d0`), the shared contract.**
   - Import tables with an additive migration, the job state machine with guarded transitions, and the managed layout beside the database.
