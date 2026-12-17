@@ -357,9 +357,17 @@ export function pruneManaged(
   keep: ReadonlySet<string>,
   tally: RemovalTally,
 ): void {
-  if (!insideRealDirectories(root, dir)) {
-    tally.errors.push(`${relativeTo(root, dir)}: reached through a link; left alone`)
-    return
+  const parts = relativeInside(root, dir)
+  let at = root
+  for (const part of parts.slice(0, -1)) {
+    at = `${at}/${part}`
+    const stats = lstatOrNull(at)
+    // Gone: another reconciler removed the job after this one listed it; nothing is left to prune.
+    if (!stats) return
+    if (!isRealDirectory(stats)) {
+      tally.errors.push(`${relativeTo(root, dir)}: reached through a link; left alone`)
+      return
+    }
   }
   pruneDirectory(root, dir, keep, tally)
 }
