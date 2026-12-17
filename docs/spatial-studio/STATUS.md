@@ -1,5 +1,32 @@
 # Development status and handoff
 
+2026-12-17 model import phases 2 and 3 (code). Built in parallel by two sessions against a shared contract, integrated here.
+- **#41 (`379fd2d0`), the shared contract.**
+  - Import tables with an additive migration, the job state machine with guarded transitions, and the managed layout beside the database.
+  - Limits stay at 16 MiB.
+  - Revised before merge after review: output paths unique per attempt, so retries work; lease clearing; `expires_at` defined per state.
+- **#42 (`e46f7059`), streaming upload.**
+  - Single-use upload tokens, of which only the hash is stored, checked before any body byte is read.
+  - Bodies are counted and hashed as they stream, then fsynced and renamed into place, and the job is handed to the queue exactly once.
+  - Limits: a 60 s idle stall, at most 4 bodies in flight and 20 open jobs.
+  - Its security review drove a real `next dev` and found no security bug. The idle-stall fix was verified against a real Node request.
+- **#43 (`5a6bcef7`), the queue.**
+  - Exactly-once claims across processes, leases with fencing, retries capped at 3, and cancellation.
+  - Restart reconcile with poison-row isolation, swap-proof deletes, and retention with batched passes.
+  - The worker supervisor exists, but its only runner refuses (`isolation_unavailable`); the switch to enable conversion refuses in this build.
+  - Two independent reviews: the second found two P1s (one bad row stalled the loop; a swapped link let cleanup delete outside the imports root), both fixed and verified.
+- **#46 (`e5b80f47`), test fix.** A test-order flake in an upstream viewer test was fixed test-side.
+- **Evidence.**
+  - Full local pipeline on each head: #42 in 71 s (cached replay of a fresh 220 s run); #43 in 264 s fresh.
+  - CI green on #42, and on #43 combined with #42.
+- **Still off or open.**
+  - The Nginx streaming location needs the owner's OK.
+  - The worker loop and reconciler are not started by any process yet.
+  - The MCP tools and editor UI are phase 6.
+  - Converter adapters (phase 4) wait for the real worker image to pass the isolation gate with P11.
+  - Minor follow-ups from the reviews: a job failed by the upload keeps the upload's 10-minute `expires_at` instead of retention; the loop advances its schedule after a failed reconcile pass; `collectLogs` lists a whole directory before its cap; `killProcessGroup` signals before checking liveness.
+  - Upstream's nodes tests also leak state between files: the railing test failed once in CI (passes alone 15/15), and random order fails two other tests. A session is fixing that test-side.
+
 2026-12-17 upstream sync. Merged `pascalorg/editor` main (55 commits, 2026-11-28 to 2026-12-13) as a merge commit, #39 (`7e8b7e58`), deployed and healthy (editor and MCP `7e8b7e58`, `/mcp` 401, `/login` 200). Brings the self-hosting security fixes (Host header no longer opens the editor, proxy-aware sign-in and share throttling, anonymous artifact reads no longer scan shared scenes, asset allowlist for thumbnails), the general core rework, lazy locales with Italian and Russian, and dependency upgrades (Next 16.5.1). Fork adaptations: plain-HTTP-safe ids and hashes in the scan code, capture-domain kind comparisons through their own enums (the new node-kind ratchet's baseline untouched), the artifact test on `PASCAL_AUTH=loopback`, the editor's scene-store test in its own process, `bun run verify` running the root i18n task; the fork's 280 strings got Italian and Russian AI drafts, unshipped until reviewed. Evidence: core 11,443 and MCP 1,641 tests on the merge, full local pipeline passed, CI green including the packed CLI smoke, independent review found nothing blocking. Open for the owner: per-client throttling needs Nginx to send `X-Forwarded-For` and `PASCAL_TRUSTED_PROXY_HOPS=1` (see DEPLOYMENT.md); `/samples/<id>` is development-only upstream.
 
 2026-12-17 model import phase 1 complete. Merged on green CI after independent reviews: #35 `bun run verify` (`73fd3ea0`), #36 isolation gate harness (`6d9137ec`, deployed), #37 contract schemas and GLB admission (`dcb7f4f0`). New uploads now meet the contract's desktop ceilings and the loader bounds; saved items and the shipped catalog are not re-validated; byte limits unchanged; no converter or endpoint. Next is phase 2 (streaming `PUT`), which needs the owner's OK for an Nginx change. Detail in the entries below and in [ROADMAP.md](ROADMAP.md).
