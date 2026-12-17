@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   changedLockPackages,
   type Finding,
+  fileArgs,
   foldIntoUnusedIndexes,
   isGitSpec,
   isLocalSpec,
@@ -223,6 +224,55 @@ describe('suppressions', () => {
     expect(isSuppressed(entries, { ...secret, line: 12 })).toBeDefined()
     expect(isSuppressed(entries, { ...secret, line: 13 })).toBeUndefined()
   })
+
+  test('a rule can name one dependency', () => {
+    const { entries } = parseIgnore(
+      'knip unlisted-dependency:iwer apps/editor/next.config.ts  # alias',
+    )
+    const unlisted = finding({
+      lane: 'dead-code',
+      tool: 'knip',
+      rule: 'unlisted-dependency',
+      file: 'apps/editor/next.config.ts',
+    })
+    expect(isSuppressed(entries, { ...unlisted, subject: 'iwer' })).toBeDefined()
+    expect(isSuppressed(entries, { ...unlisted, subject: 'zod' })).toBeUndefined()
+    expect(isSuppressed(entries, unlisted)).toBeUndefined()
+  })
+})
+
+describe('file arguments', () => {
+  test('come after -- and start with ./', () => {
+    expect(fileArgs(['--config=x.Dockerfile', 'a b/Dockerfile'])).toEqual([
+      '--',
+      './--config=x.Dockerfile',
+      './a b/Dockerfile',
+    ])
+  })
+
+  test.skipIf(!Bun.which('hadolint'))(
+    'a file named like an option stays a file for hadolint',
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), 'triage-hadolint-'))
+      try {
+        writeFileSync(join(dir, 'cfg.Dockerfile'), 'FROM alpine:3.20\nRUN cd /tmp && ls\n')
+        writeFileSync(join(dir, '--config=cfg.Dockerfile'), 'ignored: [DL3003]\n')
+        const files = ['--config=cfg.Dockerfile', 'cfg.Dockerfile']
+        const result = Bun.spawnSync(
+          ['hadolint', '--format', 'sarif', '--no-fail', ...fileArgs(files)],
+          { cwd: dir, stdout: 'pipe', stderr: 'pipe' },
+        )
+        const findings = parseSarif(result.stdout.toString(), {
+          lane: 'ci-config',
+          tool: 'hadolint',
+          root: dir,
+        })
+        expect(findings.some((f) => f.rule === 'DL3003' && f.file === 'cfg.Dockerfile')).toBe(true)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 })
 
 describe('tool output', () => {
@@ -420,6 +470,74 @@ test('scanners get no tokens or credentials from the environment', () => {
     NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
   })
 })
+
+// End to end in a throwaway repository: a committed .gitleaksignore must not hide the branch's own
+// secret, and an untracked file must still reach the security rules.
+const secretsTool = Bun.which('betterleaks') ?? Bun.which('gitleaks')
+const rulesEngine = Bun.which('opengrep') ?? Bun.which('semgrep')
+test.skipIf(!secretsTool || !rulesEngine)(
+  'a branch cannot hide its secret with .gitleaksignore, and untracked files are scanned',
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), 'triage-e2e-'))
+    const run = (...args: string[]) =>
+      Bun.spawnSync(args, {
+        cwd: dir,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: 't',
+          GIT_AUTHOR_EMAIL: 't@example.invalid',
+          GIT_COMMITTER_NAME: 't',
+          GIT_COMMITTER_EMAIL: 't@example.invalid',
+        },
+      })
+    const git = (...args: string[]) =>
+      run('git', ...args)
+        .stdout.toString()
+        .trim()
+    try {
+      git('init', '-q')
+      writeFileSync(join(dir, 'README'), 'base\n')
+      git('add', '.')
+      git('commit', '-qm', 'base')
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+      // A made-up value in the shape of a GitHub token, so the default rules match it.
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+      const fake = Array.from(crypto.getRandomValues(new Uint8Array(36)), (b) => alphabet[b % 62])
+      mkdirSync(join(dir, 'src'))
+      writeFileSync(join(dir, 'src/d.ts'), `export const key = 'ghp_${fake.join('')}'\n`)
+      git('add', '.')
+      git('commit', '-qm', 'token')
+      writeFileSync(
+        join(dir, '.gitleaksignore'),
+        `${git('rev-parse', 'HEAD')}:src/d.ts:github-pat:1\n`,
+      )
+      git('add', '.')
+      git('commit', '-qm', 'hide it')
+      mkdirSync(join(dir, 'packages/x/src'), { recursive: true })
+      writeFileSync(
+        join(dir, 'packages/x/src/run.ts'),
+        // The fixture's own source text, with a template literal in it.
+        [
+          "import { exec } from 'node:child_process'",
+          `export const go = (name: string) => exec(\`convert \${name}\`)`,
+          '',
+        ].join('\n'),
+      )
+      const result = run(process.execPath, join(import.meta.dir, 'triage.ts'))
+      const output = result.stdout.toString()
+      expect(result.exitCode).toBe(0)
+      expect(output).toContain('src/d.ts:1  github-pat')
+      expect(output).toContain('.gitleaksignore found in this checkout or the branch')
+      expect(output).toContain('packages/x/src/run.ts:2  shell-command-built-at-run-time')
+      expect(output).toContain('1 untracked file(s) scanned as new')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+  120_000,
+)
 
 // The rules' fixtures annotate what each rule must and must not match.
 const ruleTester = Bun.which('opengrep')

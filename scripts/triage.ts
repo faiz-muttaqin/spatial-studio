@@ -7,14 +7,17 @@
  *   bun run triage --base <ref>   measure against the merge base with <ref> instead
  *   bun run triage --full         every lane on every file it covers, nothing filtered to the diff
  *
- * Advisory only: it exits 0 whatever the tools find, 2 when it cannot work out the diff, and CI
- * does not run it. A tool that is not installed is skipped with an install hint; the tools, the
- * versions it was tested with and how to install them are in docs/spatial-studio/TRIAGE.md.
+ * Advisory only: findings, and a tool that fails, still end in exit 0; it exits 2 when it cannot
+ * work out the diff, 1 if the script itself breaks, and CI does not run it. A tool that is not
+ * installed is skipped with an install hint; the tools, the versions it was tested with and how
+ * to install them are in docs/spatial-studio/TRIAGE.md.
  *
  * Lanes, side by side (each tool runs at a lowered priority, so it does not starve other work):
- * - secrets: Betterleaks, else Gitleaks, on the commits since the merge base;
+ * - secrets: Betterleaks, else Gitleaks, on the commits since the merge base, read from a bare
+ *   clone so that a branch's own .gitleaksignore cannot hide them;
  * - security: Opengrep, else Semgrep CE, with the rules in scripts/triage/opengrep and
- *   `--baseline-commit <merge base>`, so a finding the base already had is not reported;
+ *   `--baseline-commit <merge base>`, so a finding the base already had is not reported, plus a
+ *   scan of untracked files, which a baseline scan skips;
  * - dependencies, when bun.lock changed: `bun audit` and osv-scanner, kept to the packages the
  *   branch added or changed; git dependencies have no advisories and are listed for a manual look;
  * - dead code: knip with scripts/triage/knip.jsonc;
@@ -34,8 +37,8 @@
  * `bun <this checkout>/scripts/triage.ts` from there.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { setPriority } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { setPriority, tmpdir } from 'node:os'
 import { isAbsolute, join, relative } from 'node:path'
 import { Glob } from 'bun'
 
@@ -55,6 +58,8 @@ export type Finding = {
   commit?: string
   /** Dead code only: how many unused exports one line stands for. */
   count?: number
+  /** The dependency a finding is about, so a suppression can name it (`<rule>:<subject>`). */
+  subject?: string
 }
 
 /** Lines the branch added or changed in one file of the new tree, as inclusive ranges. */
@@ -92,7 +97,8 @@ export function unquoteGitPath(raw: string): string {
 
 /**
  * The added and changed lines of each file in a `git diff -U0` patch, keyed by its path in the
- * new tree. A deleted file is left out; a renamed file without edits is present with no ranges.
+ * new tree. A deleted file is left out, and so is a file renamed without edits: it has no header
+ * lines and no changed lines.
  */
 export function parseUnifiedDiff(patch: string): DiffMap {
   const files: DiffMap = new Map()
@@ -149,7 +155,8 @@ export type IgnoreEntry = {
 
 /**
  * Parses scripts/triage/ignore: `<tool|lane|*> <rule|*> <path glob>[:<line>]  # <reason>`, one per
- * line. An entry without a reason is not applied; it comes back in `invalid` to be reported.
+ * line. The rule may name the dependency too (`unlisted-dependency:iwer`). An entry without a
+ * reason is not applied; it comes back in `invalid` to be reported.
  */
 export function parseIgnore(text: string, name = 'ignore') {
   const entries: IgnoreEntry[] = []
@@ -191,7 +198,9 @@ export function isSuppressed(entries: IgnoreEntry[], finding: Finding): IgnoreEn
   return entries.find(
     (e) =>
       (e.tool === '*' || e.tool === finding.tool || e.tool === finding.lane) &&
-      (e.rule === '*' || e.rule === finding.rule) &&
+      (e.rule === '*' ||
+        e.rule === finding.rule ||
+        (finding.subject !== undefined && e.rule === `${finding.rule}:${finding.subject}`)) &&
       new Glob(e.path).match(finding.file) &&
       (e.line === undefined || e.line === finding.line),
   )
@@ -213,6 +222,12 @@ export function toRepoPath(root: string, uri: string): string {
   if (isAbsolute(path)) path = relative(root, path)
   return path.replace(/\\/g, '/').replace(/^\.\//, '')
 }
+
+/**
+ * Repository paths as command-line arguments: after `--`, and each starting with `./`, so a file
+ * a branch names `--config=x` is read as a file, never as an option.
+ */
+export const fileArgs = (files: string[]) => ['--', ...files.map((f) => `./${f}`)]
 
 type SarifLevel = 'error' | 'warning' | 'note' | 'none'
 const levelSeverity: Record<SarifLevel, Severity> = {
@@ -431,6 +446,7 @@ type Context = {
   full: boolean
   dirty: boolean
   diff: DiffMap
+  untracked: string[]
 }
 
 type LaneReport = {
@@ -491,31 +507,51 @@ async function secretsLane(ctx: Context): Promise<LaneReport> {
   }
   const report = join(ctx.outDir, 'secrets.sarif')
   const log = join(ctx.outDir, 'secrets.log')
-  const result = await run(
-    bin,
-    [
-      'git',
-      '--log-opts',
-      `${ctx.base}..HEAD`,
-      '--config',
-      join(ctx.configDir, 'secrets.toml'),
-      // Neither a branch's .gitleaksignore nor its inline `gitleaks:allow` may hide its own secret.
-      '--gitleaks-ignore-path',
-      ctx.configDir,
-      '--ignore-gitleaks-allow',
-      '--redact',
-      '--report-format',
-      'sarif',
-      '--report-path',
-      report,
-      '--exit-code',
-      '0',
-      '--no-banner',
-      '--log-level',
-      'error',
-    ],
-    { cwd: ctx.root, log },
-  )
+  const head = gitOk(ctx.root, 'rev-parse', 'HEAD')!
+  // Both tools read .gitleaksignore (and Betterleaks .betterleaksignore) from the directory they
+  // scan, whatever --gitleaks-ignore-path says, so a branch could commit one that hides its own
+  // secret. They scan a bare clone instead: it shares this repository's objects, so git log sees
+  // the same commits, and it has no working tree for such a file to sit in.
+  const mirror = mkdtempSync(join(tmpdir(), 'triage-secrets-'))
+  let result: RunResult
+  try {
+    const clone = Bun.spawnSync(
+      ['git', 'clone', '--quiet', '--bare', '--shared', '--no-tags', ctx.root, mirror],
+      { stdout: 'pipe', stderr: 'pipe' },
+    )
+    if (clone.exitCode !== 0) {
+      lane.errors.push(`could not make a bare clone to scan: ${oneLine(clone.stderr.toString())}`)
+      return lane
+    }
+    result = await run(
+      bin,
+      [
+        'git',
+        '--log-opts',
+        `${ctx.base}..${head}`,
+        '--config',
+        join(ctx.configDir, 'secrets.toml'),
+        // An empty place to look for an ignore file, and inline `gitleaks:allow` not honoured.
+        '--gitleaks-ignore-path',
+        mirror,
+        '--ignore-gitleaks-allow',
+        '--redact',
+        '--report-format',
+        'sarif',
+        '--report-path',
+        report,
+        '--exit-code',
+        '0',
+        '--no-banner',
+        '--log-level',
+        'error',
+        mirror,
+      ],
+      { cwd: ctx.root, log },
+    )
+  } finally {
+    rmSync(mirror, { recursive: true, force: true })
+  }
   if (result.code !== 0 || !existsSync(report)) {
     failed(lane, name, result, log)
     return lane
@@ -549,8 +585,6 @@ async function securityLane(ctx: Context): Promise<LaneReport> {
     'scan',
     '--config',
     rules,
-    '--json-output',
-    report,
     '--no-rewrite-rule-ids',
     '--jobs',
     '2',
@@ -561,19 +595,34 @@ async function securityLane(ctx: Context): Promise<LaneReport> {
   ]
   if (name === 'opengrep') args.push('--taint-intrafile')
   else args.push('--metrics', 'off', '--disable-version-check')
-  if (!ctx.full) args.push('--baseline-commit', ctx.base!)
-  args.push('.')
-  const result = await run(bin, args, { cwd: ctx.root, log })
-  if (!existsSync(report) || (result.code !== 0 && result.code !== 1)) {
-    failed(lane, name, result, log)
-    return lane
+  const scan = async (extra: string[], out: string, logFile: string) => {
+    const result = await run(bin, [...args, '--json-output', out, ...extra], {
+      cwd: ctx.root,
+      log: logFile,
+    })
+    if (!existsSync(out) || (result.code !== 0 && result.code !== 1)) {
+      failed(lane, name, result, logFile)
+      return []
+    }
+    const parsed = parseSemgrepJson(readFileSync(out, 'utf8'), { tool: name, root: ctx.root })
+    lane.errors.push(...parsed.errors.slice(0, 3).map((e) => `${name}: ${e}`))
+    return parsed.findings
   }
-  const { findings, errors } = parseSemgrepJson(readFileSync(report, 'utf8'), {
-    tool: name,
-    root: ctx.root,
-  })
+  const findings = await scan(ctx.full ? ['.'] : ['--baseline-commit', ctx.base!, '.'], report, log)
+  // A baseline scan reads only files git tracks, so untracked files get a scan of their own;
+  // every line of theirs is new. The rules' fixtures are left out here too.
+  const untracked = ctx.full ? [] : ctx.untracked.filter((f) => !f.startsWith('scripts/triage/'))
+  if (untracked.length > 0) {
+    findings.push(
+      ...(await scan(
+        fileArgs(untracked),
+        join(ctx.outDir, `${name}-untracked.json`),
+        join(ctx.outDir, `${name}-untracked.log`),
+      )),
+    )
+    lane.notes.push(`${untracked.length} untracked file(s) scanned as new`)
+  }
   lane.findings = ctx.full ? findings : findings.filter((f) => onChangedLines(ctx.diff, f))
-  lane.errors.push(...errors.slice(0, 3).map((e) => `${name}: ${e}`))
   if (name === 'semgrep')
     lane.notes.push(
       'Semgrep CE follows taint within a function only; Opengrep also across functions',
@@ -615,6 +664,7 @@ async function dependenciesLane(ctx: Context): Promise<LaneReport> {
       file: 'bun.lock',
       line: p.line,
       rule: 'git-dependency',
+      subject: p.name,
       message: `${p.name} comes from ${p.version}: no advisory database covers git dependencies; read the ref by hand`,
     })
 
@@ -635,6 +685,7 @@ async function dependenciesLane(ctx: Context): Promise<LaneReport> {
       file: 'bun.lock',
       line: p.line,
       rule: id,
+      subject: p.name,
       message: oneLine(`${p.name}@${p.version}: ${message}`),
     }
     seen.set(key, finding)
@@ -795,6 +846,7 @@ async function deadCodeLane(ctx: Context): Promise<LaneReport> {
         severity: 'low',
         line: dep.line,
         rule: 'unused-dependency',
+        subject: dep.name,
         message: `${dep.name} is listed in dependencies, and nothing imports it`,
       }
       if (dep.line !== undefined && keep(finding)) lane.findings.push(finding)
@@ -807,6 +859,7 @@ async function deadCodeLane(ctx: Context): Promise<LaneReport> {
         severity: 'medium',
         line: dep.line,
         rule: 'unlisted-dependency',
+        subject: dep.name,
         message: `imports ${dep.name}, which this package's package.json does not list`,
       }
       if (ctx.full || (dep.line === undefined ? ctx.diff.has(file) : keep(finding)))
@@ -879,7 +932,7 @@ async function ciConfigLane(ctx: Context): Promise<LaneReport> {
       return
     }
     const log = join(ctx.outDir, `${name}.log`)
-    const result = await run(bin, [...args, ...files], { cwd: ctx.root, log })
+    const result = await run(bin, [...args, ...fileArgs(files)], { cwd: ctx.root, log })
     writeFileSync(join(ctx.outDir, `${name}.sarif`), result.stdout)
     try {
       lane.findings.push(
@@ -927,7 +980,7 @@ function die(message: string): never {
   process.exit(2)
 }
 
-function changedLines(root: string, base: string): DiffMap {
+function changedLines(root: string, base: string, untracked: string[]): DiffMap {
   const patch = git(
     root,
     'diff',
@@ -941,10 +994,7 @@ function changedLines(root: string, base: string): DiffMap {
     base,
   )
   const diff = parseUnifiedDiff(patch)
-  for (const file of git(root, 'ls-files', '--others', '--exclude-standard', '-z')
-    .split('\0')
-    .filter(Boolean))
-    diff.set(file, { added: true, ranges: [WHOLE_FILE] })
+  for (const file of untracked) diff.set(file, { added: true, ranges: [WHOLE_FILE] })
   return diff
 }
 
@@ -1019,7 +1069,18 @@ async function main() {
   }
   const dirty = (gitOk(root, 'status', '--porcelain') ?? '') !== ''
   if (dirty) warnings.push('the tree has uncommitted changes: they are triaged, except for secrets')
-  const diff = base ? changedLines(root, base) : new Map<string, FileChange>()
+  const untracked = git(root, 'ls-files', '--others', '--exclude-standard', '-z')
+    .split('\0')
+    .filter(Boolean)
+  const diff = base ? changedLines(root, base, untracked) : new Map<string, FileChange>()
+  const ignoreFiles = ['.gitleaksignore', '.betterleaksignore'].filter(
+    (f) =>
+      existsSync(join(root, f)) || [...diff.keys()].some((d) => d.endsWith(`/${f}`) || d === f),
+  )
+  if (ignoreFiles.length > 0)
+    warnings.push(
+      `${ignoreFiles.join(' and ')} found in this checkout or the branch: triage does not apply it, but read what it would hide`,
+    )
   const selfChanged = [...diff.keys()].filter(
     (f) => f === 'scripts/triage.ts' || f.startsWith('scripts/triage/'),
   )
@@ -1034,7 +1095,7 @@ async function main() {
     : { entries: [], invalid: [] }
   warnings.push(...ignore.invalid)
 
-  const ctx: Context = { root, outDir, configDir, base, full, dirty, diff }
+  const ctx: Context = { root, outDir, configDir, base, full, dirty, diff, untracked }
   const header = full
     ? `triage --full: every file each lane covers; raw output in .triage/`
     : `triage: ${diff.size} changed file(s) since ${base!.slice(0, 10)} (merge base with ${baseRef}); raw output in .triage/`

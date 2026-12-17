@@ -58,15 +58,19 @@ rules:
           - pattern: Number(...)
           - pattern: Number.parseInt(...)
           - pattern: parseInt(...)
-      # A check made on the value: a pattern test, or a helper whose name says it validates.
+      # A check made on the value: a pattern test, a prefix check, or a helper whose name says it
+      # validates. Prefer a missed finding to flagging code that checks.
       - by-side-effect: true
         patterns:
           - pattern-either:
               - pattern: $RE.test($X)
+              # `resolved.startsWith(root + sep)`, the containment check without a helper.
+              - pattern: $X.startsWith(...)
+              # The value in any position: `isPathInside(root, target)` checks its second argument.
               - patterns:
                   - pattern-either:
-                      - pattern: $FN($X, ...)
-                      - pattern: $OBJ.$FN($X, ...)
+                      - pattern: $FN(..., $X, ...)
+                      - pattern: $OBJ.$FN(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $FN
                       regex: (?i).*(valid|safe|sanitiz|inside|within|contain|allowed|assert|ensure)

@@ -61,10 +61,11 @@ rules:
         patterns:
           - pattern-either:
               - pattern: $RE.test($X)
+              # The value in any position: `isPathInside(root, target)` checks its second argument.
               - patterns:
                   - pattern-either:
-                      - pattern: $FN($X, ...)
-                      - pattern: $OBJ.$FN($X, ...)
+                      - pattern: $FN(..., $X, ...)
+                      - pattern: $OBJ.$FN(..., $X, ...)
                   - metavariable-regex:
                       metavariable: $FN
                       regex: (?i).*(valid|safe|allowed|assert|ensure|blocked)

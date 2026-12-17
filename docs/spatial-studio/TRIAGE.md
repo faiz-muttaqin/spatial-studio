@@ -1,6 +1,6 @@
 # Pre-review triage
 
-`bun run triage` runs the static scanners installed on the machine and prints what they report on the lines the current branch changed, grouped by tool and severity, with `file:line`, the rule id and one line of message. It is for the reviewer (a person or an agent) of a large pull request: read the short list first, then the diff. It is advisory. It exits 0 whatever it finds, CI does not run it, and it changes no product code. A tool that is not installed is skipped with an install hint.
+`bun run triage` runs the static scanners installed on the machine and prints what they report on the lines the current branch changed, grouped by tool and severity, with `file:line`, the rule id and one line of message. It is for the reviewer (a person or an agent) of a large pull request: read the short list first, then the diff. It is advisory: findings, and a tool that fails, still end in exit 0, and CI does not run it. It exits 2 with a message only when it cannot work out the diff (no `origin/main`, no merge base, an unknown option), and 1 if the script itself breaks. It changes no product code. A tool that is not installed is skipped with an install hint.
 
 ```bash
 git fetch origin main
@@ -13,7 +13,7 @@ bun run triage
 - `--base <ref>`: measure against the merge base with `<ref>` instead of `origin/main`.
 - `--full`: run every lane on every file it covers and keep every finding (an audit, not a review; about 20 s here). The secrets lane still reads only the branch's commits.
 
-Raw output, one file per tool, and the combined list (`report.md`, `findings.json`) go to `.triage/`, which is gitignored and rewritten on every run. The rules and configs are read from beside the script, so a reviewer can triage another checkout (a PR checked out in a worktree, an older commit) with `bun <this checkout>/scripts/triage.ts --base <ref>` run from there. Install that checkout's dependencies first: knip needs `node_modules` and skips itself without it.
+Raw output, one file per tool, and the combined list (`report.md`, `findings.json`) go to `.triage/`, which is gitignored and rewritten on every run. The rules and configs are read from beside the script, so a reviewer can triage another checkout (a PR checked out in a worktree, an older commit) with `bun <this checkout>/scripts/triage.ts --base <ref>` run from there. Install that checkout's dependencies first: knip needs `node_modules` and skips itself without it, and it runs on Node, so `node` must be on `PATH`.
 
 Biome and its GritQL architecture plugins already cover lint and package boundaries in CI, so triage does not repeat them.
 
@@ -29,7 +29,7 @@ All lanes run side by side, each tool at a lowered priority (nice 10), so a run 
 | Dead code | knip | a source file or `package.json` under `apps/` or `packages/` changed | unused files the branch added, unused exports on added lines, unused dependencies on changed `package.json` lines, imports a shipped file's package does not list |
 | CI and Docker config | zizmor, hadolint | a workflow, action or Dockerfile changed | findings on changed lines |
 
-Changed lines are `git diff -U0 <merge base>`, so uncommitted work counts, plus untracked files. A finding is kept when any line it covers was added or changed. One with no line (an unused file) is kept only when the file is new. Uncommitted work is not read for secrets; commit it first.
+Changed lines are `git diff -U0 <merge base>`, so uncommitted work counts, plus untracked files. A finding is kept when any line it covers was added or changed. One with no line (an unused file) is kept only when the file is new. Opengrep's baseline scan reads only files git tracks, so untracked files get a second scan of their own, with every line new. Uncommitted work is not read for secrets; commit it first. Files are passed to tools after `--` and as `./path`, so a file named like an option is read as a file.
 
 ### Security rules
 
@@ -37,13 +37,13 @@ The rules live in `scripts/triage/opengrep/`, one YAML file per rule with a fixt
 
 | Rule | Severity | Reports |
 |---|---|---|
-| `self-guarded-route-without-guard` | high | a handler under `/api/scenes`, `/api/artifacts` or `/api/imports` (the prefixes `apps/editor/proxy.ts` leaves to the route) that never calls `guardSceneApiRequest` and is not the public read (`validatePublicReadRateLimit`) |
+| `self-guarded-route-without-guard` | high | a handler under `/api/scenes`, `/api/artifacts` or `/api/imports` (the prefixes `apps/editor/proxy.ts` leaves to the route) that never calls `guardSceneApiRequest`, directly or through one function of the same file it delegates to, and is not the public read (`validatePublicReadRateLimit`); a chain of two helpers is still reported |
 | `scene-api-guard-skips-auth` | medium | `guardSceneApiRequest(request, { skipAuth: true })`: the handler must check a credential of its own |
 | `self-host-gate-exemption` | medium | an edit to `OPEN_PATHS`, `OPEN_PREFIXES`, `SELF_GUARDED_API_PREFIXES` or the proxy matcher |
 | `shell-command-built-at-run-time` | high | `exec`/`execSync` of a computed string, `spawn`/`execFile` with `shell` and a computed command or arguments, `sh -c <computed>` through `child_process` or `Bun.spawn`, in `apps/` and `packages/` outside tests and scripts |
-| `request-input-to-filesystem-path` | high | taint from a route handler's request (body, query, headers, route params) or an MCP tool's input to an `fs` or `Bun.file` path; `basename`, number parsing, a regex test or a call named like a check (`isSafe…`, `validate…`, `…Inside`) ends it |
+| `request-input-to-filesystem-path` | high | taint from a route handler's request (body, query, headers, route params) or an MCP tool's input to an `fs` or `Bun.file` path; `basename`, number parsing, a regex test a `startsWith` prefix check, or a call named like a check with the value in any argument (`isPathInside(root, target)`, `isSafe…`, `validate…`) ends it |
 | `request-input-to-outgoing-request` | high | the same sources reaching the URL of `fetch` or `http(s).request`, including `new URL(input, base)`, which ignores the base for an absolute input; `encodeURIComponent` ends it |
-| `mcp-fetch-without-safe-fetch` | medium | plain `fetch` of a computed URL in `packages/mcp/src`, where `safeFetch` exists for agent-supplied URLs |
+| `mcp-fetch-without-safe-fetch` | low | plain `fetch` of a computed URL in `packages/mcp/src`, where `safeFetch` exists for agent-supplied URLs; low because it cannot see where the URL comes from |
 | `credential-in-log` | medium | `console.*` printing a secret env var, an `authorization` or cookie header, or a value named like a credential (`password`, `apiKey`, `accessToken`, …); `Boolean(token)` or `token.length` are not reported |
 
 Taint is followed within one file (Opengrep's `--taint-intrafile` follows calls between its functions; Semgrep CE stays inside one function). It never follows imports, and route handlers here hand their input to stores in other modules, so these two rules miss more than they catch. That is the intended trade: a direct path from a request to a sink is worth a look every time.
@@ -51,12 +51,13 @@ Taint is followed within one file (Opengrep's `--taint-intrafile` follows calls 
 ### Deliberately not reported
 
 - knip: unused exported types, duplicate exports, class and enum members, dev dependencies, binaries and unresolved imports. They are frequent in a monorepo whose packages publish types, they are what the type check already catches, or they cost nothing at run time. Unlisted imports in test files are dropped too, as tests resolve the root's dev dependencies. Unused exports under an unused `index` file are folded into that file's line: they look unused only because the index is.
-- hadolint `DL3008` (pin apt versions) under `docs/`, suppressed in `scripts/triage/ignore`: the benchmark images pin their base image and take current apt packages on purpose.
+- hadolint `DL3008` (pin apt versions) under `docs/spatial-studio/benchmarks/`, suppressed in `scripts/triage/ignore`: the benchmark images pin their base image and take current apt packages on purpose.
+- knip `unlisted-dependency` for `iwer` and `@iwer/devui` in `apps/editor/next.config.ts`, suppressed by name: they are Turbopack `resolveAlias` keys, not imports.
 - Community rule packs (`--config auto`, registry packs) are not used: on this codebase they would bury the list.
 
 ## Suppressions and trust
 
-Suppress a finding you have reviewed in `scripts/triage/ignore`, one per line, with a reason (an entry without one is reported and not applied):
+Suppress a finding you have reviewed in `scripts/triage/ignore`, one per line, with a reason (an entry without one is reported and not applied). A dependency finding can be suppressed for one dependency only, as `<rule>:<name>`:
 
 ```text
 <tool or lane or *> <rule or *> <path glob>[:<line>]  # <why this is not a problem>
@@ -64,7 +65,7 @@ Suppress a finding you have reviewed in `scripts/triage/ignore`, one per line, w
 
 Triage may run on a branch you do not trust yet, so a branch must not be able to quiet findings about itself:
 
-- the secrets lane always passes `scripts/triage/secrets.toml` (the tool's default rules plus one narrow allowlist: placeholder words such as `secret` as the whole value, in test files only), ignores a branch's `.gitleaks.toml`, `.betterleaksignore`/`.gitleaksignore` and inline `gitleaks:allow` comments, and never turns on Betterleaks' `--validation`, which would send found secrets to live APIs;
+- the secrets lane always passes `scripts/triage/secrets.toml` (the tool's default rules plus one narrow allowlist: placeholder words such as `secret` as the whole value, in test files only), ignores a branch's `.gitleaks.toml` and inline `gitleaks:allow` comments, and never turns on Betterleaks' `--validation`, which would send found secrets to live APIs. Both tools read a `.gitleaksignore` (and Betterleaks a `.betterleaksignore`) from the directory they scan whatever `--gitleaks-ignore-path` says, so the lane scans a bare clone that shares the repository's objects: the same commits, and no working tree for such a file to sit in. Triage also warns when either file is in the checkout or the branch;
 - zizmor runs with `--no-config`, so a branch's `zizmor.yml` is not read; an inline `# zizmor: ignore[...]` still applies, and it sits on the line it silences, in the diff;
 - triage prints a warning when the branch changes `scripts/triage.ts` or anything under `scripts/triage/`, the ignore file included.
 

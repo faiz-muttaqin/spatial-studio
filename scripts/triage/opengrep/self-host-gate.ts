@@ -2,9 +2,24 @@
 declare function guardSceneApiRequest(request: Request, opts?: object): Response | null
 declare function validatePublicReadRateLimit(request: Request): Response | null
 
+function unguarded(request: Request) {
+  return Response.json({ deleted: request.url })
+}
+
+async function guarded(request: Request) {
+  const guard = guardSceneApiRequest(request)
+  if (guard) return guard
+  return Response.json({ ok: true })
+}
+
 // ruleid: self-guarded-route-without-guard
 export async function DELETE(request: Request) {
-  return Response.json({ deleted: request.url })
+  return unguarded(request)
+}
+
+// ok: self-guarded-route-without-guard
+export async function HEAD(request: Request) {
+  return guarded(request)
 }
 
 // ok: self-guarded-route-without-guard

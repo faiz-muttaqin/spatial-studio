@@ -3,14 +3,17 @@
 rules:
   - id: mcp-fetch-without-safe-fetch
     languages: [typescript]
-    severity: WARNING
+    severity: INFO
     message: >-
-      The MCP server fetches a URL decided at run time with plain fetch. URLs reach this server
-      from agents; safeFetch (packages/mcp/src/lib/safe-fetch.ts) refuses private and loopback
-      addresses and pins the address it resolved. Use it, unless the URL is fixed configuration.
+      The MCP server fetches a URL decided at run time with plain fetch. Check where the URL comes
+      from: if an agent or a scene can supply it, use safeFetch (packages/mcp/src/lib/safe-fetch.ts),
+      which refuses private and loopback addresses and pins the address it resolved.
     metadata:
       cwe: "CWE-918: server-side request forgery"
-      why: The MCP package has no plain fetch of a computed URL today; safeFetch exists for this.
+      why: >-
+        The MCP package has no plain fetch of a computed URL today; safeFetch exists for this.
+        Low severity: the rule cannot see where the URL comes from, so some matches are fixed
+        configuration.
     paths:
       include:
         - /packages/mcp/src/

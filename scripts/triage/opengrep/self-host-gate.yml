@@ -52,6 +52,32 @@ rules:
           export async function $METHOD(...) { ... if (<... guardSceneApiRequest(...) ...>) $THEN; ... }
       - pattern-not: |
           export function $METHOD(...) { ... if (<... guardSceneApiRequest(...) ...>) $THEN; ... }
+      # Delegation to a function of the same file that calls the guard (`return handle(request)`),
+      # defined before or after the handler. One hop only: a chain of helpers is still reported.
+      - pattern-not-inside: |
+          function $H(...) { ... guardSceneApiRequest(...); ... }
+          ...
+          export function $METHOD(...) { ... $H(...); ... }
+      - pattern-not-inside: |
+          export function $METHOD(...) { ... $H(...); ... }
+          ...
+          function $H(...) { ... guardSceneApiRequest(...); ... }
+      - pattern-not-inside: |
+          function $H(...) { ... if (<... guardSceneApiRequest(...) ...>) $T; ... }
+          ...
+          export function $METHOD(...) { ... $H(...); ... }
+      - pattern-not-inside: |
+          export function $METHOD(...) { ... $H(...); ... }
+          ...
+          function $H(...) { ... if (<... guardSceneApiRequest(...) ...>) $T; ... }
+      - pattern-not-inside: |
+          const $H = (...) => { ... guardSceneApiRequest(...); ... }
+          ...
+          export function $METHOD(...) { ... $H(...); ... }
+      - pattern-not-inside: |
+          export function $METHOD(...) { ... $H(...); ... }
+          ...
+          const $H = (...) => { ... guardSceneApiRequest(...); ... }
 
   - id: scene-api-guard-skips-auth
     languages: [typescript]
