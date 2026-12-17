@@ -178,8 +178,11 @@ and the corpus check as evidence that it is intended.
 1. Merge order and timing of PR #33, PR #34 and the two implementation PRs: `main` deploys itself within
    about five minutes of a merge (see below).
 2. Which separating layout PR #34 builds (per-attempt uid on a shared root, or slot per worker); the
-   harness measured both, and the choice changes how PR #34 stages and cleans up.
+   harness measured both, and the choice changes how PR #34 stages and cleans up. **Decided
+   2026-12-17: slot per worker** (built in #59: `Dockerfile.import-worker` and the slot runner).
 3. Whether to run the gate against the real worker image once it exists (it must, before conversion).
+   **Decided 2026-12-17: yes, on the production VM, with the real worker image**
+   (`gate.mjs --import-worker-image`).
 
 ## What merging does to production
 

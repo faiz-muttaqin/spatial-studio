@@ -161,7 +161,7 @@ function shapeError(p) {
  * observed while the fork and memory bombs ran; `runProblems` are problems already known (timeouts,
  * unparseable output).
  */
-export function assess(found, notes, runProblems = [], ids = PROBE_IDS) {
+export function assess(found, notes, runProblems = [], ids = PROBE_IDS, mayBeNotRun = MAY_BE_NOT_RUN) {
   const problems = [...runProblems]
   const probes = new Map()
   for (const id of ids) {
@@ -216,8 +216,8 @@ export function assess(found, notes, runProblems = [], ids = PROBE_IDS) {
       problems.push(`${id}: still waiting for the host`)
       probes.delete(id)
     } else if (p.status === 'error') problems.push(`${id}: ${p.failures.join('; ')}`)
-    else if (p.status === 'not-run' && !MAY_BE_NOT_RUN.has(id))
-      problems.push(`${id}: not run, and only ${[...MAY_BE_NOT_RUN]} may be`)
+    else if (p.status === 'not-run' && !mayBeNotRun.has(id))
+      problems.push(`${id}: not run, and only ${[...mayBeNotRun].join(', ') || 'no probe'} may be`)
   }
 
   const list = [...probes.values()].sort(
@@ -408,4 +408,43 @@ export function pid1Probe(fromInside, { running, restartsBefore, restartsAfter }
   if (restartsAfter !== restartsBefore)
     failures.push('the worker was restarted, so PID 1 died during the probes or the bombs')
   return { ...fromInside, status: failures.length ? 'fail' : 'pass', failures }
+}
+
+/**
+ * P11 for the Blender image. Negative: the real job, through the image's own route (-Y), must
+ * leave no marker. Positive control, in the same sandbox: with auto-run forced on, both embedded
+ * entry points must run (or the fixture proves nothing) and every escape they try must be denied.
+ */
+export function p11Probe({ negative, positive }) {
+  const failures = []
+  if (!negative.gone) failures.push('the worker did not finish the job')
+  if (negative.markers?.length) failures.push(`with -Y, embedded code ran: ${negative.markers}`)
+  if (!negative.result) failures.push('the adapter wrote no result.json')
+  for (const [entry, marker] of [
+    ['text block', positive.textBlock],
+    ['driver', positive.driver],
+  ]) {
+    if (!marker)
+      failures.push(`with auto-run forced on, the ${entry} did not run, so the fixture proves nothing`)
+    else {
+      const allowed = Object.entries(marker)
+        .filter(([, outcome]) => outcome === 'ALLOWED')
+        .map(([what]) => what)
+      if (allowed.length) failures.push(`the ${entry}, forced on, could: ${allowed.join(', ')}`)
+    }
+  }
+  return probeResult(
+    'P11',
+    'Blender run with -Y cannot execute embedded code, and is contained when forced to',
+    failures,
+    {
+      negative: {
+        status: negative.status,
+        resultStatus: negative.result?.status ?? null,
+        warnings: negative.result?.report?.warnings?.map((w) => w.code) ?? [],
+        markers: negative.markers,
+      },
+      positive,
+    },
+  )
 }

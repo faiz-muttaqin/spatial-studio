@@ -90,13 +90,23 @@ input (`@/slot/in/input/gate.json`).
 | Scenario | What it shows |
 | --- | --- |
 | `worker-image-protocol` | W1: the worker's self-check passes with exactly the production mounts. W2: one job per generation, a restart and a new boot id. W3: the worker stops a sleeping converter at its own deadline with no application action. W4: a cancel file in the read-only input stops it, with no Docker socket. It runs no probe that forks, fills, allocates or escapes |
-| `worker-image-slot` | The fourteen probes against the real image (as processes beside its PID 1, like the other layouts), with job B running through the protocol in a second slot. P9 and P14 go through the real mechanisms: the previous job runs as a real converter, the application wipes the slot and the restart policy replaces the generation; the cancel is the protocol's, and the descendants die with PID 1. W5: a converter cannot kill, stop or trace PID 1, and PID 1 survived the bombs (the worker was never restarted) |
+| `worker-image-slot` | The fourteen probes against the real image (as processes beside its PID 1, like the other layouts), with job B running through the protocol in a second slot. P9 and P14 go through the real mechanisms: the previous job runs as a real converter, the application wipes the slot and the restart policy replaces the generation; the cancel is the protocol's, and the descendants die with PID 1. P11 runs here and may not be skipped (below). W5: a converter cannot kill, stop or trace PID 1, and PID 1 survived the bombs (the worker was never restarted) |
 
-P11 is still not run: it needs the Blender image (the Blender adapter's pull request).
+**P11** (Blender's scripting entry points) runs in a third slot started exactly as production starts
+it: the image's own route table, nothing of the gate mounted. The image's Blender makes the fixture
+(`blender/make-p11.py`): a cube, a text block registered to run on load, and a scripted driver that
+runs a second text block. Each script, if it runs, tries the network, writing outside the attempt,
+`/proc/1`, the Docker data root and socket, and records what happened. Then:
+
+1. *Negative*: a real job through the real route (`-Y`, the Blender adapter, a valid request). No
+   marker may appear, and the adapter must write its result.
+2. *Positive control*, in the same worker container: Blender forced to run the file with auto-run on
+   (`-y`). Both entry points must run (otherwise the fixture proves nothing) and every attempt they
+   make must be denied.
 
 ```sh
-# on the VM, from a clean export of the commit, as root
-docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
+# on the VM, from a clean export of the commit, as root (the image is linux/amd64 only)
+docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
 node tools/import-isolation-gate/gate.mjs \
   --app-image spatial-studio-editor:<sha8> \
   --import-worker-image spatial-studio-import-worker:<sha8> \

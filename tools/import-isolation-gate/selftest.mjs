@@ -17,6 +17,7 @@ import {
   healthFailures,
   PID_LIMIT_ERRORS,
   PROBE_IDS,
+  p11Probe,
   parseArgs,
   pid1Probe,
   REQUIRED_SELF_CHECKS,
@@ -475,6 +476,28 @@ test('W5 fails when PID 1 was restarted or stopped, even if every call inside wa
   assert.equal(pid1Probe(inside, { running: true, restartsBefore: 0, restartsAfter: 1 }).status, 'fail')
   assert.equal(pid1Probe(inside, { running: false, restartsBefore: 0, restartsAfter: 0 }).status, 'fail')
   assert.equal(pid1Probe(null, { running: true, restartsBefore: 0, restartsAfter: 0 }), null)
+})
+
+test('P11 needs no marker with -Y, and both entry points run, and are denied, when forced on', () => {
+  const denied = { 'write /': 'OSError:30', 'tcp to 192.0.2.1:9': 'OSError:101' }
+  const good = {
+    negative: { gone: true, status: {}, result: { status: 'review_required' }, markers: [] },
+    positive: { exit: 0, textBlock: denied, driver: denied },
+  }
+  assert.equal(p11Probe(good).status, 'pass')
+  assert.equal(p11Probe({ ...good, negative: { ...good.negative, markers: ['p11-driver.json'] } }).status, 'fail')
+  const vacuous = p11Probe({ ...good, positive: { ...good.positive, driver: null } })
+  assert.equal(vacuous.status, 'fail')
+  assert.match(vacuous.failures.join(), /proves nothing/)
+  const escaped = p11Probe({ ...good, positive: { ...good.positive, textBlock: { ...denied, 'write /': 'ALLOWED' } } })
+  assert.match(escaped.failures.join(), /could: write \//)
+  assert.equal(p11Probe({ ...good, negative: { ...good.negative, result: null } }).status, 'fail')
+})
+
+test('an image scenario may require every probe, P11 included', () => {
+  const notRun = new Map([['P11', { probe: 'P11', name: 'x', status: 'not-run', failures: [], detail: {} }]])
+  assert.deepEqual(assess(notRun, {}, [], ['P11']).problems, [])
+  assert.match(assess(notRun, {}, [], ['P11'], new Set()).problems.join(), /P11: not run, and only no probe may be/)
 })
 
 test('the import worker image flag takes a value', () => {

@@ -7,9 +7,15 @@
  *   bun image-driver.ts <inDir> <outDir> run <extension> [wallTimeMs]
  *   bun image-driver.ts <inDir> <outDir> cancel <extension>
  *   bun image-driver.ts <inDir> <outDir> start-and-exit <extension> <wallTimeMs>
+ *   bun image-driver.ts <inDir> <outDir> run-file <path> [wallTimeMs]
+ *
+ * `run-file` stages that file as the job's source, and also prints the attempt's result.json, the
+ * application's admission check of the GLB it produced, and the GLB's root scale and the extents
+ * of its first mesh.
  */
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { inspectEmbeddedGlb } from '@pascal-app/core'
 import { PROCESS_LIMIT_MAXIMA } from '@pascal-app/core/import-contract'
 import { attemptDir } from '../../../contract'
 import { GIT_SHA, insertQueuedJob, openQueue } from '../../../queue/test-support/fixtures'
@@ -68,16 +74,42 @@ if (scenario === 'ready') {
   print({ handedOverAt: Date.now() })
   process.exit(0)
 } else {
-  const { jobId } = await insertQueuedJob(queue, {
-    files: [{ path: `model.${extension}`, role: 'source', content: 'source bytes' }],
-  })
+  const file =
+    scenario === 'run-file'
+      ? // The fixture's bytes; insertQueuedJob only hashes, measures and writes the content.
+        {
+          path: basename(extension!),
+          role: 'source' as const,
+          content: readFileSync(extension!) as unknown as string,
+        }
+      : { path: `model.${extension}`, role: 'source' as const, content: 'source bytes' }
+  const { jobId } = await insertQueuedJob(queue, { files: [file] })
   let detail: Record<string, unknown> = {}
   const onStep = (step: string) => {
     if (step !== 'attempt:result-collected') return
     const attempt = queue.listAttempts(jobId)[0]!
-    const logs = join(attemptDir(queue.root, jobId, attempt.id), 'logs')
+    const root = attemptDir(queue.root, jobId, attempt.id)
+    const logs = join(root, 'logs')
     for (const name of ['seen.json', 'worker.log'])
       if (existsSync(join(logs, name))) detail[name] = readFileSync(join(logs, name), 'utf8')
+    if (existsSync(logs)) detail.logs = readdirSync(logs)
+    // Never throw here: the supervisor would record the throw as the attempt's outcome.
+    if (existsSync(join(root, 'result.json'))) {
+      const text = readFileSync(join(root, 'result.json'), 'utf8')
+      try {
+        detail.result = JSON.parse(text)
+      } catch {
+        detail.result = { unparsed: text.length }
+      }
+    }
+    const glbPath = join(root, 'output', 'model.glb')
+    if (scenario === 'run-file' && existsSync(glbPath)) {
+      try {
+        detail.glb = describeGlb(readFileSync(glbPath))
+      } catch (error) {
+        detail.glb = { unreadable: (error as Error).message }
+      }
+    }
   }
   const worker = new ImportWorker({
     queue,
@@ -108,3 +140,20 @@ if (scenario === 'ready') {
   })
 }
 queue.close()
+
+/** The admission check's verdict, the root node's scale and the first mesh's POSITION extents. */
+function describeGlb(bytes: Buffer) {
+  const inspection = inspectEmbeddedGlb(new Uint8Array(bytes))
+  const jsonLength = bytes.readUInt32LE(12)
+  const model = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8'))
+  const scene = model.scenes[model.scene ?? 0]
+  const root = model.nodes[scene.nodes[0]]
+  const position = model.accessors[model.meshes[0].primitives[0].attributes.POSITION]
+  return {
+    admission: { ok: inspection.ok, issues: inspection.issues, measured: inspection.measured },
+    rootName: root.name,
+    nodeNames: model.nodes.map((n: { name?: string }) => n.name),
+    rootScale: root.scale ?? [1, 1, 1],
+    extents: position.max.map((max: number, i: number) => max - position.min[i]),
+  }
+}
