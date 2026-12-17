@@ -1,8 +1,9 @@
 # Model import: scope of the first implementation PRs
 
-Status: owner direction received 2026-12-17; step 0 built and run, PR 1 in progress. Both are
-developed in parallel as small PRs and **neither is merged or deployed without the owner's
-approval**. The decision is in [MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md),
+Status: owner direction received 2026-12-17. Step 0 is PR #36 (harness review findings being fixed;
+the recorded result predates them). Step 1 meets its acceptance below, including the loader
+allocation gate, in its own PR. On 2026-12-17 the owner moved the work to implementation in small
+PRs, each with an independent review and green CI before merging. The decision is in [MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md),
 the types and budgets in [MODEL-IMPORT-CONVERTER-CONTRACT.md](MODEL-IMPORT-CONVERTER-CONTRACT.md), and
 the lifecycle in PR #34's [independent review](https://github.com/faiz-muttaqin/spatial-studio/pull/34).
 
@@ -22,8 +23,8 @@ the lifecycle in PR #34's [independent review](https://github.com/faiz-muttaqin/
 
 | Step | What | Status |
 | --- | --- | --- |
-| **0. Isolation gate harness** (tooling and a recorded result, no product code) | `tools/import-isolation-gate/`: fourteen probes run from inside disposable containers that carry the production service's security options, two negative controls that must fail and two candidate layouts | Built and run on this VM; layouts that separate jobs pass every probe that can run; P11 not run ([README](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/README.md)) |
-| **1. Contract and admission** (this document) | Contract schemas plus a hardened, tested GLB admission check | In progress, parallel to step 0 |
+| **0. Isolation gate harness** (tooling and a recorded result, no product code) | `tools/import-isolation-gate/`: fourteen probes run from inside disposable containers that carry the production service's security options, two negative controls that must fail and two candidate layouts | Merged (PR #36) after its review fixes; three runs of the fixed harness on the production VM gave identical verdicts: layouts that separate jobs pass every probe that can run; P11 not run |
+| **1. Contract and admission** (this document) | Contract schemas plus a hardened, tested GLB admission check | Meets the acceptance below, including the loader allocation gate |
 | 2. Streaming data plane | PR #34's phase B: native `PUT`, scoped capabilities, early auth, proxy exclusion | Gated by PR #34's streaming gate |
 | 3+. Worker, queue, adapters, review and publish | As in the decision's §5 | **Gated by the isolation gate being passed again on the real worker image, with P11** |
 
@@ -123,7 +124,8 @@ and the corpus check as evidence that it is intended.
 ### Acceptance
 
 - `bun run check`, `bun run check-types` and the new tests pass; the existing
-  `workspace-items.test.ts` passes unchanged.
+  `workspace-items.test.ts` passes. (Implemented with one change: its upload fixture became a
+  non-Draco catalog model, because Draco is now refused for new files.)
 - Every new rejection corresponds to a named finding, with its fixture.
 - Decoded accessor bytes are computed from accessor and attribute sizes as contract §5.2.1 says, and
   a test with morph targets, skinning and additional attributes fails against the old per-vertex
@@ -132,11 +134,23 @@ and the corpus check as evidence that it is intended.
   Bound animation channel count and account for normalized outputs expanded to `Float32Array`,
   including repeated channels referencing one accessor. Add actual-loader tests for the 8-byte
   normalized rotation output producing a 32-byte array, repeated channels, sparse and interleaved
-  data, and budget boundary/overflow cases; see contract §5.2.1. The in-progress branch `5d8dd585`
-  does not yet meet this gate.
+  data, and budget boundary/overflow cases; see contract §5.2.1. **Met:** two ceilings were added,
+  animation channels (twice the node ceiling) and loader array bytes (the decoded-accessor ceilings,
+  applied to the larger figure). `workspace-glb.loader.test.ts` loads nine cases with Three.js
+  0.187.0's `GLTFLoader` and checks the figure is never below what the result holds; the declared
+  figure alone fails seven of them. Meeting the gate found a larger gap than the animation one: the
+  loader copies every `bufferView` whole, so one-element accessors over shared large views load to
+  thousands of times their declared size. The built-in catalog (145 models) peaks at 1.58 MiB on the
+  new figure against 64 MiB, and the loader gate changes no catalog verdict. (98 of the 145 are
+  Draco-compressed, so they would be refused as new uploads; the shipped catalog is not re-validated.)
+  The PR's independent review then found four files that passed while the loader built far more
+  (extensions and keys the schema does not model, and scenes), and a second review found the same
+  class in the objects built from JSON (instance clones, track fan-out, cameras); contract §5.2.1
+  lists the rules added for both.
 - Draco, meshopt and KTX2 are rejected for new files in every position and accepted nowhere; a saved
   Draco item still reads.
-- No file outside `packages/core` changes except the single export line and test fixtures.
+- No file outside `packages/core` changes except the single export line, test fixtures and these
+  documents.
 - CI green on the PR; the diff is small enough to review in one sitting.
 - Rollback is a plain revert: there is no data change.
 
