@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
+import { crc32 } from '@pascal-app/core/capture'
 import { BrushExportError, exportBrushDataset } from './brush-dataset-export'
-import { crc32 } from './zip-store'
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))

@@ -76,6 +76,12 @@ export const DepthKeyframeSchema = z.object({
   depth: CaptureArtifactPointerSchema,
   /** Optional uint8 confidence, same layout. */
   confidence: CaptureArtifactPointerSchema.nullable(),
+  /**
+   * v1.5: what the provider says the depth is. `raw` is the sensor's own reading (ARCore raw
+   * depth); `smoothed` was filtered or filled by the platform (ARCore automatic depth). Absent
+   * means unknown.
+   */
+  kind: z.enum(['raw', 'smoothed']).optional(),
 })
 
 export const DepthKeyframeIndexSchema = z

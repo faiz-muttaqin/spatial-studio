@@ -1,0 +1,94 @@
+# Scan reconstruction: a posed RGB-D capture to a textured GLB
+
+Status: 2026-12-17, first slice in progress. Goal: a room captured on Android becomes a textured GLB on
+the server, which loads as the scan's reference layer, and an agent rebuilds the editable scene
+against it. Measured basis: PR #55
+(`RECONSTRUCTION-BENCHMARK-RESULTS.md` on its branch): Open3D TSDF fusion of posed RGB-D keyframes, no
+model and no GPU, about 11 s per room on the production VM, aligned with the capture to a median of
+1.5 mm. Out of scope: PromptDA, GPU engines, pose refinement.
+
+The slice reuses what exists: the capture artifacts already on the server, the model import job and
+staging path, the isolated slot worker, admission, review and publication into the workspace library,
+and the scan node's model layer. It adds no service, queue or database.
+
+## Audit: what a capture stores on the server
+
+Every artifact, the capture manifest included, is content-addressed in `<db>.artifacts/<sha256>` on the
+data volume (`PUT /api/artifacts/{sha256}`, hash checked on write). A project shows a capture through a
+`scan` node whose `captureSession.manifestUrl` is `/api/artifacts/<manifest sha256>`. What the Android
+companion writes (`ScanBundle.kt`, contract v2, [CAPTURE_CONTRACT.md](CAPTURE_CONTRACT.md)):
+
+| What | Where | TSDF needs it |
+| --- | --- | --- |
+| RGB keyframes: JPEG, unrotated, long edge at most 1920 px, quality 90 | `rgb-keyframes` index artifact, one `image/jpeg` artifact each | Yes, for texture |
+| Intrinsics per keyframe, scaled to the stored image | the `rgb-keyframes` index | Yes |
+| Pose per keyframe: ARCore camera-to-world, column-major, OpenGL camera axes, plus `trackingState` | the `rgb-keyframes` index; frame `world` (`arcore-world`) | Yes, kept as given |
+| Depth per keyframe: uint16 little-endian millimetres and uint8 confidence, with intrinsics scaled to the depth image | `depth-keyframes` index, two `application/octet-stream` artifacts each | Yes |
+| Whether depth is raw or smoothed (`kind`) | each `depth-keyframes` entry | Yes, for provenance |
+| Tracking segments | `device-motion`, inline trajectory with a `segment` per sample | Yes, frames of different segments are not one map |
+| Planes: `horizontal-up` (floor, tables), `horizontal-down` (ceiling), `vertical`, with pose, extent and polygon | `plane-set` artifact | No; the room proposal uses them |
+| Ceiling heights the person marked | `boundary-marks` (`height.source: ceiling-plane` or `typed`) | No |
+| Device manufacturer and model | `metadata.device` | For a per-device depth factor, later |
+| Feature points, sensors, light estimate | their streams | No |
+
+### What was missing for TSDF fusion
+
+1. **One input.** A capture is two to three artifacts per keyframe spread over the store, while an
+   import job takes at most 64 files and 16 MiB (`IMPORT_LIMITS`, unchanged). The fix is a capture
+   bundle (below): one file, with as many keyframes as fit, chosen evenly along the scan.
+2. **Depth provenance in the contract.** The companion writes `kind: raw | smoothed` on every depth
+   entry, but the contract and core's `DepthKeyframeSchema` did not list it. Added as contract v1.5,
+   optional, so old bundles stay valid.
+3. **A depth range factor.** Neither the capture nor anything else carries one: #55 fitted the iPad's
+   (1.0174), and no Android device has been measured. It is an input of the reconstruction, recorded
+   with the result; without one, depth is used as recorded.
+4. **A runtime.** The worker image has no Python, Open3D or route for captures.
+5. **Alignment.** #55 found the mesh 22 cm off when its GLB is re-centred and attached at the origin. The
+   GLB must stay in the capture's world frame, so the scan node's own transform places it.
+
+**Floor and ceiling planes need no change.** The companion configures ARCore with
+`HORIZONTAL_AND_VERTICAL` plane finding and writes downward-facing planes as `horizontal-down`; the
+first device scan ([DEVICE_TESTS.md](DEVICE_TESTS.md), 2026-11-25) recorded 15 upward and 5 downward
+planes, the largest ceiling plane 19.1 m². `propose_room_from_scan` already reads both from the
+`plane-set`. #55's finding (the unmodified room proposal got 24 of 24 synthetic rectangular rooms right
+with the floor plane and none without, and L-shaped rooms need the ceiling plane as well) is met by
+captures as they are. Not yet shown: how often ARCore finds the ceiling in rooms with plain
+ceilings; that needs more device scans.
+
+## The capture bundle
+
+The source file of a reconstruction job, built on the server from a stored capture
+(`packCaptureBundle`, `@pascal-app/core/capture`): a stored zip, extension `.scanbundle`, holding
+
+| Entry | What |
+| --- | --- |
+| `bundle.json` | `{ format: "spatial-studio-capture-bundle", version: 1, captureManifestSha256, sessionId, keyframes, keyframesListed, keyframesUsable, depthRangeFactor }` (`CaptureBundleManifestSchema`) |
+| `manifest.json` | The capture manifest, byte for byte as stored, so its hash is the scan node's manifest hash |
+| `artifacts/<sha256>` | The `rgb-keyframes` and `depth-keyframes` indexes (and `device-motion` when it is an artifact), and the image, depth and confidence of every keyframe in `keyframes`, byte for byte |
+
+- A keyframe is usable when it is tracked, has a pose and intrinsics, has a depth entry, and its
+  artifacts are in the store. The others are listed with the reason (`not-tracking`, `no-pose`,
+  `no-intrinsics`, `no-depth`, `artifact-missing`), never dropped silently.
+- Of the usable keyframes, the largest number that fits the byte limit (and an optional maximum) is
+  taken evenly along the scan, first and last included. How many were left out for size is reported.
+- Nothing is rewritten: the stored indexes keep listing every keyframe, and `bundle.json` says which
+  ones the bundle carries. The adapter checks every artifact against its name before reading it.
+- The same capture and options give the same archive, byte for byte.
+
+## Slices
+
+1. This note, contract v1.5 (depth `kind`) and the capture bundle.
+2. A reconstruction route in the existing isolated worker: Open3D in its own builder stage, a
+   fixed-argv adapter, the bundle as its input through the existing job and staging path, the GLB
+   through the existing admission, review and publication. Needs the isolation gate on the VM.
+3. MCP tools to start the reconstruction of a stored capture and attach the published result as the
+   scan's model layer.
+
+## What a real Android capture still has to show
+
+- Real ARCore depth through the whole path. Everything here used synthetic or public data, and #55's
+  ARCore figures come from a noise model.
+- Whether ARCore depth has a fixed range factor per device model (frames of a wall at taped distances).
+- Pose drift over a room, and keyframes from more than one tracking segment.
+- The size of a real capture against the 16 MiB job limit: how many keyframes fit, and whether that is
+  enough for complete walls.

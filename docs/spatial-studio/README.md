@@ -21,6 +21,7 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 - [OBJECTS.md](OBJECTS.md) tracks the workspace item library, import formats and movement experiments.
 - [ASSET-IMPORT-LIFECYCLE.md](ASSET-IMPORT-LIFECYCLE.md): proposed in-app upload, conversion queue, file management and retention research.
 - [INTERIOR_REALISM.md](INTERIOR_REALISM.md): showcase room test, what breaks realism, and development opportunities.
+- [RECONSTRUCTION.md](RECONSTRUCTION.md): what a capture stores, the capture bundle, and a posed RGB-D capture to a textured GLB on the server.
 - [STATUS.md](STATUS.md): handoff and next task.
 
 Before pushing, run `git fetch origin main`, then `bun run verify`. It mirrors the jobs of `.github/workflows/ci.yml` plus the MCP Node smoke from `mcp-ci.yml`, side by side, and stops at the first failure with the failing lane's log tail. It does not mirror `android.yml`, `docker.yml` or `mcp-registry.yml`. It measures the changed files against `origin/main`, so fetch it first; it warns when the branch is behind it or the tree has uncommitted changes, because CI tests the merge result of what is pushed.
