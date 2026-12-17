@@ -215,6 +215,13 @@ describe('route table', () => {
     for (const path of [route.argv[1], route.env.IMPORT_ACADRUST_CLI])
       expect(dockerfile).toContain(` ${path}\n`)
   })
+
+  test('the image builds acadrust-import only; acadrust-extract runs on an agent machine', () => {
+    expect(dockerfile).toContain(
+      'cargo build --release --locked --offline -j 2 --bin acadrust-import\n',
+    )
+    expect(dockerfile).not.toContain('acadrust-extract')
+  })
 })
 
 describe('shared numbers match core', () => {

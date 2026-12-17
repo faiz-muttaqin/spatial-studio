@@ -40,3 +40,23 @@ coverage.dxf (1,320 bytes)
   tile), 8 triangles, units inches; coverage: the table insert and the 3DFACE in the output, the
   title insert, the line and the text expected non-visual, the 2D solid reported dropped (an unlit
   fill).
+
+plan-2d.dxf (5,010 bytes)
+  A DXF (text, AC1015 / R2000, $INSUNITS 5 = centimetres) written by hand for acadrust-extract: a
+  synthetic 8 x 6 m flat, drawn as a 2D plan with no 3D entity. TABLES: layers 0, WALL, DOOR,
+  WINDOW, ROOM, DIM, FURN (frozen), GRID (off) and UNUSED (no entity). BLOCKS: DOOR (a 90 cm leaf
+  line and its swing arc, on layer 0), WIN (a closed frame polyline and a glass line) and ROOMTAG
+  (a circle and a NAME attribute definition). ENTITIES:
+  - WALL: the outside walls as an outer and an inner closed LWPOLYLINE (20 cm apart); a 10 cm
+    partition at x = 400 cm as six LINEs, with a 90 cm door gap from y = 250 to 340 cm; a round
+    column as a closed LWPOLYLINE of two half-circle bulges (centre 600, 300, radius 15); and an
+    ARC stored mirrored (extrusion 0, 0, -1), on the plan centre 700, 100, from 90 to 180 degrees.
+  - DOOR: two INSERTs of DOOR, one turned 90 degrees in the partition gap, one mirrored (x scale
+    -1) at the entrance. WINDOW: two INSERTs of WIN, one turned 180 degrees.
+  - ROOM: a centred TEXT "Living", a two-line MTEXT "Bedroom" / "En-suite" and an INSERT of
+    ROOMTAG with the attribute NAME = "Kitchen".
+  - DIM: a linear DIMENSION of the 800 cm width.
+  - FURN: a CIRCLE and a 2D SOLID. GRID: one LINE. Paper space (Layout1): a TEXT "Sheet A1".
+  It was written with a short script and read back with acadrust-extract; tests/extract.rs holds
+  what each option prints for it. Through the import worker it ends converter_output_invalid, as
+  a drawing with no 3D faces does.

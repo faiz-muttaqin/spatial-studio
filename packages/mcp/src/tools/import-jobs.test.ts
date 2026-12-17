@@ -10,6 +10,11 @@ import {
 } from '@modelcontextprotocol/client'
 import { createSessionBridge } from '../bridge/session-scene'
 import { IMPORT_LIMITS, importsRoot, sourcePath, transitionJob } from '../imports/contract'
+import {
+  ACADRUST_EXTRACT_INSTALL,
+  FLAT_DRAWING_NEXT,
+  NO_3D_FACES_DETAIL,
+} from '../imports/flat-drawing'
 import { ImportQueue } from '../imports/queue'
 import { GIT_SHA, insertQueuedJob } from '../imports/queue/test-support/fixtures'
 import { cannedRunner, MODEL_BYTES } from '../imports/queue/test-support/runners'
@@ -468,6 +473,37 @@ describe('get_import_job', () => {
     expect(shown.detail.length).toBeLessThanOrEqual(300)
     expect(read.text).not.toContain('/data/')
     expect(read.text).not.toContain('Users')
+  })
+
+  test('a drawing that failed for want of 3D faces is told how to model it from its plan', async () => {
+    const store = await openStore()
+    const client = await connect({ store: async () => store })
+    const fail = async (path: string, detail: string) => {
+      const { job } = (
+        await call(client, 'create_import_job', { files: [{ path, role: 'primary', bytes: 10 }] })
+      ).value
+      transitionJob(await inspect(), job.id, 'uploading', 'failed', Date.now(), {
+        errorCode: 'converter_output_invalid',
+        errorDetail: detail,
+      })
+      return (await call(client, 'get_import_job', { jobId: job.id })).value
+    }
+    const sentence = `${NO_3D_FACES_DETAIL} (solids, regions, bodies, surfaces, meshes and 3D faces in model space)`
+    const flat = await fail('plans/ground floor.dwg', sentence)
+    expect(flat.job.error).toEqual({ code: 'converter_output_invalid', detail: sentence })
+    expect(flat.next).toBe(FLAT_DRAWING_NEXT)
+    expect(flat.next).toContain(ACADRUST_EXTRACT_INSTALL)
+    for (const name of ['create_story_shell', 'add_wall', 'add_door', 'add_window', 'apply_patch'])
+      expect(flat.next).toContain(`\`${name}\``)
+
+    const other = await fail('plans/ground floor.dwg', 'result.json lists an output path twice')
+    expect(other.next).toBe('`error.code` says why. To import the files again, declare a new job.')
+    expect((await fail('house.blend', sentence)).next).not.toBe(FLAT_DRAWING_NEXT)
+
+    const { tools } = await client.listTools()
+    const described = (name: string) => tools.find((tool) => tool.name === name)?.description ?? ''
+    expect(described('create_import_job')).toContain(ACADRUST_EXTRACT_INSTALL)
+    expect(described('get_import_job')).toContain('acadrust-extract')
   })
 
   test('reads a job the editor declared, and answers not_found for any other id', async () => {

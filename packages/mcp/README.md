@@ -147,7 +147,11 @@ bytes pass through it.
   exits non-zero. The capability is in the command's arguments, so local `ps` and shell history
   can show it until it is used or expires.
 - `get_import_job` reads the job, never a capability or a disk path; an error's detail has any
-  absolute path masked and is cut at 300 characters.
+  absolute path masked and is cut at 300 characters. A DWG or DXF with no 3D faces (a 2D plan)
+  ends `failed`, `converter_output_invalid`, and `next` then gives the steps to model it from its
+  plan with `acadrust-extract` on the agent's machine
+  ([tools/import-worker/acadrust](../../tools/import-worker/acadrust/README.md)); the editor's
+  `GET /api/imports/<job>` answers the same `next`.
 - `cancel_import_job` cancels a job while it is `uploading` or `validating`. From `queued` on the
   job is the import worker's and cannot be cancelled here.
 - `reissue_import_upload` replaces the capability of a file whose body failed.
