@@ -17,7 +17,7 @@ import {
 } from '../storage'
 import { builtInCatalog } from '../tools/asset-catalog'
 import { headlessSceneViews } from '../tools/headless-scene-views'
-import { importStoreOpener } from '../tools/import-store'
+import { importStoreOpener, mcpImportPrincipal } from '../tools/import-store'
 import { localGeometryScripts } from '../tools/local-geometry-scripts'
 import { connectHttp } from '../transports/http'
 import { connectStdio } from '../transports/stdio'
@@ -101,12 +101,10 @@ async function main(): Promise<void> {
   // The editor's import jobs, on the same database; the editor receives the files and sweeps.
   const imports = {
     store: importStoreOpener({ env: process.env, sweepIntervalMs: 0 }),
-    // A caller holding the HTTP bearer token is a token client, as with the Scene API token; over
-    // stdio, or a loopback server without a token, it is the local operator, recorded as admin.
-    principal:
-      values.http && (values['auth-token'] ?? process.env.PASCAL_MCP_HTTP_TOKEN)
-        ? ('scene-token' as const)
-        : ('admin' as const),
+    principal: mcpImportPrincipal({
+      http: values.http === true,
+      authToken: values['auth-token'] ?? process.env.PASCAL_MCP_HTTP_TOKEN,
+    }),
   }
   const createServer = () => {
     const bridge = createSessionBridge(sceneJson)

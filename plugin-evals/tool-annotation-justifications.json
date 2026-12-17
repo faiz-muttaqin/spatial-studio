@@ -651,7 +651,7 @@
         "openWorldHint": false
       },
       "justifications": {
-        "readOnlyHint": "Returns one import job's state and file metadata without changing it.",
+        "readOnlyHint": "Returns one import job's state and file metadata without changing it; only the first import call in a process opens the store, which runs the store's guarded crash recovery, as the editor does when it opens.",
         "destructiveHint": "A read-only lookup has no destructive effect.",
         "openWorldHint": "It reads the host's own import database without accessing the public internet."
       }

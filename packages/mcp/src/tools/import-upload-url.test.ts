@@ -38,15 +38,18 @@ describe('the editor address an upload goes to', () => {
     expect(editorAddress({}, request({ host: 'studio.example.com' }))).toBe(
       'https://studio.example.com',
     )
-    expect(editorAddress({}, request({ host: 'studio.example.com:8443' }))).toBe(
-      'https://studio.example.com:8443',
-    )
+    // A forwarded scheme a caller can set never makes the address cleartext.
     expect(
       editorAddress({}, request({ host: 'studio.lan.example', 'x-forwarded-proto': 'http' })),
-    ).toBe('http://studio.lan.example')
+    ).toBe('https://studio.lan.example')
     // This server's own address (a direct connection, an SSH tunnel, a container name), or a
     // name no site has.
     for (const host of [
+      // A port: this server's own listener reached directly (Nginx's `$host` carries none).
+      'studio.example.com:8443',
+      'box.tailnet.ts.net:3917',
+      'host.docker.internal:3000',
+      'foo.local:3917',
       'localhost:4311',
       '127.0.0.1:4311',
       '[::1]:4311',
@@ -84,6 +87,9 @@ describe('the upload command', () => {
       '-sS',
       '-g',
       '--fail-with-body',
+      '-L',
+      '--max-redirs',
+      '0',
       '--upload-file',
       "./models/it's [1] {a,b}.ifc",
       '-H',
@@ -94,8 +100,9 @@ describe('the upload command', () => {
 
   test('takes the editor address from EDITOR_URL when this server does not know it', () => {
     expect(uploadUrl(null, upload.uploadId)).toBe('/api/imports/uploads/abcdefghijklmnop')
-    expect(
-      argumentsOf(uploadCommand(null, upload), { EDITOR_URL: 'https://x.example' }).at(-1),
-    ).toBe('https://x.example/api/imports/uploads/abcdefghijklmnop')
+    for (const EDITOR_URL of ['https://x.example', 'https://x.example/'])
+      expect(argumentsOf(uploadCommand(null, upload), { EDITOR_URL }).at(-1)).toBe(
+        'https://x.example/api/imports/uploads/abcdefghijklmnop',
+      )
   })
 })

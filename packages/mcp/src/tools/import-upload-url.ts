@@ -5,12 +5,12 @@
  * 1. `PASCAL_PUBLIC_URL`, the editor's own setting, when the host sets it for this server;
  * 2. `PASCAL_EDITOR_ORIGIN`, the editor's address the CLI gives its MCP service (scene links use
  *    it too);
- * 3. otherwise the MCP request's `Host`, when it names a site: a public name reaches this server
- *    only through the reverse proxy, and the documented deployment serves `/mcp` from the editor's
- *    own server block (docs/spatial-studio/DEPLOYMENT.md, "Remote MCP through Nginx");
+ * 3. otherwise the MCP request's `Host`, when it is a bare site name: the documented deployment
+ *    serves `/mcp` from the editor's own server block (docs/spatial-studio/DEPLOYMENT.md, "Remote
+ *    MCP through Nginx"), whose `Host $host` never carries a port;
  * 4. otherwise nothing, and the agent prefixes the path with the editor's address.
- * A loopback name, a bare IP or a one-label name is this server's own address (a direct connection,
- * an SSH tunnel, a container name), never the editor's.
+ * A host with a port is this server's own listener reached directly (a tailnet name, a Docker host
+ * alias), as is a loopback name, a bare IP or a one-label name: never the editor's.
  */
 
 const UPLOAD_ROUTE = '/api/imports/uploads/'
@@ -33,12 +33,12 @@ export function editorAddress(
   } catch {
     return null
   }
-  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return null
+  if (url.port || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
+    return null
   if (!isSiteName(url.hostname)) return null
-  // TLS ends at the proxy, which may not say so; a site serving a bearer-authenticated MCP is HTTPS.
-  const forwarded = request?.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
-  const scheme = forwarded === 'http' || forwarded === 'https' ? forwarded : 'https'
-  return `${scheme}://${url.host}`
+  // Always HTTPS: TLS ends at the proxy, and a forwarded scheme a caller can set must not turn a
+  // capability's address into cleartext.
+  return `https://${url.hostname}`
 }
 
 function configuredAddress(value: string): string | null {
@@ -68,10 +68,13 @@ export function uploadUrl(address: string | null, uploadId: string): string {
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
 /**
- * A `curl` that sends one file, run from the folder the declared paths are relative to. `-g`
- * keeps the `[ ]` and `{ }` a path may hold from being read as curl's globs; the path starts with
- * `./` so a name like `-` is never read as standard input; `--fail-with-body` exits non-zero on a
- * refusal and still prints its JSON.
+ * A `curl` (7.76 or later, for `--fail-with-body`) that sends one file, run from the folder the
+ * declared paths are relative to:
+ * - `-g` keeps the `[ ]` and `{ }` a path may hold from being read as curl's globs;
+ * - the path starts with `./` so a name like `-` is never read as standard input;
+ * - `--fail-with-body` exits non-zero on a refusal and still prints its JSON;
+ * - `-L --max-redirs 0` makes a redirect an error: without it curl reports success for a 3xx that
+ *   uploaded nothing.
  */
 export function uploadCommand(
   address: string | null,
@@ -79,10 +82,10 @@ export function uploadCommand(
 ): string {
   const target =
     address === null
-      ? `"$${EDITOR_URL_VARIABLE}"${shellQuote(`${UPLOAD_ROUTE}${upload.uploadId}`)}`
+      ? `"\${${EDITOR_URL_VARIABLE}%/}"${shellQuote(`${UPLOAD_ROUTE}${upload.uploadId}`)}`
       : shellQuote(uploadUrl(address, upload.uploadId))
   return [
-    'curl -sS -g --fail-with-body',
+    'curl -sS -g --fail-with-body -L --max-redirs 0',
     `--upload-file ${shellQuote(`./${upload.path}`)}`,
     `-H ${shellQuote(`Authorization: Bearer ${upload.token}`)}`,
     target,

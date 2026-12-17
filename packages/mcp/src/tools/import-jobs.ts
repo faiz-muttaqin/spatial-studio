@@ -38,11 +38,11 @@ const DEFAULT_PROFILE = 'balanced' satisfies z.infer<typeof ProfileIdSchema>
 const TOKEN_MINUTES = IMPORT_LIMITS.uploadTokenTtlMs / 60_000
 const MAX_MIB = IMPORT_LIMITS.maxJobBytes / (1024 * 1024)
 
-const CONVERSION_DISABLED =
-  'Conversion is not enabled yet: a queued job is not converted, and when the queue runs it, it ends `failed` with `isolation_unavailable`.'
+const QUEUED =
+  'A queued job is processed only while the editor runs the import worker, and it stays `queued` without one, so do not wait on it for long. Conversion is not enabled yet: the worker ends a queued job `failed` with `isolation_unavailable`. A queued job cannot be cancelled here.'
 
 const UPLOAD_FIELDS =
-  "Per file: `uploadId`, `fileId`, `path`, `role`, `bytes`, `token` (the upload capability, shown only in this answer), `expiresAt`, `url` (the editor's PUT address; a path, with a `note`, when this server does not know the editor's address) and `curl` (a command that sends the file)."
+  "Per file: `uploadId`, `fileId`, `path`, `role`, `bytes`, `token` (the upload capability, shown only in this answer), `expiresAt`, `url` (the editor's PUT address; a path, with a `note`, when this server does not know the editor's address) and `curl` (a command that sends the file, for curl 7.76 or later; the capability is in its arguments, so local `ps` and shell history can show it until it is used or expires)."
 
 const STORE_REFUSALS = 'imports_unavailable, import_failed'
 
@@ -65,10 +65,10 @@ const FileSchema = z.strictObject({
 })
 
 const createImportJobInput = {
-  // The count is the store's to refuse (`too_many_files`), as it is for the editor's route.
   files: z
     .array(FileSchema)
     .min(1)
+    .max(IMPORT_LIMITS.maxFilesPerJob)
     .describe(`The files to send, at most ${IMPORT_LIMITS.maxFilesPerJob}.`),
   profile: ProfileIdSchema.optional().describe(
     `A named conversion profile (default \`${DEFAULT_PROFILE}\`).`,
@@ -163,11 +163,25 @@ const NEXT: Partial<Record<JobState, string>> = {
   uploading:
     'Send each file whose state is `staging` with its `curl`, unless its upload is `receiving` (a body is arriving). A file whose upload `failed` or was `cancelled`, or whose capability expired or was lost, needs reissue_import_upload.',
   validating: 'Every file has arrived and is being checked; call again in a few seconds.',
-  queued: CONVERSION_DISABLED,
+  queued: QUEUED,
   failed: '`error.code` says why. To import the files again, declare a new job.',
   cancelled:
     'The job was cancelled and the files it received deleted. Declare a new job to import again.',
   expired: 'The job expired before all its files arrived. Declare a new job to import again.',
+}
+
+const DETAIL_CHARS = 300
+
+/**
+ * An error's detail as the agent sees it. The upload writes none with a path, but the queue and the
+ * worker write their own: an absolute path is masked and the length bounded, whoever wrote it.
+ */
+function errorView(error: ImportJobView['error']) {
+  if (!error) return null
+  const detail = error.detail
+    ?.replace(/(^|[\s'"(=:])(?:[A-Za-z]:[\\/]|\/)[^\s'")]*/g, '$1<path>')
+    .slice(0, DETAIL_CHARS)
+  return { code: error.code, detail: detail ?? null }
 }
 
 /** Bounded metadata: no token, no disk path, no bytes. */
@@ -178,7 +192,7 @@ function jobView(job: ImportJobView) {
       id: job.id,
       state: job.state,
       profile: job.profile,
-      error: job.error,
+      error: errorView(job.error),
       manifestSha256: job.manifestSha256,
       createdAt: iso(job.createdAt),
       updatedAt: iso(job.updatedAt),
@@ -228,7 +242,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'create_import_job',
     {
       title: 'Create import job',
-      description: `Declare a model import and get a single-use upload capability per file: the job id and, per file, the editor's PUT url, the capability (shown only here) and a ready curl command. MCP carries no file bytes: the agent runs each curl where the file is. ${UPLOAD_FIELDS} Each capability works once, for ${TOKEN_MINUTES} minutes, for exactly its file's declared bytes; a body that fails needs reissue_import_upload. At most ${IMPORT_LIMITS.maxFilesPerJob} files and ${MAX_MIB} MiB per file and in all. When the last file arrives the job goes to \`validating\`, then \`queued\`; follow it with get_import_job. ${CONVERSION_DISABLED} Refusals, as the editor's import route answers them: invalid_path, path_collision, primary_count, file_too_large, job_too_large, too_many_files, invalid_request, too_many_jobs (retry after a minute); and ${STORE_REFUSALS}. A malformed call is invalid_input.`,
+      description: `Declare a model import and get a single-use upload capability per file: the job id and, per file, the editor's PUT url, the capability (shown only here) and a ready curl command. MCP carries no file bytes: the agent runs each curl where the file is. ${UPLOAD_FIELDS} Each capability works once, for ${TOKEN_MINUTES} minutes, for exactly its file's declared bytes; a body that fails needs reissue_import_upload. At most ${IMPORT_LIMITS.maxFilesPerJob} files and ${MAX_MIB} MiB per file and in all. When the last file arrives the job goes to \`validating\`, then \`queued\`; follow it with get_import_job. ${QUEUED} Refusals, as the editor's import route answers them: invalid_path, path_collision, primary_count, file_too_large, job_too_large, too_many_jobs (retry after a minute); and ${STORE_REFUSALS}. A malformed call, more than ${IMPORT_LIMITS.maxFilesPerJob} files included, is invalid_input.`,
       inputSchema: z.strictObject(createImportJobInput),
       annotations: ADDITIVE_TOOL_ANNOTATIONS,
     },
@@ -255,7 +269,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'get_import_job',
     {
       title: 'Get import job',
-      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. ${CONVERSION_DISABLED} Refusals: not_found, ${STORE_REFUSALS}.`,
+      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. ${QUEUED} Refusals: not_found, ${STORE_REFUSALS}.`,
       inputSchema: z.strictObject({ jobId: JobIdSchema }),
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
     },
@@ -270,7 +284,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'cancel_import_job',
     {
       title: 'Cancel import job',
-      description: `Cancel a model import job that is still uploading or validating: its uploads stop, the files it received are deleted and it ends \`cancelled\`. Cancelling a cancelled job changes nothing. When files could not all be removed yet, the job is still cancelled and \`note\` says so; a later cancel and the editor's sweep try again. From \`queued\` on, refused \`not_cancellable\` with the job's \`state\`. Refusals: not_found, ${STORE_REFUSALS}.`,
+      description: `Cancel a model import job that is still uploading or validating (from \`queued\` on, the job is the import worker's and cannot be cancelled here): its uploads stop, the files it received are deleted and it ends \`cancelled\`. Cancelling a cancelled job changes nothing. When files could not all be removed yet, the job is still cancelled and \`note\` says so; a later cancel and the editor's sweep try again. From \`queued\` on, refused \`not_cancellable\` with the job's \`state\`. Refusals: not_found, ${STORE_REFUSALS}.`,
       inputSchema: z.strictObject({ jobId: JobIdSchema }),
       annotations: { ...DESTRUCTIVE_TOOL_ANNOTATIONS, idempotentHint: true },
     },

@@ -9,12 +9,13 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client'
 import { createSessionBridge } from '../bridge/session-scene'
-import { IMPORT_LIMITS, importsRoot } from '../imports/contract'
+import { IMPORT_LIMITS, importsRoot, sourcePath, transitionJob } from '../imports/contract'
 import { ImportUploadStore, type ImportUploadStoreOptions } from '../imports/upload'
 import { createPascalMcpServer } from '../server'
 import { openSqliteDatabase, type SqliteDatabase } from '../storage/sqlite-driver'
 import { connectHttp, type HttpTransportHandle } from '../transports/http'
 import type { ImportToolsHost } from './import-jobs'
+import { mcpImportPrincipal } from './import-store'
 
 const MiB = 1024 * 1024
 const PLENTY = async () => 1024 * 1024 * MiB
@@ -122,7 +123,7 @@ describe('create_import_job', () => {
       expect(upload.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(upload.url).toBe(`https://studio.example.com/api/imports/uploads/${upload.uploadId}`)
       expect(upload.curl).toBe(
-        `curl -sS -g --fail-with-body --upload-file './${upload.path}' -H 'Authorization: Bearer ${upload.token}' '${upload.url}'`,
+        `curl -sS -g --fail-with-body -L --max-redirs 0 --upload-file './${upload.path}' -H 'Authorization: Bearer ${upload.token}' '${upload.url}'`,
       )
       const expires = Date.parse(upload.expiresAt)
       expect(expires).toBeGreaterThanOrEqual(before + IMPORT_LIMITS.uploadTokenTtlMs)
@@ -175,9 +176,9 @@ describe('create_import_job', () => {
     const created = await call(client, 'create_import_job', { files: [DECLARED[0]] })
     const [upload] = created.value.uploads
     expect(upload.url).toBe(`/api/imports/uploads/${upload.uploadId}`)
-    expect(upload.curl.endsWith(`"$EDITOR_URL"'/api/imports/uploads/${upload.uploadId}'`)).toBe(
-      true,
-    )
+    expect(
+      upload.curl.endsWith(`"\${EDITOR_URL%/}"'/api/imports/uploads/${upload.uploadId}'`),
+    ).toBe(true)
     expect(created.value.note).toContain('EDITOR_URL')
   })
 
@@ -196,12 +197,6 @@ describe('create_import_job', () => {
       [
         'job_too_large',
         [file('a.obj', 'primary', 10 * MiB), file('b.bin', 'dependency', 10 * MiB)],
-      ],
-      [
-        'too_many_files',
-        Array.from({ length: IMPORT_LIMITS.maxFilesPerJob + 1 }, (_, i) =>
-          file(`f${i}.bin`, i === 0 ? 'primary' : 'dependency', 1),
-        ),
       ],
     ]
     for (const [code, files] of cases) {
@@ -236,6 +231,13 @@ describe('create_import_job', () => {
       { files: [{ ...primary, role: 'source' }] },
       { files: [{ ...primary, local: '/Users/me/model.obj' }] },
       { files: [primary], principal: 'admin' },
+      {
+        files: Array.from({ length: IMPORT_LIMITS.maxFilesPerJob + 1 }, (_, i) => ({
+          path: `f${i}.bin`,
+          role: i === 0 ? 'primary' : 'dependency',
+          bytes: 1,
+        })),
+      },
     ]) {
       const answer = await call(client, 'create_import_job', args)
       expect({ args, isError: answer.isError, code: answer.value.code }).toEqual({
@@ -340,6 +342,21 @@ describe('create_import_job', () => {
           files: files.map(({ body: _, ...declared }) => declared),
         })
       ).value
+      // A redirect (a proxy sending http to https, say) fails the command instead of reporting
+      // success for an upload that never happened; the capability is still unused.
+      const mover = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        fetch: (request) =>
+          Response.redirect(request.url.replace(`:${mover.port}`, `:${route.port}`), 301),
+      })
+      cleanups.push(() => mover.stop(true))
+      const redirected = Bun.spawn(
+        ['/bin/sh', '-c', uploads[0].curl.replace(`:${route.port}/`, `:${mover.port}/`)],
+        { cwd: folder, stdout: 'pipe', stderr: 'pipe' },
+      )
+      expect(await redirected.exited).not.toBe(0)
+      expect(mcp.getImportJob(job.id)?.files[0]?.upload?.state).toBe('open')
       for (const upload of uploads) {
         const run = Bun.spawn(['/bin/sh', '-c', upload.curl], { cwd: folder, stdout: 'pipe' })
         expect(await run.exited).toBe(0)
@@ -412,6 +429,26 @@ describe('get_import_job', () => {
     for (const token of tokens) expect(everything).not.toContain(token)
     for (const fragment of [dir, '.imports', 'staging/', 'source/', '.part'])
       expect(everything).not.toContain(fragment)
+  })
+
+  test("masks disk paths in a job's error detail and bounds its length", async () => {
+    const store = await openStore()
+    const client = await connect({ store: async () => store })
+    const { job } = (await call(client, 'create_import_job', { files: [DECLARED[0]] })).value
+    const detail = `worker could not read /data/pascal.db.imports/${job.id}/source/x or C:\\Users\\me\\x.obj (house/model.obj) ${'z'.repeat(1000)}`
+    transitionJob(await inspect(), job.id, 'uploading', 'failed', Date.now(), {
+      errorCode: 'internal_error',
+      errorDetail: detail,
+    })
+    const read = await call(client, 'get_import_job', { jobId: job.id })
+    const shown = read.value.job.error
+    expect(shown.code).toBe('internal_error')
+    expect(
+      shown.detail.startsWith('worker could not read <path> or <path> (house/model.obj) z'),
+    ).toBe(true)
+    expect(shown.detail.length).toBeLessThanOrEqual(300)
+    expect(read.text).not.toContain('/data/')
+    expect(read.text).not.toContain('Users')
   })
 
   test('reads a job the editor declared, and answers not_found for any other id', async () => {
@@ -541,6 +578,38 @@ describe('cancel_import_job', () => {
     })
   })
 
+  test('cancels a job whose files all arrived while it is still validating', async () => {
+    const store = await openStore()
+    const client = await connect({ store: async () => store })
+    const { job, uploads } = (await call(client, 'create_import_job', { files: [DECLARED[0]] }))
+      .value
+    // What a receiver commits with the last file (bytes in source/, the row present, the job
+    // validating), with the validation itself not yet done, as after a crash.
+    const db = await inspect()
+    const source = sourcePath(importsRoot(databasePath()), job.id, uploads[0].fileId)
+    mkdirSync(join(source, '..'), { recursive: true })
+    writeFileSync(source, MODEL, { mode: 0o444 })
+    const now = Date.now()
+    db.query(
+      `UPDATE import_files SET state = 'present', sha256 = ?, updated_at = ? WHERE id = ?`,
+    ).run(sha(MODEL), now, uploads[0].fileId)
+    db.query(
+      `UPDATE import_upload_sessions SET state = 'complete', updated_at = ? WHERE id = ?`,
+    ).run(now, uploads[0].uploadId)
+    expect(
+      transitionJob(db, job.id, 'uploading', 'validating', now, { expiresAt: now + 600_000 }),
+    ).toBe(true)
+    expect((await call(client, 'get_import_job', { jobId: job.id })).value.job.state).toBe(
+      'validating',
+    )
+
+    expect((await call(client, 'cancel_import_job', { jobId: job.id })).value).toEqual({
+      job: { id: job.id, state: 'cancelled' },
+    })
+    expect(existsSync(join(importsRoot(databasePath()), job.id))).toBe(false)
+    expect(store.getImportJob(job.id)?.files[0]?.state).toBe('deleted')
+  })
+
   test('refuses a queued job with its state, and an unknown one', async () => {
     const mcp = await openStore()
     const editor = await openStore()
@@ -631,17 +700,14 @@ describe('over the HTTP transport', () => {
     const store = await openStore()
     handle = await connectHttp(() => serverFor({ store: async () => store, env: {} }), 0)
     const endpoint = new URL(`http://127.0.0.1:${handle.port}/mcp`)
-    const declare = async (host?: string) => {
+    const declare = async (headers: Record<string, string> = {}) => {
       const client = new Client({ name: 'import-tools-http', version: '0.0.0' })
       const transport = new StreamableHTTPClientTransport(endpoint, {
         // As the reverse proxy forwards it: `proxy_set_header Host $host`.
         fetch: (url, init) =>
           fetch(url, {
             ...init,
-            headers: {
-              ...Object.fromEntries(new Headers(init?.headers)),
-              ...(host ? { host } : {}),
-            },
+            headers: { ...Object.fromEntries(new Headers(init?.headers)), ...headers },
           }),
       })
       await client.connect(transport)
@@ -652,13 +718,34 @@ describe('over the HTTP transport', () => {
       }
     }
 
-    const proxied = await declare('spatial.example.com')
+    const proxied = await declare({ host: 'spatial.example.com' })
     const [upload] = proxied.uploads
     expect(upload.url).toBe(`https://spatial.example.com/api/imports/uploads/${upload.uploadId}`)
     expect(proxied.note).toBeUndefined()
 
+    // A forwarded scheme the caller can set never makes a capability's address cleartext.
+    const downgraded = await declare({ host: 'spatial.example.com', 'x-forwarded-proto': 'http' })
+    expect(downgraded.uploads[0].url.startsWith('https://spatial.example.com/')).toBe(true)
+
+    // A port means this server's own listener reached directly, never the editor.
+    for (const host of ['box.tailnet.ts.net:3917', 'host.docker.internal:3000']) {
+      const ported = await declare({ host })
+      expect(ported.uploads[0].url).toBe(`/api/imports/uploads/${ported.uploads[0].uploadId}`)
+      expect(ported.note).toContain('EDITOR_URL')
+    }
+
     const direct = await declare()
     expect(direct.uploads[0].url).toBe(`/api/imports/uploads/${direct.uploads[0].uploadId}`)
     expect(direct.note).toContain('EDITOR_URL')
+  })
+})
+
+describe('the principal a job records', () => {
+  test('is scene-token for an HTTP caller with the bearer token, admin for the local operator', () => {
+    expect(mcpImportPrincipal({ http: true, authToken: 'secret' })).toBe('scene-token')
+    expect(mcpImportPrincipal({ http: true, authToken: undefined })).toBe('admin')
+    expect(mcpImportPrincipal({ http: true, authToken: '' })).toBe('admin')
+    expect(mcpImportPrincipal({ http: false, authToken: 'secret' })).toBe('admin')
+    expect(mcpImportPrincipal({ http: false, authToken: undefined })).toBe('admin')
   })
 })
