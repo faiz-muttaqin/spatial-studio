@@ -176,6 +176,7 @@ test('a cut-short token search is flagged in the verdict', () => {
   probes.set('P12', { ...probes.get('P12'), detail: { scanBudgetExhausted: true } })
   const a = assess(probes, goodNotes())
   assert.deepEqual(a.incompleteScans, ['P12'])
+  assert.equal(scenarioVerdict(candidate, a).verdict, 'HARNESS-ERROR')
   assert.match(scenarioVerdict(candidate, a).reason, /cut short in P12/)
 })
 

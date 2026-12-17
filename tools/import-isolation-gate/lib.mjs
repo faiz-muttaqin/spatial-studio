@@ -250,12 +250,17 @@ export function scenarioVerdict(def, assessed) {
       ? { verdict: 'HARNESS-ERROR', reason: `expected to fail but passed: ${missed}` }
       : { verdict: 'detected', reason: `failed, as a control must: ${def.mustFail}${scans}` }
   }
-  return failed.length
-    ? { verdict: 'fail', reason: `failed: ${failed}` }
-    : {
-        verdict: 'pass',
-        reason: `every probe that can run here passed; not run: ${notRun}${scans}`,
-      }
+  if (failed.length) return { verdict: 'fail', reason: `failed: ${failed}` }
+  // A token search that stopped early cannot show the token is absent, so a candidate cannot pass on it.
+  if (incompleteScans.length)
+    return {
+      verdict: 'HARNESS-ERROR',
+      reason: `the token search was cut short in ${incompleteScans} (scan budget or depth limit)`,
+    }
+  return {
+    verdict: 'pass',
+    reason: `every probe that can run here passed; not run: ${notRun}`,
+  }
 }
 
 /** P9: the cancel test, from the host's view of the survivors and the supervisor stand-in's own report. */
