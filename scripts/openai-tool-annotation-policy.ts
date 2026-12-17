@@ -123,6 +123,11 @@ export const EXPECTED_OPENAI_TOOL_ANNOTATIONS = {
   upload_project_file: policy(false, false, false),
   rename_project_file: policy(false, true, false),
   delete_project_file: policy(false, true, false),
+  // Registered only when the host supplies the editor's model import store.
+  create_import_job: policy(false, false, false),
+  get_import_job: policy(true, false, false),
+  cancel_import_job: policy(false, true, false),
+  reissue_import_upload: policy(false, true, false),
 } as const satisfies Record<string, ToolAnnotations>
 
 const exactKeys = (value: Record<string, unknown>, expected: readonly string[]): boolean => {

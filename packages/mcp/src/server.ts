@@ -23,6 +23,7 @@ import { registerTools } from './tools'
 import type { GeometryScriptHost, ObjectMakerHost } from './tools/add-object'
 import type { AssetCatalog } from './tools/asset-catalog'
 import { registerHostedServiceTools } from './tools/hosted-services'
+import { type ImportToolsHost, registerImportTools } from './tools/import-jobs'
 import { normalizeToolSchemaDialect } from './tools/normalize-schema-dialect'
 import { registerProjectFileTools } from './tools/project-files'
 import { answerRetiredTools } from './tools/retired-tools'
@@ -60,6 +61,11 @@ export type CreatePascalMcpServerOptions = {
    */
   catalog?: AssetCatalog
   workspaceItems?: WorkspaceItems
+  /**
+   * The editor's model import store: declare, read and cancel import jobs, whose files the agent
+   * sends to the editor over HTTPS. Without it the import tools are not offered.
+   */
+  imports?: ImportToolsHost
   /** Runs and stores `add_object` modules; without it the tool answers `scripts_unavailable`. */
   geometryScripts?: GeometryScriptHost
   /** Makes `add_object`'s pieces from words with the host's models; without it they are refused. */
@@ -108,6 +114,7 @@ export function createPascalMcpServer(opts: CreatePascalMcpServerOptions): McpSe
   })
   registerVisionTools(server, operations)
   if (opts.workspaceItems) registerSaveWorkspaceItem(server, operations, opts.workspaceItems)
+  if (opts.imports) registerImportTools(server, opts.imports)
   if (opts.services) registerHostedServiceTools(server, opts.services)
   if (opts.files) registerProjectFileTools(server, opts.files)
   registerResources(server, operations, opts.catalog)

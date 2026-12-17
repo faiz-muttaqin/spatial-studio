@@ -17,6 +17,7 @@ import {
 } from '../storage'
 import { builtInCatalog } from '../tools/asset-catalog'
 import { headlessSceneViews } from '../tools/headless-scene-views'
+import { importStoreOpener } from '../tools/import-store'
 import { localGeometryScripts } from '../tools/local-geometry-scripts'
 import { connectHttp } from '../transports/http'
 import { connectStdio } from '../transports/stdio'
@@ -97,6 +98,16 @@ async function main(): Promise<void> {
   // view_scene needs a browser to draw with, so it is on only where the host names one.
   const chromium = chromiumFromEnv()
   const renderer = chromium ? createViewRenderer(chromium) : undefined
+  // The editor's import jobs, on the same database; the editor receives the files and sweeps.
+  const imports = {
+    store: importStoreOpener({ env: process.env, sweepIntervalMs: 0 }),
+    // A caller holding the HTTP bearer token is a token client, as with the Scene API token; over
+    // stdio, or a loopback server without a token, it is the local operator, recorded as admin.
+    principal:
+      values.http && (values['auth-token'] ?? process.env.PASCAL_MCP_HTTP_TOKEN)
+        ? ('scene-token' as const)
+        : ('admin' as const),
+  }
   const createServer = () => {
     const bridge = createSessionBridge(sceneJson)
     return createPascalMcpServer({
@@ -104,6 +115,7 @@ async function main(): Promise<void> {
       store,
       captureArtifacts: workspaceItems.artifacts,
       workspaceItems,
+      imports,
       catalog: workspaceItems.catalog(builtInCatalog),
       assetViews: workspaceItems.views(),
       instructions:
