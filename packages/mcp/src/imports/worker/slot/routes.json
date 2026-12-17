@@ -7,6 +7,25 @@
       "env": {
         "IMPORT_ACADRUST_CLI": "/opt/import-worker/acadrust/acadrust-import"
       }
+    },
+    "blender": {
+      "extensions": [".blend"],
+      "argv": [
+        "/opt/blender/blender",
+        "-b",
+        "--factory-startup",
+        "-Y",
+        "--offline-mode",
+        "--threads",
+        "2",
+        "--python-exit-code",
+        "1",
+        "--python",
+        "/opt/import-worker/blender/adapter.py"
+      ],
+      "env": {
+        "IMPORT_BLENDER_RELEASE_SHA256": "8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09"
+      }
     }
   }
 }

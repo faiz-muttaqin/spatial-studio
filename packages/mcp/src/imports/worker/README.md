@@ -133,6 +133,39 @@ The worker reports how the job ended (`exited`, `timeout`, `cancelled`, `no-rout
 runner turns it into the exit the supervisor reads. A format the image has no converter for is exit
 127 with the reason in `logs/worker.log`.
 
+## Blender adapter (`slot/blender/`)
+
+The route for `.blend` under `auto`, Blender 5.0.1 from the official release (pinned by SHA-256),
+started with a fixed argument vector:
+
+    /opt/blender/blender -b --factory-startup -Y --offline-mode --threads 2 --python-exit-code 1
+        --python /opt/import-worker/blender/adapter.py
+
+Blender opens nothing from the command line. `adapter.py` checks the input in the contract's order
+(§4: contract major, manifest hash, exactly the manifest's files, each size and SHA-256, the source
+budgets), opens the primary file with scripts disabled (`-Y` and `use_scripts=False`), and exports
+one GLB (`output/model.glb`) with modifiers applied, Y up, no Draco, no cameras or lights.
+
+- **Units**: the exporter does not apply `scale_length`, so a root empty scaled by it does (rigs
+  included). `units.source` gives the file's system and metres per unit (or the person's
+  `sourceUnits`), and every correction is a normalization.
+- **Dependencies**: libraries and file images, resolved as Blender resolves them, against the
+  manifest only: `present`, `missing` or `outside-manifest`. Any but `present` makes the result
+  `review_required` and not eligible for publication.
+- **Coverage**: one entry per object type: in the output, expected non-visual (empties,
+  lattices) or reported dropped (cameras, lights, hair, point clouds, volumes, Grease Pencil).
+- **Warnings**: hidden objects included (or left out, with `hiddenObjects: exclude`), modifiers
+  applied, shape keys dropped where modifiers apply, Geometry Nodes instances, constraints, and
+  scripts the file holds that were not run. A `review` warning makes the result `review_required`.
+- **Budgets**: the GLB is measured with the admission check's own formulas (`blender-adapter.test.ts`
+  holds them equal to `inspectEmbeddedGlb`) against the profile's master budget; over any ceiling,
+  the file is deleted and the attempt fails `resource_budget_exceeded`. The contract's schema takes
+  positive figures only, so a dimension the file lacks is written as 1 and a warning names it.
+- **Result**: written last, atomically. An expected failure is a failed result and exit 0; anything
+  else is exit 1, recorded as `converter_crashed` with the logs.
+- `profiles.json` is `resolveProfile` for the named profiles, generated from core and held equal by a
+  test. No delivery tier, reduction or fidelity check is produced yet.
+
 ## acadrust adapter (`slot/acadrust/`)
 
 The route for `.dwg` and `.dxf` under `auto` (or `route: 'acadrust'`), started with a fixed argument
@@ -170,12 +203,14 @@ tessellation as a chord tolerance, the person's `sourceUnits` if stated, and eve
   reductions and fidelity checks.
 
 Tests: `slot-runner.test.ts` runs the real entrypoint as a host process with a fake converter
-(`slot/test-support/`); `acadrust-adapter.test.ts` holds the adapter's numbers to core, checks its
-input checks and its mapping of every CLI outcome with a stand-in CLI, and admits the real CLI's
-output for the committed fixture (`tools/import-worker/acadrust/fixtures/`) with core's check;
+(`slot/test-support/`); `blender-adapter.test.ts` holds the adapter's Python helpers to core (needs
+`python3`); `acadrust-adapter.test.ts` holds the acadrust adapter's numbers to core, checks its input
+checks and its mapping of every CLI outcome with a stand-in CLI, and admits the real CLI's output for
+the committed fixture (`tools/import-worker/acadrust/fixtures/`) with core's check;
 `slot-image.test.ts` runs the real slot runner in an editor stand-in container against the image,
-with the Compose service's options, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes
-are in `tools/import-isolation-gate` (`--import-worker-image`).
+with the Compose service's options, and converts synthetic .blend files the image's own Blender
+makes and the acadrust fixtures, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes,
+P11 included, are in `tools/import-isolation-gate` (`--import-worker-image`).
 
 ## Known limits
 

@@ -225,23 +225,40 @@ choice of 2026-12-17 (converter contract §9.1).
 **The image.** `Dockerfile.import-worker` at the repository root, built from the same commit as the
 other two images:
 
-    docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
+    docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
 
-It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint and
-one route: acadrust for `.dwg` and `.dxf`. It runs as 1000:1000, has no package manager, and its
-`node` is execute-only so that PID 1 cannot be traced by a converter of the same uid.
+It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint, and
+two converters: Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for
+`.blend` files, and acadrust with its adapter for `.dwg` and `.dxf` (below). It
+is linux/amd64 only, because Blender publishes no other Linux build, and about 1.6 GB unpacked (Blender
+is 1.2 GB of it; about 700 MB compressed). It runs as
+1000:1000, has no package manager, and its `node` is execute-only so that PID 1 cannot be traced by a
+converter of the same uid. The Debian libraries Blender links against come from the distribution at
+build time, unpinned beyond the base image.
 
 **acadrust.** The `acadrust-import` CLI (`tools/import-worker/acadrust`) is built in its own stage
 with Rust 1.100.1 (pinned by digest): the crates `Cargo.lock` names are fetched, then the build runs
-with no network. Only the binary (about 11 MB) reaches the image. On this Mac, emulating amd64, the
-build took [TIME]; natively on arm64, 2 min 13 s with two jobs.
+with no network. Only the binary (about 11 MB) reaches the image. On an arm64 Mac emulating amd64,
+the fetch took 51 s and the compile 4 min 41 s with two jobs; natively on arm64 the compile took
+2 min 13 s.
 
-Licences (background, not legal advice): acadrust is MPL-2.0, a file-level copyleft on its own
-source files; the 74 other crates the binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense,
-0BSD or BSL-1.0 (one also Unicode-3.0), checked from `cargo metadata` on 2026-12-17. Building the
-image on the VM is not distribution. Giving the image to anyone is, and the MPL then asks that
-acadrust's source (the pinned revision) be available to them. Ask the relevant adviser before an
-image leaves the VM.
+**Licences (background, not legal advice).** The image combines MIT code with Blender, which is
+GPL-3.0-or-later, and its bundled libraries under their own licences (the texts are in
+`/opt/blender/license/`), and with acadrust, which is MPL-2.0.
+- Running Blender as a separate program, exchanging files with the application, is the arrangement
+  the converter decision describes; it does not change the application's licence.
+- The adapter (`adapter.py`) runs inside Blender and uses its Python API. Blender's own licensing
+  guidance treats such scripts as covered by the GPL when distributed with or for Blender. The
+  adapter is MIT, which is compatible, so in a distributed image it would be passed on under the
+  GPL's terms as part of that combination.
+- Building the image on the VM for this deployment is not distribution. Publishing it, or giving it
+  to anyone, is: the GPL's conditions then apply to Blender (its licence texts and the offer of its
+  corresponding source, which blender.org publishes per release). Ask the relevant adviser before
+  an image leaves the VM.
+- acadrust's MPL-2.0 is a file-level copyleft on its own source files. The 74 other crates the
+  `acadrust-import` binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense, 0BSD or BSL-1.0
+  (one also Unicode-3.0), read from `cargo metadata` on 2026-12-17. Giving the image to anyone means
+  making acadrust's source, at the pinned revision, available to them under the MPL.
 
 **The service, for one slot.** Values for the contract's process maxima (§6); lower ones need a
 smaller `out` volume too, or the runner's `slot-bounded` check refuses the slot.
@@ -262,6 +279,7 @@ services:
     ipc: none
     # The contract's memoryBytes. The out tmpfs is charged to this limit as the worker writes it.
     mem_limit: 2g
+    platform: linux/amd64
     memswap_limit: 2g
     cpus: 2
     # The contract's maxProcesses; threads count too.

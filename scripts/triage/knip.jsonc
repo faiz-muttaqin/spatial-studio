@@ -1,0 +1,45 @@
+// knip configuration for `bun run triage` (dead code), fitted to the apps/* and packages/*
+// layout. Triage reports only unused files the branch added, unused exports on lines it added,
+// unused dependencies on package.json lines it changed, and imports of packages a shipped file's
+// package.json does not list. Unused types, duplicates, class and enum members, dev
+// dependencies, binaries and unresolved imports are not reported (see docs/spatial-studio/TRIAGE.md).
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    // The root holds tooling, docs and one-off scripts run by hand; nothing there is an entry.
+    ".": {
+      "entry": [],
+      "project": []
+    },
+    "apps/*": {
+      "entry": [
+        // knip's defaults, which a workspace `entry` replaces.
+        "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}",
+        "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}",
+        // `bun test` finds tests by name; knip has no plugin that tells it so.
+        "**/*.test.{ts,tsx}",
+        "**/__fixtures__/**/*.{ts,tsx}",
+        // Run by package.json scripts or by hand (smoke tests, the WASM copy step).
+        "scripts/**/*.{ts,mjs}",
+        "env.mjs"
+      ]
+    },
+    "packages/*": {
+      "entry": [
+        "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}",
+        "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}",
+        "**/*.test.{ts,tsx}",
+        "**/__fixtures__/**/*.{ts,tsx}",
+        // Benchmarks, browser tests, scripts and examples run on their own.
+        "**/*.bench.{ts,tsx}",
+        "**/__bench__/**/*.{ts,tsx}",
+        "bench/**/*.{ts,tsx}",
+        "tests/**/*.{ts,tsx}",
+        "scripts/**/*.{ts,mjs,js}",
+        "examples/**/*.{ts,mjs}"
+      ]
+    }
+  },
+  // Shared configs, not code.
+  "ignoreWorkspaces": ["packages/typescript-config", "packages/eslint-config", "tooling/*"]
+}
