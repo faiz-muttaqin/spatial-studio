@@ -32,6 +32,11 @@
       "import": "./dist/imports/index.js",
       "default": "./dist/imports/index.js"
     },
+    "./imports/upload": {
+      "types": "./dist/imports/upload/index.d.ts",
+      "import": "./dist/imports/upload/index.js",
+      "default": "./dist/imports/upload/index.js"
+    },
     "./operations": {
       "types": "./dist/operations/index.d.ts",
       "import": "./dist/operations/index.js",
