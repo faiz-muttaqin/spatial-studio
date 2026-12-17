@@ -54,6 +54,6 @@ for f in s.frames:
     conf[d == 0] = 0
     write_depth(o.out / "depth" / f"{f['id']}.png", d)
     cv2.imwrite(str(o.out / "conf" / f"{f['id']}.png"), conf.astype(np.uint8))
-    f.update(depth=f"depth/{f['id']}.png", conf=f"conf/{f['id']}.png", depth_k=dk)
+    f.update(depth=f"depth/{f['id']}.png", conf=f"conf/{f['id']}.png", depth_k=dk, depth_provenance="measured")
 (o.out / "scene.json").write_text(json.dumps(dict(s.meta, name=o.out.name, degraded=vars(o) | dict(out=None))))
 print(o.out.name, len(s.frames), "frames")

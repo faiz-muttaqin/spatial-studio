@@ -160,7 +160,8 @@ def main():
         given = cv.copy()
         given[:3, 3] += walk[i]
         f = dict(id=str(i), t=i / 2, rgb=f"rgb/{i}.png", k=k, wh=wh, pose=given.tolist(), true_pose=cv.tolist(),
-                 depth=f"depth/{i}.png", conf=f"conf/{i}.png", depth_k=dk, gt=f"gt/{i}.png", gt_k=k)
+                 depth=f"depth/{i}.png", conf=f"conf/{i}.png", depth_k=dk, depth_provenance="measured",
+                 gt=f"gt/{i}.png", gt_k=k)
         frames.append(f)
     xs, zs = zip(*poly)
     write_scene(o.out, name=o.out.name, source="synthetic", up=[0, 1, 0], frames=frames, outline=poly,

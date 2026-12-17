@@ -44,6 +44,7 @@ def stream(kind, role, payload, frame=True):
     return dict(id=kind, kind=kind, role=role, artifact=dict(id=kind, **ref, **size), clockId="device", **({"frameId": "world"} if frame else {}))
 
 
+KIND = {"measured": {"kind": "raw"}, "inferred": {"kind": "smoothed"}}  # as the Android writer labels depth frames
 rgb, depth, motion = [], [], []
 t0 = s.frames[0]["t"]
 for f in s.frames:
@@ -75,7 +76,8 @@ for f in s.frames:
     mm = np.clip(d * 1000 + .5, 0, 65535).astype("<u2")
     depth.append(dict(id=f"d{f['id']}", rgbKeyframeId=f["id"], timestamp=t, width=mm.shape[1], height=mm.shape[0],
                       intrinsics=dict(zip(("fx", "fy", "cx", "cy"), dk)), depth=put(mm.tobytes(), "application/octet-stream")[0],
-                      confidence=put(c.tobytes(), "application/octet-stream")[0] if c is not None else None))
+                      confidence=put(c.tobytes(), "application/octet-stream")[0] if c is not None else None,
+                      **KIND.get("inferred" if o.depth else f.get("depth_provenance"), {})))
 planes = []
 if s.meta.get("dims"):
     # ARCore finds floors and ceilings reliably, so their heights are given. The patches are only 30 cm

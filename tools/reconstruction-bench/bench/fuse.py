@@ -1,19 +1,32 @@
-"""Open3D TSDF fusion of a depth source into a triangle mesh.
+"""Open3D TSDF fusion into a triangle mesh whose triangles carry provenance.
 
-usage: fuse.py SCENE OUT.ply [--depth DIR|sensor|gt] [--voxel M] [--depth-scale S] [--trunc V] [--conf C] [--max-depth M]
-               [--frames N] [--min-weight W]
-A depth DIR holds <frame id>.npy float32 metres on the RGB pixel grid.
+usage: fuse.py SCENE OUT.ply [--depth DIR|sensor|gt] [--fill DIR] [--voxel M] [--depth-scale S] [--trunc V]
+               [--conf C] [--max-depth M] [--frames N] [--min-weight W]
+
+`--depth` is fused as it is. `--fill` adds surface only where that fusion has none: it is masked out of every
+pixel whose ray already meets the first mesh, and any triangle it still produces next to that mesh is dropped.
+Estimated depth therefore cannot move measured geometry.
+
+A depth DIR holds <frame id>.npy float32 metres and may hold provenance.json (see provenance.py). Frames of a
+scene may declare their own `depth_provenance`; with `--depth sensor`, each class is fused in turn, measured
+first, and every later class is treated as fill.
+
+Writes OUT.ply, OUT.ply.faces.npy (a label per triangle) and OUT.ply.json. A frame that cannot be used is
+counted with its reason, never skipped silently.
 """
 import argparse
 import json
+import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import cv2
 import numpy as np
 import open3d as o3d
 
-from scene import Scene, resample
+import provenance as prov
+from scene import Scene, resample, scale_k
 
 
 def edge_mask(d, mode, share=0.05):
@@ -22,6 +35,8 @@ def edge_mask(d, mode, share=0.05):
     `jump` compares neighbouring depths, so it also drops floors and ceilings seen at a shallow angle.
     `plane` uses the fact that inverse depth is linear in the image on any plane, whatever its slope.
     """
+    if mode == "none":
+        return d
     if mode == "jump":
         hi = cv2.dilate(d, np.ones((3, 3)))
         lo = cv2.erode(np.where(d > 0, d, 1e3).astype(np.float32), np.ones((3, 3)))
@@ -35,11 +50,94 @@ def edge_mask(d, mode, share=0.05):
     return np.where(bad, 0, d).astype(np.float32)
 
 
+def sources(s, o, source, skipped):
+    """Yield (label, frame, depth in metres, intrinsics) for every usable frame of one depth source."""
+    if source not in ("sensor", "gt"):
+        label, grid, _ = prov.declared(source)
+    for f in s.frames:
+        if f.get("pose") is None:
+            skipped["no_pose"] += 1
+            continue
+        if source in ("sensor", "gt"):
+            key = "depth" if source == "sensor" else "gt"
+            if not f.get(key):
+                skipped["no_depth"] += 1
+                continue
+            if not (s.dir / f[key]).is_file():
+                skipped["depth_file_missing"] += 1
+                continue
+            if source == "sensor":
+                d, k = s.depth(f, min_conf=o.conf, max_depth=o.max_depth), f["depth_k"]
+                label = prov.BY_NAME[f.get("depth_provenance", "unknown")]
+            else:
+                d, k, label = s.depth(f, "gt", max_depth=o.max_depth), f["gt_k"], prov.MEASURED
+        else:
+            path = Path(source) / f"{f['id']}.npy"
+            if not path.is_file():
+                skipped["depth_file_missing"] += 1
+                continue
+            d = np.load(path).astype(np.float32)
+            base, size = (f["k"], f["wh"]) if grid == "rgb" else (f["depth_k"], f.get("depth_wh", d.shape[::-1]))
+            k = scale_k(base, size, d.shape[::-1])
+            d = np.where(np.isfinite(d) & (d > 0) & (d < o.max_depth), d, 0).astype(np.float32)
+        d = edge_mask(d * np.float32(o.depth_scale if source == "sensor" else 1), o.edges)
+        if not (d > 0).any():
+            skipped["no_valid_depth"] += 1
+            continue
+        yield label, f, d, k
+
+
+def integrate(s, o, items):
+    grid = o3d.t.geometry.VoxelBlockGrid(("tsdf", "weight", "color"), (o3d.core.float32,) * 3, ((1), (1), (3)),
+                                         o.voxel, 16, 20000, o3d.core.Device("CPU:0"))
+    used = 0
+    for f, d, k in items:
+        if not (d > 0).any():
+            continue
+        rgb = resample(s.rgb(f), f["k"], k, (d.shape[1], d.shape[0]), cv2.INTER_LINEAR)
+        kt = o3d.core.Tensor(np.array([[k[0], 0, k[2]], [0, k[1], k[3]], [0, 0, 1.0]]))
+        ext = o3d.core.Tensor(np.linalg.inv(np.array(f["pose"])))
+        di = o3d.t.geometry.Image(np.ascontiguousarray(d))
+        ci = o3d.t.geometry.Image(np.ascontiguousarray(rgb.astype(np.float32) / 255))
+        blocks = grid.compute_unique_block_coordinates(di, kt, ext, 1.0, o.max_depth, o.trunc)
+        grid.integrate(blocks, di, ci, kt, kt, ext, 1.0, o.max_depth, o.trunc)
+        used += 1
+    if not used:
+        return o3d.geometry.TriangleMesh()
+    mesh = grid.extract_triangle_mesh(weight_threshold=o.min_weight).to_legacy()
+    return mesh
+
+
+def drop_small(mesh, voxel):
+    if len(mesh.triangles):
+        lab, count, _ = mesh.cluster_connected_triangles()
+        mesh.remove_triangles_by_mask(np.asarray(count)[np.asarray(lab)] < max(50, int(0.02 / voxel**2 * 0.5)))
+        mesh.remove_unreferenced_vertices()
+    return mesh
+
+
+def raycaster(mesh):
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
+    return scene
+
+
+def mask_covered(accepted, f, d, k):
+    """Zero the pixels of `d` whose ray already meets the accepted surface."""
+    pose = np.asarray(f["pose"], np.float64)
+    u, v = np.meshgrid(np.arange(d.shape[1]), np.arange(d.shape[0]))
+    dirs = np.stack([(u - k[2]) / k[0], (v - k[3]) / k[1], np.ones(u.shape)], -1) @ pose[:3, :3].T
+    rays = np.concatenate([np.broadcast_to(pose[:3, 3], dirs.shape), dirs], -1).astype(np.float32)
+    hit = np.isfinite(accepted.cast_rays(o3d.core.Tensor(rays))["t_hit"].numpy())
+    return np.where(hit, 0, d).astype(np.float32)
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("scene")
     a.add_argument("out", type=Path)
     a.add_argument("--depth", default="sensor")
+    a.add_argument("--fill", help="depth folder that may only add surface the first fusion lacks")
     a.add_argument("--voxel", type=float, default=0.02)
     a.add_argument("--trunc", type=float, default=4.0, help="truncation in voxels")
     a.add_argument("--conf", type=int, default=128)
@@ -50,43 +148,48 @@ def main():
     a.add_argument("--edges", choices=["none", "jump", "plane"], default="plane")
     o = a.parse_args()
     s = Scene(o.scene).subset(o.frames)
-    dev = o3d.core.Device("CPU:0")
-    grid = o3d.t.geometry.VoxelBlockGrid(("tsdf", "weight", "color"), (o3d.core.float32,) * 3, ((1), (1), (3)),
-                                         o.voxel, 16, 20000, dev)
-    t0, used = time.time(), 0
-    for f in s.frames:
-        if o.depth == "sensor":
-            d, k = s.depth(f, min_conf=o.conf, max_depth=o.max_depth), f["depth_k"]
-        elif o.depth == "gt":
-            d, k = s.depth(f, "gt", max_depth=o.max_depth), f["gt_k"]
+    t0 = time.time()
+
+    skipped, fill_skipped = Counter(), Counter()
+    by_label = {}
+    for label, f, d, k in sources(s, o, o.depth, skipped):
+        by_label.setdefault(label, []).append((f, d, k))
+    stages = [(label, by_label[label]) for label in prov.PRIORITY if label in by_label]
+    used = sum(len(items) for _, items in stages)
+    if o.fill:
+        label, _, _ = prov.declared(o.fill)
+        stages.append((label, [(f, d, k) for _, f, d, k in sources(s, o, o.fill, fill_skipped)]))
+
+    mesh, labels = o3d.geometry.TriangleMesh(), np.zeros(0, np.uint8)
+    for label, items in stages:
+        if len(mesh.triangles):
+            accepted = raycaster(mesh)
+            part = integrate(s, o, ((f, mask_covered(accepted, f, d, k), k) for f, d, k in items))
+            if len(part.triangles):
+                c = np.asarray(part.vertices)[np.asarray(part.triangles)].mean(1).astype(np.float32)
+                near = accepted.compute_distance(o3d.core.Tensor(c)).numpy() < 2 * o.voxel
+                part.remove_triangles_by_mask(near)
         else:
-            p = Path(o.depth) / f"{f['id']}.npy"
-            if not p.exists():
-                continue
-            d, k = np.load(p).astype(np.float32), f["k"]
-            k = [k[0] * d.shape[1] / f["wh"][0], k[1] * d.shape[0] / f["wh"][1],
-                 (k[2] + .5) * d.shape[1] / f["wh"][0] - .5, (k[3] + .5) * d.shape[0] / f["wh"][1] - .5]
-            d = np.where(np.isfinite(d) & (d < o.max_depth), d, 0).astype(np.float32)
-        d = d * np.float32(o.depth_scale)
-        if o.edges != "none":
-            d = edge_mask(d, o.edges)
-        rgb = resample(s.rgb(f), f["k"], k, (d.shape[1], d.shape[0]), cv2.INTER_LINEAR)
-        kt = o3d.core.Tensor(np.array([[k[0], 0, k[2]], [0, k[1], k[3]], [0, 0, 1.0]]))
-        ext = o3d.core.Tensor(np.linalg.inv(np.array(f["pose"])))
-        di = o3d.t.geometry.Image(np.ascontiguousarray(d))
-        ci = o3d.t.geometry.Image(np.ascontiguousarray(rgb.astype(np.float32) / 255))
-        blocks = grid.compute_unique_block_coordinates(di, kt, ext, 1.0, o.max_depth, o.trunc)
-        grid.integrate(blocks, di, ci, kt, kt, ext, 1.0, o.max_depth, o.trunc)
-        used += 1
+            part = integrate(s, o, items)
+        part = drop_small(part, o.voxel)
+        mesh += part
+        labels = np.concatenate([labels, np.full(len(part.triangles), label, np.uint8)])
+
     t1 = time.time()
-    mesh = grid.extract_triangle_mesh(weight_threshold=o.min_weight).to_legacy()
-    lab, count, _ = mesh.cluster_connected_triangles()
-    mesh.remove_triangles_by_mask(np.asarray(count)[np.asarray(lab)] < max(50, int(0.02 / o.voxel**2 * 0.5)))
-    mesh.remove_unreferenced_vertices()
     o.out.parent.mkdir(parents=True, exist_ok=True)
+    report = dict(frames=used, frames_expected=len(s.frames), skipped=dict(skipped), integrate_s=round(t1 - t0, 3),
+                  vertices=len(mesh.vertices), triangles=len(mesh.triangles),
+                  provenance=prov.summary(np.asarray(mesh.vertices), np.asarray(mesh.triangles), labels))
+    if o.fill:
+        report["fill_skipped"] = dict(fill_skipped)
+    if not len(mesh.triangles):
+        print(json.dumps(report | dict(error="no surface was reconstructed")))
+        sys.exit(2)
     o3d.io.write_triangle_mesh(str(o.out), mesh)
-    print(json.dumps(dict(frames=used, integrate_s=round(t1 - t0, 3), extract_s=round(time.time() - t1, 3),
-                          vertices=len(mesh.vertices), triangles=len(mesh.triangles))))
+    np.save(prov.faces_path(o.out), labels)
+    Path(f"{o.out}.json").write_text(json.dumps(report))
+    print(json.dumps(report))
 
 
-main()
+if __name__ == "__main__":
+    main()

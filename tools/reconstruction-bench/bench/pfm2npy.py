@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+import provenance
 from scene import Scene, resample, scale_k
 
 a = argparse.ArgumentParser()
@@ -15,6 +16,7 @@ a.add_argument("dir", type=Path)
 a.add_argument("--align")
 o = a.parse_args()
 frames = {f["id"]: f for f in Scene(o.align).frames} if o.align else {}
+provenance.declare(o.dir, "inferred", "rgb", engine="depth-anything.cpp")
 for p in o.dir.glob("*.pfm"):
     with open(p, "rb") as f:
         f.readline()

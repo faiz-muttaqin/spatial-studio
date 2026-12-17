@@ -12,6 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import provenance
 from scene import Scene
 
 a = argparse.ArgumentParser()
@@ -24,7 +25,7 @@ a.add_argument("--threads", type=int, default=1)
 o = a.parse_args()
 W, H, PW, PH = 504, 378, 256, 192
 f32, int8 = o.out / "promptda.onnx", o.out / "promptda-int8.onnx"
-o.out.mkdir(parents=True, exist_ok=True)
+provenance.declare(o.out, "inferred", "rgb", engine=f"promptda-small/{o.runtime}")
 
 
 def torch_model():

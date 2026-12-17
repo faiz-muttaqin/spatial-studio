@@ -68,7 +68,7 @@ def tum(src, out, n):
         d = cv2.imread(str(src / dname), cv2.IMREAD_UNCHANGED).astype(np.float32) / 5000.0
         write_depth(out / "depth" / f"{i}.png", cv2.remap(d, m1, m2, cv2.INTER_NEAREST))
         frames.append(dict(id=str(i), t=t, rgb=f"rgb/{i}.png", k=k, wh=[640, 480], pose=p.tolist(),
-                           depth=f"depth/{i}.png", depth_k=k))
+                           depth=f"depth/{i}.png", depth_k=k, depth_provenance="measured"))
     return dict(frames=frames, up=[0, 0, 1])
 
 
@@ -112,7 +112,7 @@ def arkit(src, out, n):
         cv2.imwrite(str(out / "conf" / f"{i}.png"), np.array([0, 128, 255], np.uint8)[np.clip(level, 0, 2)])
         sx, sy = low_m.shape[1] / w, low_m.shape[0] / h
         frames.append(dict(id=str(i), t=t, rgb=f"rgb/{i}.png", k=k, wh=[int(w), int(h)], pose=p.tolist(),
-                           depth=f"depth/{i}.png", conf=f"conf/{i}.png",
+                           depth=f"depth/{i}.png", conf=f"conf/{i}.png", depth_provenance="measured",
                            depth_k=[k[0] * sx, k[1] * sy, (k[2] + .5) * sx - .5, (k[3] + .5) * sy - .5],
                            gt=f"gt/{i}.png", gt_k=k))
     return dict(frames=frames, up=[0, 0, 1])

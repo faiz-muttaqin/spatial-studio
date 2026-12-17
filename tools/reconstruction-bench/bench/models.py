@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 import torch
 
+import provenance
 from scene import Scene, resample
 
 REFS = Path("/lab/refs")
@@ -165,7 +166,7 @@ if __name__ == "__main__":
     a.add_argument("--threads", type=int, default=3)
     o = a.parse_args()
     torch.set_num_threads(o.threads)
-    o.out.mkdir(parents=True, exist_ok=True)
+    provenance.declare(o.out, "inferred", "rgb", engine=o.engine)
     s = Scene(o.scene).subset(o.frames)
     poses, missing = {}, 0
     with torch.inference_mode():
