@@ -57,8 +57,9 @@ that steps back counts as due), and runs one attempt at a time: claim, renew the
 of it, supervise, complete, tidy the job's directory. Reconcile and claim fail independently: an
 error in one is reported (`onError`, `onReconcile`) and never stops the other. A cancel or a lost lease
 stops the converter's process tree; the attempt is then recorded as ended. `stop()` stops the running
-attempt and leaves the job to its lease, so the next reconcile requeues it. Wiring the loop into the
-editor's or the MCP server's start-up is left to the integrator; one process should run it.
+attempt and leaves the job to its lease, so the next reconcile requeues it. The editor's Node server
+runs the loop, one per process (`apps/editor/instrumentation.ts`, `apps/editor/lib/import-worker.ts`);
+the MCP server does not. `PASCAL_IMPORT_WORKER=off` keeps it from starting.
 
 `process-group.ts` is the building block a real runner can use to stop a tree. It is not enough on
 its own for an untrusted converter, and a real runner must close both gaps:
