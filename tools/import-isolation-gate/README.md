@@ -74,6 +74,39 @@ that is missing, unparseable, reports `error` (the probe threw) or is `not-run` 
 suite or memory run that timed out, exited non-zero or printed a line that was not JSON, is a
 `HARNESS-ERROR`, never a pass.
 
+## The real worker image (`--import-worker-image`)
+
+With `--import-worker-image <image built from Dockerfile.import-worker>`, two more candidates run
+(`image.mjs`). The worker there is the product, not a stand-in: its own entrypoint is PID 1, it is
+started with the options of the Compose service in
+[DEPLOYMENT.md](../../docs/spatial-studio/DEPLOYMENT.md#model-import-worker-image-not-applied) (no
+`--init`, no `/tmp`, user 1000:1000, `--restart unless-stopped`), and its slot is two tmpfs volumes.
+The application's side of the slot protocol is `slot-app.mjs`, run in a helper container that mounts
+both volumes read-write as the editor would (the product's side is `slot-runner.ts`). A gate route
+table, `image-routes.json`, mounted with the harness, lets the worker start `probe.mjs` as its
+converter with a fixed argument vector; the probe reads its configuration from a file in the job's
+input (`@/slot/in/input/gate.json`).
+
+| Scenario | What it shows |
+| --- | --- |
+| `worker-image-protocol` | W1: the worker's self-check passes with exactly the production mounts. W2: one job per generation, a restart and a new boot id. W3: the worker stops a sleeping converter at its own deadline with no application action. W4: a cancel file in the read-only input stops it, with no Docker socket. It runs no probe that forks, fills, allocates or escapes |
+| `worker-image-slot` | The fourteen probes against the real image (as processes beside its PID 1, like the other layouts), with job B running through the protocol in a second slot. P9 and P14 go through the real mechanisms: the previous job runs as a real converter, the application wipes the slot and the restart policy replaces the generation; the cancel is the protocol's, and the descendants die with PID 1. W5: a converter cannot kill, stop or trace PID 1, and PID 1 survived the bombs (the worker was never restarted) |
+
+P11 is still not run: it needs the Blender image (the Blender adapter's pull request).
+
+```sh
+# on the VM, from a clean export of the commit, as root
+docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
+node tools/import-isolation-gate/gate.mjs \
+  --app-image spatial-studio-editor:<sha8> \
+  --import-worker-image spatial-studio-import-worker:<sha8> \
+  --out tools/import-isolation-gate/results/<date>-image-<sha8>.json
+```
+
+A run of every scenario is the gate result: the two controls, the two stand-in layouts and the two
+image candidates. `--scenario worker-image-protocol` alone is harmless on a workstation (no bomb, no
+escape attempt); it is a subset, so it exits 3 at best.
+
 ## Probes
 
 Each probe runs inside the sandbox as the converter would (`probe.mjs`). `launch.mjs` stands in for
@@ -216,3 +249,6 @@ What this harness does not cover, and has not been changed to cover:
 
 Adding a probe means adding a function to `probe.mjs`, listing it in `suite()` and in `PROBE_IDS` in
 `lib.mjs`, and, if it is expected to fail for a control, listing it in that scenario's `mustFail`.
+An image scenario lists its own probes (`probes` in `image.mjs`); its W probes are judged in
+`lib.mjs` (`selfCheckProbe`, `generationProbe`, `stopProbe`, `pid1Probe`), and
+`REQUIRED_SELF_CHECKS` there must stay in step with `WORKER_SELF_CHECKS` in the worker's protocol.

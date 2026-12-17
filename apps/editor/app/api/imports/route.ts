@@ -1,3 +1,4 @@
+import { IMPORT_LIMITS } from '@pascal-app/mcp/imports'
 import type { CreateImportJobRequest } from '@pascal-app/mcp/imports/upload'
 import { guardSceneApiRequest, sceneApiJson, sceneApiPreflight } from '@/lib/scene-api-security'
 import {
@@ -17,6 +18,18 @@ const MAX_DECLARATION_BYTES = 128 * 1024
 
 export function OPTIONS(request: Request) {
   return sceneApiPreflight(request)
+}
+
+/**
+ * The caller's recent imports, newest first, and the limits a declaration must meet, so a browser
+ * can check a selection before declaring it. Jobs are scoped to the caller's principal: the
+ * signed-in session never lists the scene token's jobs, nor the other way round.
+ */
+export async function GET(request: Request) {
+  const guard = guardSceneApiRequest(request)
+  if (guard) return guard
+  const jobs = (await getImportUploadStore()).listImportJobs(importPrincipal(request))
+  return sceneApiJson(request, { jobs, limits: IMPORT_LIMITS })
 }
 
 /**

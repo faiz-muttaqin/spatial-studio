@@ -5,6 +5,7 @@ import { activateCatalogItem, ItemsPanel } from '@pascal-app/editor'
 import { LoaderCircle, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PreparedItem } from '@/lib/import-item'
+import { ModelImportsPanel } from './model-imports'
 
 const api = '/api/workspace-items'
 const control = 'min-w-0 rounded-lg bg-muted px-2.5 py-2 text-xs focus-visible:outline-ring'
@@ -15,7 +16,8 @@ const dimensions = (size: number[]) =>
 
 export function EditorItemsPanel() {
   const i18n = usePascalI18n()
-  const [workspace, setWorkspace] = useState(false)
+  const [view, setView] = useState<'built-in' | 'workspace' | 'imports'>('built-in')
+  const workspace = view === 'workspace'
   const [items, setItems] = useState<AssetInput[]>([])
   const [draft, setDraft] = useState<PreparedItem | null>(null)
   const [name, setName] = useState('')
@@ -120,26 +122,31 @@ export function EditorItemsPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="mx-2 mt-2 flex rounded-xl bg-muted p-1">
-        {[
-          i18n._({ id: 'app.items.builtIn', message: 'Built-in' }),
-          i18n._({ id: 'app.items.workspace', message: 'Workspace' }),
-        ].map((label, index) => (
+        {(
+          [
+            ['built-in', i18n._({ id: 'app.items.builtIn', message: 'Built-in' })],
+            ['workspace', i18n._({ id: 'app.items.workspace', message: 'Workspace' })],
+            ['imports', i18n._({ id: 'app.items.imports', message: 'Imports' })],
+          ] as const
+        ).map(([id, label]) => (
           <button
-            key={label}
+            key={id}
             type="button"
-            aria-pressed={workspace === (index === 1)}
+            aria-pressed={view === id}
             disabled={busy}
-            onClick={() => setWorkspace(index === 1)}
-            className="flex-1 rounded-lg py-1.5 text-xs font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+            onClick={() => setView(id)}
+            className="flex-1 rounded-lg py-1.5 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
           >
             {label}
           </button>
         ))}
       </div>
-      {!workspace ? (
+      {view === 'built-in' ? (
         <div className="min-h-0 flex-1">
           <ItemsPanel showSourceFilter={false} showTagFilters={false} />
         </div>
+      ) : view === 'imports' ? (
+        <ModelImportsPanel />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
           {error && (

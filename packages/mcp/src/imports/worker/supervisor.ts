@@ -21,6 +21,8 @@ import {
   type Lease,
   type RecordedFile,
 } from '../queue/store'
+import type { PreviewRenderer } from '../review/preview'
+import { type ReviewOptions, reviewOutputs } from '../review/record'
 import {
   AttemptFailure,
   buildRequest,
@@ -42,6 +44,10 @@ export interface SupervisorOptions {
   killGraceMs?: number
   /** A preflight that has not answered by then counts as failed. Default 60 s. */
   preflightTimeoutMs?: number
+  /** Draws a preview of each admitted model; without one, every preview is recorded missing. */
+  preview?: PreviewRenderer
+  /** Each preview not drawn by then is recorded missing. Default 60 s. */
+  previewTimeoutMs?: number
   onStep?: (step: ImportStep) => void
 }
 
@@ -151,7 +157,12 @@ export async function superviseAttempt(
       outcome = failed('cancelled', `the attempt was stopped${unconfirmed}`)
     else if (!run.stopped)
       outcome = failed('converter_crashed', `the converter left processes behind${unconfirmed}`)
-    else outcome = await collectResult(queue.root, request, roots, run.exit, limits)
+    else
+      outcome = await collectResult(queue.root, request, roots, run.exit, limits, {
+        preview: options.preview,
+        previewTimeoutMs: options.previewTimeoutMs,
+        signal,
+      })
     options.onStep?.('attempt:result-collected')
     return run.stopped ? outcome : { ...outcome, processEnded: false }
   } catch (error) {
@@ -228,7 +239,9 @@ async function runUnderWallTime(
 
 /**
  * Reads `result.json` and checks every claim in it against the disk. A zero exit code is never
- * success on its own (§8), and a non-zero exit is a crash whatever the result says.
+ * success on its own (§8), and a non-zero exit is a crash whatever the result says. A result with
+ * outputs is then reviewed (`reviewOutputs`): its models admitted, drawn and recorded in
+ * `review.json`, before the job can reach `review_ready`.
  */
 export async function collectResult(
   root: string,
@@ -236,6 +249,7 @@ export async function collectResult(
   roots: AttemptRoots,
   exit: ConversionExit,
   limits: ProcessLimits,
+  review: ReviewOptions = {},
 ): Promise<AttemptOutcome> {
   const logs = await collectLogs(root, `${roots.attemptRoot}/logs`, limits.logBytes)
   if (!Array.isArray(logs)) return failed('resource_limit_exceeded', logs.over)
@@ -343,11 +357,18 @@ export async function collectResult(
   }
   if (!outputs.length)
     return failed('converter_output_invalid', 'no output file was produced', kept)
+  const reviewed = await reviewOutputs(root, roots.attemptRoot, result.outputs, review)
+  if (!reviewed.ok)
+    return {
+      ...failed(reviewed.code, reviewed.detail, kept),
+      route: echo.converter.route,
+      reportSha256: report.sha256,
+    }
   return {
     status: 'review_ready',
     route: echo.converter.route,
     reportSha256: report.sha256,
-    files: [...outputs, ...kept],
+    files: [...outputs, ...reviewed.files, ...kept],
   }
 }
 

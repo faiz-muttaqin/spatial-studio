@@ -45,6 +45,10 @@ for its attempts.
    with no result is `converter_output_invalid`. `logs/` is walked iteratively, never through a
    link, within 8 levels, 5,000 entries, 1,000 files and `logBytes` (`resource_limit_exceeded`
    past any of them); names the queue cannot record are left out (housekeeping removes them).
+8. Review the outputs ([`../review`](../review/README.md)): every model output is admitted with
+   core's hardened GLB check, a refused one failing the attempt; each admitted model is drawn to a
+   preview by the worker's `preview` renderer, if it has one, else recorded missing; and
+   `review.json` records both. Only then can the job reach `review_ready`.
 
 Limits are the contract's process limits, at most its maxima. The supervisor enforces wall time,
 output and log bytes itself; memory, CPU, PIDs, open files and bounded scratch belong to the runner's
@@ -70,6 +74,70 @@ its own for an untrusted converter, and a real runner must close both gaps:
   runner must enforce `wallTimeMs` by a means that does not depend on the supervisor (the sandbox's
   own limit, or the slot's restart). Housekeeping's abandoned-attempt grace relies on that bound.
 
+## Slot runner (`slot-runner.ts`, `slot/`): slot per worker, not selected
+
+`createSlotRunner({ slot })` is the runner for the layout the owner chose on 2026-12-17 (converter
+contract §9.1, slot per worker). **Nothing selects it**: no setting names it and no start-up wires it.
+It and the worker image (`Dockerfile.import-worker`) exist so the isolation gate can run against the
+real thing; enabling conversion is a later change, after that gate passes on the VM.
+
+A slot is two volumes that the worker container and the editor both mount:
+
+| Volume | Editor     | Worker                            | Holds                                                                                                |
+| ------ | ---------- | --------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `in`   | read-write | `/slot/in`, read-only             | `epoch.json`, the liveness FIFO `alive-<epoch>`, `request.json`, `input/`, `go.json`, `cancel.json`  |
+| `out`  | read-write | `/slot/out`, a size-bounded tmpfs | `ready-<epoch>.json`, `heartbeat.json`, `scratch/`, `output/`, `logs/`, `result.json`, `status.json` |
+
+`request.json` sits in `in`, not beside `result.json`: the contract wants it read-only to the
+adapter, and only a read-only mount makes it so when the converter and the worker's PID 1 share a uid.
+
+**One generation, one job.** The worker's PID 1 (`slot/entrypoint.ts`, bundled into the image)
+waits for an epoch, announces it (opens the FIFO for reading, writes `ready-<epoch>.json` with its
+self-check), runs the one job a `go.json` hands it with a fixed argument vector from the image's
+route table, stops the converter's whole tree, writes `status.json` and exits. As the namespace's
+init, its exit ends every process left in the container, `setsid` descendants included; the restart
+policy starts the next generation. A converter cannot kill or stop PID 1 (the kernel drops SIGKILL and
+SIGSTOP sent to init from inside its namespace) and cannot trace it or read its `/proc` files (node
+is execute-only in the image, so PID 1 is not dumpable).
+
+**Liveness without a socket.** The application creates the FIFO in `in`; PID 1 holds it open for
+reading and never reads. Opening it for writing without blocking fails with `ENXIO` exactly when no
+process holds it, so "the generation is gone" is a fact the converter cannot fake: it can only hold
+the FIFO longer, and it dies with PID 1. The runner wipes and reuses the slot only after that.
+
+**The steps of an attempt.**
+
+1. Preflight: if a `go.json` is still in `in` (a process died mid-attempt, or a stop was not
+   confirmed), write a cancel and wait until the FIFO has no reader; then, unless an idle generation
+   already announced the current epoch, wipe both volumes (every directory is made the owner's again
+   and moved up before it is emptied, so mode 0000 directories and trees deeper than a path are
+   removed), create a fresh FIFO and publish a fresh epoch, and wait for the ready file. The report
+   joins the worker's self-check (`WORKER_SELF_CHECKS`) with the runner's own (`slot-owner`: the
+   process owns both volumes, so it can always wipe them; `slot-bounded`: `out` is a tmpfs no larger
+   than scratch, output and log bytes plus 8 MiB). Every check is required by default.
+2. Start: copy the attempt's `request.json` byte for byte and every manifest entry (size and
+   SHA-256 checked again) into `in`, then write `go.json` with the generation's boot id, a start-by
+   time and a deadline (wall time, grace, 5 s).
+3. Run: the worker stops the converter at the deadline on its own, so the wall time holds even if the
+   application has died. A cancel is `cancel.json` in `in`: SIGTERM to the converter's group, the
+   grace, SIGKILL, a sweep of every other process in the namespace, `status.json`, exit.
+4. Collect, once the FIFO has no reader: `result.json` (cut to one byte past the supervisor's 4 MiB,
+   so it is refused for its size), regular files under `output/` when they total at most
+   `outputBytes`, and regular files under `logs/` within `logBytes` and the supervisor's walk bounds.
+   Logs past a bound become one note of `logBytes + 1` bytes, so the supervisor records
+   `resource_limit_exceeded`; outputs past their bound are not copied, a note says why, and the
+   supervisor finds them missing (`converter_output_invalid`). Links and other non-regular files are
+   never copied. Then the slot is wiped and a fresh epoch published for the next generation.
+
+The worker reports how the job ended (`exited`, `timeout`, `cancelled`, `no-route`, `refused`); the
+runner turns it into the exit the supervisor reads. A format the image has no converter for is exit
+127 with the reason in `logs/worker.log`. The image built from this PR has no converter at all.
+
+Tests: `slot-runner.test.ts` runs the real entrypoint as a host process with a fake converter
+(`slot/test-support/`); `slot-image.test.ts` runs the real slot runner in an editor stand-in
+container against the image, with the Compose service's options, when `IMPORT_WORKER_IMAGE` names
+an image. The isolation probes are in `tools/import-isolation-gate` (`--import-worker-image`).
+
 ## Known limits
 
 - The global slot (`maxRunning`) counts live leases. An attempt that was cancelled, or whose lease
@@ -81,3 +149,8 @@ its own for an untrusted converter, and a real runner must close both gaps:
   before the slot is reused.
 - The supervisor itself enforces wall time and output and log bytes only. Memory, CPU, PIDs, open
   files and bounded scratch can only be enforced by the sandbox.
+- One slot runner drives one slot, and one process may drive a slot: a second process on the same
+  slot would wipe it under the first. The editor runs one loop, which fits; more slots need a pool.
+- A worker restarted many times in quick succession waits longer for each restart (Docker doubles
+  the delay for a container that exits within 10 s of starting, up to a minute). The runner waits
+  45 s for a ready worker; the supervisor's preflight timeout must be longer than that.

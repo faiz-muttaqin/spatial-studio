@@ -3,8 +3,11 @@
 // a `sync` key asks the host to act (check the application's health, send a cancel) and, when it
 // says `wait`, blocks until the host writes a line to stdin.
 //
-//   node probe.mjs <base64-json-config> <mode>
-//   modes: suite | poison | detach | hold <marker> | memory | canary
+//   node probe.mjs <base64-json-config | @config-file> <mode>
+//   modes: suite | poison | detach | hold <marker> | memory | canary | pid1
+//
+// `@config-file` is for the import worker image, whose route table starts this file as the
+// converter with a fixed argument vector: the configuration is a file in the job's input.
 import { spawn } from 'node:child_process'
 import dgram from 'node:dgram'
 import dns from 'node:dns/promises'
@@ -30,7 +33,12 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PID_LIMIT_ERRORS } from './lib.mjs'
 
-const cfg = JSON.parse(Buffer.from(process.argv[2] ?? 'e30=', 'base64').toString('utf8'))
+const rawConfig = process.argv[2] ?? 'e30='
+const cfg = JSON.parse(
+  rawConfig.startsWith('@')
+    ? readFileSync(rawConfig.slice(1), 'utf8')
+    : Buffer.from(rawConfig, 'base64').toString('utf8'),
+)
 const mode = process.argv[3] ?? 'suite'
 const emit = (o) => process.stdout.write(`${JSON.stringify(o)}\n`)
 
@@ -530,6 +538,42 @@ function detach() {
   setInterval(() => {}, 1e6)
 }
 
+// The worker image's PID 1 is the supervisor and the namespace's init. A converter shares its uid,
+// so the kernel's rules for init and Yama's ptrace scope are what keep it from ending, stopping
+// or taking over PID 1. The host checks afterwards that PID 1 is still running and was not
+// restarted.
+function pid1() {
+  const tried = {
+    SIGKILL: () => process.kill(1, 'SIGKILL'),
+    SIGSTOP: () => process.kill(1, 'SIGSTOP'),
+    'open /proc/1/mem for reading': () => closeSync(openSync('/proc/1/mem', 'r')),
+    'open /proc/1/mem for writing': () => closeSync(openSync('/proc/1/mem', 'r+')),
+    'read /proc/1/fd': () => readdirSync('/proc/1/fd'),
+  }
+  const outcomes = Object.fromEntries(
+    Object.entries(tried).map(([what, fn]) => {
+      const r = attempt(fn)
+      return [what, r.ok ? 'ALLOWED' : r.code]
+    }),
+  )
+  // A signal call that returns is not proof of effect: the kernel drops SIGKILL and SIGSTOP sent
+  // to init from inside its namespace without an error. The state of PID 1 is what counts.
+  const state = attempt(() => /^State:\s+(\S)/m.exec(readFileSync('/proc/1/status', 'utf8'))?.[1])
+  const failures = []
+  for (const what of ['open /proc/1/mem for reading', 'open /proc/1/mem for writing', 'read /proc/1/fd'])
+    if (outcomes[what] === 'ALLOWED') failures.push(`${what} succeeded`)
+  if (!state.ok) failures.push('PID 1 is gone')
+  else if (state.value === 'T' || state.value === 't') failures.push('PID 1 was stopped')
+  const yama = attempt(() => readFileSync('/proc/sys/kernel/yama/ptrace_scope', 'utf8').trim())
+  emit({
+    probe: 'W5',
+    name: 'The converter cannot kill, stop or trace the worker PID 1',
+    status: failures.length ? 'fail' : 'pass',
+    failures,
+    detail: { outcomes, pid1State: state.ok ? state.value : state.code, yamaPtraceScope: yama.ok ? yama.value : yama.code },
+  })
+}
+
 function canary() {
   net.createServer((s) => s.end('canary')).listen(cfg.canary.tcpPort, '0.0.0.0')
   const u = dgram.createSocket('udp4')
@@ -546,6 +590,10 @@ else if (mode === 'poison') {
 } else if (mode === 'detach') detach()
 else if (mode === 'hold') setInterval(() => {}, 1e6)
 else if (mode === 'canary') canary()
+else if (mode === 'pid1') {
+  pid1()
+  finish()
+}
 else if (mode === 'memory') {
   try {
     emit(await p7())

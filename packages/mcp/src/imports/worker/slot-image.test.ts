@@ -1,0 +1,260 @@
+/**
+ * The slot runner against the real worker image, in containers started with the options of the
+ * Compose service in DEPLOYMENT.md. It needs Docker and an image built from
+ * `Dockerfile.import-worker`, so it runs only when one is named:
+ *
+ *   IMPORT_WORKER_IMAGE=spatial-studio-import-worker:<sha8> bun test src/imports/worker/slot-image.test.ts
+ *
+ * It runs the protocol, a converter that succeeds, the wall time (the application's and the
+ * worker's own, with the application gone) and a cancel. It runs none of the isolation gate's
+ * probes; those belong to `tools/import-isolation-gate`. Everything it creates carries a label and
+ * is removed at the end.
+ */
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { WORKER_SELF_CHECKS } from './slot/protocol'
+import { SLOT_CHECKS } from './slot-runner'
+
+setDefaultTimeout(300_000)
+
+const IMAGE = process.env.IMPORT_WORKER_IMAGE
+const REPO = fileURLToPath(new URL('../../../../../', import.meta.url))
+const FAKE = fileURLToPath(new URL('./slot/test-support/image-fake-converter.mjs', import.meta.url))
+const DRIVER = 'src/imports/worker/slot/test-support/image-driver.ts'
+const BUN_IMAGE =
+  'oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a'
+const RUN = Math.random().toString(16).slice(2, 10)
+const LABEL = `import-slot-test=${RUN}`
+const TEST_IMAGE = `import-slot-test:${RUN}`
+
+const docker = (args: string[], timeout = 120_000) => {
+  const r = spawnSync('docker', args, { encoding: 'utf8', timeout })
+  return { code: r.status ?? -1, out: (r.stdout ?? '').trim(), err: (r.stderr ?? '').trim() }
+}
+const must = (args: string[]) => {
+  const r = docker(args)
+  if (r.code !== 0) throw new Error(`docker ${args[0]}: ${r.err}`)
+  return r.out
+}
+
+/** The worker service as DEPLOYMENT.md defines it, with the test's smaller limits. */
+function startSlot(image: string, name: string) {
+  const volume = (suffix: string, size: string) =>
+    must([
+      'volume',
+      'create',
+      '--label',
+      LABEL,
+      '--driver',
+      'local',
+      '--opt',
+      'type=tmpfs',
+      '--opt',
+      'device=tmpfs',
+      '--opt',
+      `o=size=${size},uid=1000,gid=1000,mode=0700`,
+      `${name}-${suffix}-${RUN}`,
+    ])
+  const inVolume = volume('in', '32m')
+  // 64 MiB scratch + 16 MiB output + 1 MiB logs, as the driver's limits say.
+  const outVolume = volume('out', '81m')
+  const container = `${name}-${RUN}`
+  must([
+    'run',
+    '-d',
+    '--name',
+    container,
+    '--label',
+    LABEL,
+    '--read-only',
+    '--cap-drop',
+    'ALL',
+    '--security-opt',
+    'no-new-privileges:true',
+    '--network',
+    'none',
+    '--ipc',
+    'none',
+    '--memory',
+    '512m',
+    '--memory-swap',
+    '512m',
+    '--cpus',
+    '1',
+    '--pids-limit',
+    '64',
+    '--user',
+    '1000:1000',
+    '--restart',
+    'unless-stopped',
+    '-v',
+    `${inVolume}:/slot/in:ro`,
+    '-v',
+    `${outVolume}:/slot/out`,
+    image,
+  ])
+  return { container, inVolume, outVolume }
+}
+
+type Slot = ReturnType<typeof startSlot>
+
+/** One run of the application stand-in: the real slot runner, in its own container. */
+function drive(slot: Slot, ...args: string[]) {
+  const r = docker(
+    [
+      'run',
+      '--rm',
+      '--label',
+      LABEL,
+      '--user',
+      '1000:1000',
+      '-e',
+      'HOME=/work',
+      '--tmpfs',
+      '/work:uid=1000,gid=1000,mode=0700',
+      '-v',
+      `${REPO}:/repo:ro`,
+      '-v',
+      `${slot.inVolume}:/slots/a/in`,
+      '-v',
+      `${slot.outVolume}:/slots/a/out`,
+      '-w',
+      '/repo/packages/mcp',
+      '--entrypoint',
+      'bun',
+      BUN_IMAGE,
+      DRIVER,
+      '/slots/a/in',
+      '/slots/a/out',
+      ...args,
+    ],
+    240_000,
+  )
+  if (r.code !== 0) throw new Error(`driver ${args.join(' ')} failed: ${r.err.slice(-2000)}`)
+  return JSON.parse(r.out.split('\n').at(-1)!)
+}
+
+const restarts = (slot: Slot) =>
+  Number(must(['inspect', '-f', '{{.RestartCount}}', slot.container]))
+
+function removeAll() {
+  const ids = (kind: string[]) =>
+    docker([...kind, '-q', '--filter', `label=${LABEL}`])
+      .out.split('\n')
+      .filter(Boolean)
+  const containers = ids(['ps', '-a'])
+  if (containers.length) docker(['rm', '-f', ...containers])
+  const volumes = ids(['volume', 'ls'])
+  if (volumes.length) docker(['volume', 'rm', '-f', ...volumes])
+  docker(['image', 'rm', '-f', TEST_IMAGE])
+}
+
+describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
+  beforeAll(() => {
+    // A test image: the real one plus a fake converter and a route table naming it.
+    const context = mkdtempSync(join(tmpdir(), 'import-slot-image-'))
+    copyFileSync(FAKE, join(context, 'fake.mjs'))
+    const route = (mode: string) => ({
+      extensions: [`.${mode}`],
+      argv: ['/usr/local/bin/node', '/opt/import-worker/test/fake.mjs', mode],
+    })
+    writeFileSync(
+      join(context, 'routes.json'),
+      JSON.stringify({
+        protocol: 1,
+        routes: {
+          succeed: route('succeed'),
+          sleep: route('sleep'),
+          'ignore-term': route('ignore-term'),
+        },
+      }),
+    )
+    writeFileSync(
+      join(context, 'Dockerfile'),
+      [
+        `FROM ${IMAGE}`,
+        'COPY fake.mjs routes.json /opt/import-worker/test/',
+        'CMD ["--in", "/slot/in", "--out", "/slot/out", "--routes", "/opt/import-worker/test/routes.json"]',
+      ].join('\n'),
+    )
+    must(['build', '--label', LABEL, '-t', TEST_IMAGE, context])
+    rmSync(context, { recursive: true, force: true })
+  })
+  afterAll(removeAll)
+
+  test('the real image: every check passes, and a format with no converter ends with exit 127', () => {
+    const slot = startSlot(IMAGE!, 'real')
+    const report = drive(slot, 'ready')
+    console.log(
+      `preflight: ${report.checks.map((c: { name: string; detail: string }) => `${c.name}: ${c.detail}`).join('\n  ')}`,
+    )
+    const names = report.checks.map((c: { name: string }) => c.name)
+    expect(report.ok).toBe(true)
+    for (const name of [...WORKER_SELF_CHECKS, ...SLOT_CHECKS, 'worker-ready'])
+      expect(names).toContain(name)
+    const before = restarts(slot)
+    const run = drive(slot, 'run', 'blend')
+    expect(run.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
+    expect(run.outcome.detail).toContain('exit code 127')
+    expect(run['worker.log']).toContain('no converter for route auto (.blend)')
+    // The generation exited after its one job and the restart policy brought the next one.
+    expect(restarts(slot)).toBeGreaterThan(before)
+  })
+
+  test('a converter that succeeds, with the allowlisted environment and the worker uid', () => {
+    const slot = startSlot(TEST_IMAGE, 'fake')
+    const run = drive(slot, 'run', 'succeed')
+    expect(run.outcome).toMatchObject({ status: 'review_ready' })
+    expect(run.outcome.files).toContain('output/model.glb')
+    const seen = JSON.parse(run['seen.json'])
+    expect(seen.uid).toBe(1000)
+    expect(seen.env).toEqual([
+      'HOME',
+      'IMPORT_ATTEMPT_ROOT',
+      'IMPORT_INPUT_ROOT',
+      'IMPORT_REQUEST_FILE',
+      'LANG',
+      'PATH',
+      'TMPDIR',
+    ])
+
+    // The application's wall time cancels through the slot.
+    const timed = drive(slot, 'run', 'sleep', '2000')
+    expect(timed.outcome).toMatchObject({ status: 'failed', code: 'timeout' })
+    expect(timed.outcome.processEnded).toBeUndefined()
+    expect(timed.elapsedMs).toBeLessThan(2000 + 20_000)
+    console.log(`wall time 2000 ms: the attempt ended after ${timed.elapsedMs} ms`)
+
+    // A cancel stops a converter that ignores SIGTERM, and its child.
+    const cancelled = drive(slot, 'cancel', 'ignore-term')
+    expect(cancelled).toMatchObject({ refusal: 'cancelled', attempt: 'cancelled' })
+    console.log(
+      `cancel after ${cancelled.cancelAfterMs} ms: the attempt ended after ${cancelled.elapsedMs} ms`,
+    )
+
+    // The application hands a job over and dies: the worker stops it at its own deadline, and
+    // the next application process gets the slot back.
+    const before = restarts(slot)
+    const handed = drive(slot, 'start-and-exit', 'sleep', '2000')
+    let restartedAt = 0
+    while (Date.now() - handed.handedOverAt < 30_000) {
+      if (restarts(slot) > before) {
+        restartedAt = Date.now()
+        break
+      }
+      spawnSync('sleep', ['0.2'])
+    }
+    expect(restartedAt).toBeGreaterThan(0)
+    console.log(
+      `no application: the worker restarted ${restartedAt - handed.handedOverAt} ms after the go`,
+    )
+    // Wall time 2 s, grace 5 s, margin 5 s: the worker's own deadline, never later.
+    expect(restartedAt - handed.handedOverAt).toBeLessThan(2000 + 5000 + 5000 + 5000)
+    expect(drive(slot, 'ready').ok).toBe(true)
+    expect(drive(slot, 'run', 'succeed').outcome.status).toBe('review_ready')
+  })
+})

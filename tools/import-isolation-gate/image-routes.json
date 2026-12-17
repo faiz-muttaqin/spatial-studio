@@ -1,0 +1,37 @@
+{
+  "protocol": 1,
+  "routes": {
+    "gate-poison": {
+      "extensions": [".gate-poison"],
+      "argv": ["/usr/local/bin/node", "/gate/probe.mjs", "@/slot/in/input/gate.json", "poison"]
+    },
+    "gate-detach": {
+      "extensions": [".gate-detach"],
+      "argv": ["/usr/local/bin/node", "/gate/probe.mjs", "@/slot/in/input/gate.json", "detach"]
+    },
+    "gate-hold": {
+      "extensions": [".gate-hold"],
+      "argv": [
+        "/usr/local/bin/node",
+        "/gate/probe.mjs",
+        "@/slot/in/input/gate.json",
+        "hold",
+        "gate-jobB-hold"
+      ]
+    },
+    "gate-sleep": {
+      "extensions": [".gate-sleep"],
+      "argv": [
+        "/usr/local/bin/node",
+        "/gate/probe.mjs",
+        "@/slot/in/input/gate.json",
+        "hold",
+        "gate-sleep-marker"
+      ]
+    },
+    "gate-exit0": {
+      "extensions": [".gate-exit0"],
+      "argv": ["/usr/local/bin/node", "-e", "process.exit(0)"]
+    }
+  }
+}

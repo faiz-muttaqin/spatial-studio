@@ -274,26 +274,18 @@ export async function launchImportWorker(
   }
 }
 
-/** SQLite's own error strings ("database is locked", "unable to open database file"). */
-const PLAIN_REASON = /^[a-z][a-z ]{2,79}$/
+const ERROR_CODE = /^[A-Z][A-Z0-9_]*$/
 
 /**
- * What went wrong, without anything a message may carry (paths, names): the error's code (errno,
- * or SQLite's with its fixed error string), else its cause's, else its class name with the last
- * clause of its message when that is plain words. The SQLite driver wraps a failed open in an
- * Error with no code, ending its message with SQLite's reason.
+ * An error's code, or the first code down its causes: errno, SQLite's (with the numeric result
+ * code `node:sqlite` adds), or `PASCAL_IMPORT_CONVERSION` for a refused setting. `unknown` when
+ * there is none. Never message text, which can hold a path or a name.
  */
 export function errorCode(error: unknown, depth = 0): string {
-  const { code, errstr, name, message, cause } = (error ?? {}) as Record<string, unknown>
-  if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code))
-    return typeof errstr === 'string' && PLAIN_REASON.test(errstr) ? `${code}: ${errstr}` : code
-  if (cause !== undefined && depth < 4) {
-    const inner = errorCode(cause, depth + 1)
-    if (inner.includes(':') || /^[A-Z][A-Z0-9_]*$/.test(inner)) return inner
-  }
-  const kind = typeof name === 'string' && /^\w+$/.test(name) ? name : 'unknown'
-  const reason = typeof message === 'string' ? message.split(': ').at(-1) : undefined
-  return reason && PLAIN_REASON.test(reason) ? `${kind}: ${reason}` : kind
+  const { code, errcode, cause } = (error ?? {}) as Record<string, unknown>
+  if (typeof code === 'string' && ERROR_CODE.test(code))
+    return Number.isInteger(errcode) ? `${code} ${errcode}` : code
+  return cause !== undefined && depth < 4 ? errorCode(cause, depth + 1) : 'unknown'
 }
 
 const PASSES = new Set([

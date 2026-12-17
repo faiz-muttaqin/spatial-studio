@@ -27,7 +27,8 @@ on leaving `running` and `expires_at` where it means nothing.
   same question without extending it; the supervisor asks it again right before starting anything.
 - `markRunning(lease)`: attempt `leased → running`, fenced the same way.
 - `complete(lease, outcome)`: `running → review_ready` with the attempt's files recorded
-  (`output`, `preview`, `report`, `log`, keyed `attempts/<attempt>/<path>`), or
+  (`output`, `preview`, `report`, `log`, keyed `attempts/<attempt>/<path>`; the server's own
+  `review.json` and `previews/` among them), or
   `running → failed` with a converter-contract failure code. Either sets `expires_at` to now plus
   the retention (`finishedRetentionMs`, 24 h). Fenced.
 - `retry(jobId)`: `failed` or `review_ready` back to `queued`, while
@@ -63,7 +64,8 @@ run finishes. A second run straight after a first is quiet (`isQuiet`).
 2. Attempts left `leased`/`running` that are not their job's live attempt become `failed`.
 3. Queued jobs that used every attempt, or waited longer than `maxQueuedMs` (24 h, so sources do
    not pile up when no worker runs), become `failed`.
-4. Jobs in `publishing` longer than `publishingTimeoutMs` (30 min) go back to `review_ready`.
+4. Jobs in `publishing` longer than `publishingTimeoutMs` (30 min) go back to `review_ready`,
+   where publishing again finishes them ([`../review`](../review/README.md)) onto the same item.
 5. `uploading` and `validating` jobs whose `expires_at` has passed become `expired`; their open
    upload sessions `expired`, their staging rows `deleted`. The time is checked again inside the
    transaction, so an upload that has just extended it is not expired.

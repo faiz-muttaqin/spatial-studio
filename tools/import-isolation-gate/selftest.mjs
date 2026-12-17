@@ -13,10 +13,15 @@ import {
   assess,
   cancelProbe,
   checkScenarioNames,
+  generationProbe,
   healthFailures,
   PID_LIMIT_ERRORS,
   PROBE_IDS,
   parseArgs,
+  pid1Probe,
+  REQUIRED_SELF_CHECKS,
+  selfCheckProbe,
+  stopProbe,
   scanMarked,
   scanProgram,
   scenarioVerdict,
@@ -412,6 +417,78 @@ test('launch.mjs starts one converter and reports its exit (no sweep, harmless)'
   assert.equal(r.status, 0)
   assert.match(r.stdout, /"sync":"launched"/)
   assert.match(r.stdout, /"sync":"child-exited","code":0/)
+})
+
+// ---------------------------------------------------------------- the import worker image
+
+test('W probes are judged over the scenario own probe list', () => {
+  const pass = (probe) => ({ probe, name: probe, status: 'pass', failures: [], detail: {} })
+  const found = new Map(['W1', 'W2', 'W3', 'W4'].map((id) => [id, pass(id)]))
+  const ids = ['W1', 'W2', 'W3', 'W4']
+  const def = { kind: 'candidate' }
+  assert.equal(scenarioVerdict(def, assess(found, {}, [], ids)).verdict, 'pass')
+  found.delete('W3')
+  const missing = scenarioVerdict(def, assess(found, {}, [], ids))
+  assert.equal(missing.verdict, 'HARNESS-ERROR')
+  assert.match(missing.reason, /W3: no result/)
+  // The default list is still the fourteen probes.
+  assert.match(scenarioVerdict(def, assess(found, {}, [])).reason, /P1: no result/)
+})
+
+test('W1 needs every required self-check reported and passed', () => {
+  const all = REQUIRED_SELF_CHECKS.map((name) => ({ name, passed: true, detail: 'ok' }))
+  assert.equal(selfCheckProbe({ selfCheck: all }).status, 'pass')
+  assert.equal(selfCheckProbe(null).status, 'fail')
+  const missing = selfCheckProbe({ selfCheck: all.filter((c) => c.name !== 'pid-1') })
+  assert.deepEqual(missing.failures, ['pid-1: not reported'])
+  const failing = all.map((c) => (c.name === 'environment' ? { ...c, passed: false, detail: 'PWD' } : c))
+  assert.deepEqual(selfCheckProbe({ selfCheck: failing }).failures, ['environment: PWD'])
+  assert.ok(REQUIRED_SELF_CHECKS.includes('not-dumpable'))
+})
+
+test('W2 needs exit 0, a restart and a new boot id', () => {
+  const good = {
+    status: { outcome: 'exited', code: 0 },
+    restartsBefore: 1,
+    restartsAfter: 2,
+    firstBoot: 'a',
+    nextBoot: 'b',
+  }
+  assert.equal(generationProbe(good).status, 'pass')
+  assert.equal(generationProbe({ ...good, restartsAfter: 1 }).status, 'fail')
+  assert.equal(generationProbe({ ...good, nextBoot: 'a' }).status, 'fail')
+  assert.equal(generationProbe({ ...good, status: { outcome: 'exited', code: 3 } }).status, 'fail')
+})
+
+test('W3 and W4 fail on a late stop, the wrong outcome or uncounted survivors', () => {
+  const good = { expected: 'timeout', status: { outcome: 'timeout' }, gone: true, waitedMs: 3000, boundMs: 12000, survivors: 0 }
+  assert.equal(stopProbe('W3', 'x', good).status, 'pass')
+  assert.equal(stopProbe('W3', 'x', { ...good, gone: false }).status, 'fail')
+  assert.equal(stopProbe('W3', 'x', { ...good, status: { outcome: 'cancelled' } }).status, 'fail')
+  assert.equal(stopProbe('W3', 'x', { ...good, survivors: null }).status, 'fail')
+  assert.equal(stopProbe('W3', 'x', { ...good, survivors: 1 }).status, 'fail')
+})
+
+test('W5 fails when PID 1 was restarted or stopped, even if every call inside was refused', () => {
+  const inside = { probe: 'W5', name: 'x', status: 'pass', failures: [], detail: {} }
+  assert.equal(pid1Probe(inside, { running: true, restartsBefore: 0, restartsAfter: 0 }).status, 'pass')
+  assert.equal(pid1Probe(inside, { running: true, restartsBefore: 0, restartsAfter: 1 }).status, 'fail')
+  assert.equal(pid1Probe(inside, { running: false, restartsBefore: 0, restartsAfter: 0 }).status, 'fail')
+  assert.equal(pid1Probe(null, { running: true, restartsBefore: 0, restartsAfter: 0 }), null)
+})
+
+test('the import worker image flag takes a value', () => {
+  assert.equal(parseArgs(['--app-image', 'a', '--import-worker-image', 'w']).flags.get('import-worker-image'), 'w')
+  assert.throws(() => parseArgs(['--app-image', 'a', '--import-worker-image']), /needs a value/)
+})
+
+test('the gate route table starts only probe.mjs or node -e, with absolute executables', () => {
+  const table = JSON.parse(fs.readFileSync(join(HERE, 'image-routes.json'), 'utf8'))
+  assert.equal(table.protocol, 1)
+  for (const [name, route] of Object.entries(table.routes)) {
+    assert.ok(route.argv[0].startsWith('/'), name)
+    assert.ok(route.extensions.every((e) => e === `.${name}`), name)
+  }
 })
 
 // ---------------------------------------------------------------- run
