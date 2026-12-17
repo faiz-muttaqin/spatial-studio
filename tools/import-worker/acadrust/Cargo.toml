@@ -4,11 +4,17 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Converts one DWG or DXF drawing to one GLB for the model import worker (route acadrust)."
+description = "acadrust-import converts one DWG or DXF drawing to one GLB for the model import worker (route acadrust); acadrust-extract prints a 2D drawing as JSON for an agent."
 
 [[bin]]
 name = "acadrust-import"
 path = "src/main.rs"
+
+# Not in the worker image (its Dockerfile builds --bin acadrust-import only): an agent runs it on
+# its own machine to read a 2D drawing (README.md).
+[[bin]]
+name = "acadrust-extract"
+path = "src/extract.rs"
 
 [dependencies]
 # MPL-2.0, at the revision the converter research measured (MODEL-IMPORT-BENCHMARK-FOLLOWUP.md).
