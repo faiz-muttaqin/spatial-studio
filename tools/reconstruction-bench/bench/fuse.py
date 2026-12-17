@@ -87,7 +87,7 @@ def sources(s, o, source, skipped):
         yield label, f, d, k
 
 
-def integrate(s, o, items):
+def integrate(s, o, items, skipped):
     grid = o3d.t.geometry.VoxelBlockGrid(("tsdf", "weight", "color"), (o3d.core.float32,) * 3, ((1), (1), (3)),
                                          o.voxel, 16, o.blocks, o3d.core.Device("CPU:0"))
     used = 0
@@ -99,7 +99,14 @@ def integrate(s, o, items):
         ext = o3d.core.Tensor(np.linalg.inv(np.array(f["pose"])))
         di = o3d.t.geometry.Image(np.ascontiguousarray(d))
         ci = o3d.t.geometry.Image(np.ascontiguousarray(rgb.astype(np.float32) / 255))
-        blocks = grid.compute_unique_block_coordinates(di, kt, ext, 1.0, o.max_depth, o.trunc)
+        try:
+            blocks = grid.compute_unique_block_coordinates(di, kt, ext, 1.0, o.max_depth, o.trunc)
+        except RuntimeError as e:
+            # Open3D looks for blocks on a grid of pixels and aborts when none of them has depth.
+            if "No block is touched" not in str(e):
+                raise
+            skipped["too_little_depth"] += 1
+            continue
         grid.integrate(blocks, di, ci, kt, kt, ext, 1.0, o.max_depth, o.trunc)
         used += 1
     if not used:
@@ -158,27 +165,30 @@ def main():
         by_label.setdefault(label, []).append((f, d, k))
     stages = [(label, by_label[label]) for label in prov.PRIORITY if label in by_label]
     used = sum(len(items) for _, items in stages)
+    fill_stage = len(stages) if o.fill else None
     if o.fill:
         label, _, _ = prov.declared(o.fill)
         stages.append((label, [(f, d, k) for _, f, d, k in sources(s, o, o.fill, fill_skipped)]))
 
     mesh, labels = o3d.geometry.TriangleMesh(), np.zeros(0, np.uint8)
-    for label, items in stages:
+    for i, (label, items) in enumerate(stages):
+        counts = fill_skipped if i == fill_stage else skipped
         if len(mesh.triangles):
             accepted = raycaster(mesh)
-            part = integrate(s, o, ((f, mask_covered(accepted, f, d, k), k) for f, d, k in items))
+            part = integrate(s, o, ((f, mask_covered(accepted, f, d, k), k) for f, d, k in items), counts)
             if len(part.triangles):
                 c = np.asarray(part.vertices)[np.asarray(part.triangles)].mean(1).astype(np.float32)
                 near = accepted.compute_distance(o3d.core.Tensor(c)).numpy() < 2 * o.voxel
                 part.remove_triangles_by_mask(near)
         else:
-            part = integrate(s, o, items)
+            part = integrate(s, o, items, counts)
         part = drop_small(part, o.voxel)
         mesh += part
         labels = np.concatenate([labels, np.full(len(part.triangles), label, np.uint8)])
 
     t1 = time.time()
     o.out.parent.mkdir(parents=True, exist_ok=True)
+    used -= skipped["too_little_depth"]
     report = dict(frames=used, frames_expected=len(s.frames), skipped=dict(skipped), integrate_s=round(t1 - t0, 3),
                   vertices=len(mesh.vertices), triangles=len(mesh.triangles),
                   provenance=prov.summary(np.asarray(mesh.vertices), np.asarray(mesh.triangles), labels))

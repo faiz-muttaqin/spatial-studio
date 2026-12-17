@@ -137,6 +137,35 @@ class Provenance(unittest.TestCase):
         self.assertEqual(r["frames"], 37)
         self.assertEqual(r["skipped"], {"no_pose": 1, "depth_file_missing": 1, "no_depth": 1})
 
+    def test_a_frame_too_sparse_to_touch_a_voxel_block_is_counted(self):
+        # Open3D samples the depth image on a grid when it looks for blocks, and aborts when that finds none.
+        sparse = self.dir / "sparse"
+        sparse.mkdir(exist_ok=True)
+        frames = Scene(self.dir / "room").frames
+        for f in frames:
+            z = np.load(self.dir / "fill" / f"{f['id']}.npy")
+            if f is frames[0]:
+                z = np.zeros_like(z)
+                z[1, 1] = 2.0
+            np.save(sparse / f"{f['id']}.npy", z)
+        prov.declare(sparse, "inferred", "rgb", engine="test")
+        r = json.loads(run("fuse.py", self.dir / "room", self.dir / "sparse.ply", "--depth", sparse).stdout)
+        self.assertEqual(r["skipped"], {"too_little_depth": 1})
+        self.assertEqual(r["frames"], 39)
+
+    def test_a_fill_frame_with_almost_nothing_to_add_does_not_fail_the_job(self):
+        crumbs = self.dir / "crumbs"
+        crumbs.mkdir(exist_ok=True)
+        for f in Scene(self.dir / "room").frames:
+            z = np.zeros_like(np.load(self.dir / "fill" / f"{f['id']}.npy"))
+            z[1, 1] = 0.3
+            np.save(crumbs / f"{f['id']}.npy", z)
+        prov.declare(crumbs, "inferred", "rgb", engine="test")
+        r = json.loads(run("fuse.py", self.dir / "room", self.dir / "crumbs.ply", "--fill", crumbs).stdout)
+        self.assertGreater(r["fill_skipped"]["too_little_depth"], 0)
+        _, _, labels = load(self.dir / "crumbs.ply")
+        self.assertTrue((labels == prov.MEASURED).all())
+
     def test_a_stale_sidecar_is_an_error(self):
         stale = self.dir / "stale.ply"
         stale.write_bytes((self.dir / "measured.ply").read_bytes())
