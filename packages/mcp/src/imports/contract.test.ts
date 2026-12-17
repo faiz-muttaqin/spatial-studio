@@ -92,6 +92,12 @@ describe('job state machine', () => {
       expect(JOB_TRANSITIONS[s]).toEqual([])
   })
 
+  test('the reconciler can fail queued and review-ready jobs, and expire a dead validation', () => {
+    expect(JOB_TRANSITIONS.queued).toContain('failed')
+    expect(JOB_TRANSITIONS.review_ready).toContain('failed')
+    expect(JOB_TRANSITIONS.validating).toContain('expired')
+  })
+
   test('a guarded move succeeds once; the second writer sees false', async () => {
     const d = await fresh()
     insertJob(d, 'aaaaaaaaaaaaaaaa')

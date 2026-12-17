@@ -44,14 +44,16 @@ export type JobState = (typeof JOB_STATES)[number]
 /**
  * Every allowed move. `running` returns to `queued` when a lease expires or a retry is taken; a
  * failed publication returns to `review_ready`; a retry from `failed` or `review_ready` makes a
- * new attempt. Terminal: `published`, `cancelled`, `expired`.
+ * new attempt. `queued` and `review_ready` may fail directly (the reconciler fails a job whose
+ * source went missing without running it), and an upload that dies while validating expires.
+ * Terminal: `published`, `cancelled`, `expired`.
  */
 export const JOB_TRANSITIONS: Readonly<Record<JobState, readonly JobState[]>> = {
   uploading: ['validating', 'failed', 'cancelled', 'expired'],
-  validating: ['queued', 'failed', 'cancelled'],
-  queued: ['running', 'cancelled', 'expired'],
+  validating: ['queued', 'failed', 'cancelled', 'expired'],
+  queued: ['running', 'failed', 'cancelled', 'expired'],
   running: ['queued', 'review_ready', 'failed', 'cancelled'],
-  review_ready: ['publishing', 'queued', 'cancelled', 'expired'],
+  review_ready: ['publishing', 'queued', 'failed', 'cancelled', 'expired'],
   publishing: ['published', 'review_ready', 'failed'],
   published: [],
   failed: ['queued', 'expired'],
@@ -83,7 +85,10 @@ export const UPLOAD_SESSION_STATES = [
 ] as const
 export type UploadSessionState = (typeof UPLOAD_SESSION_STATES)[number]
 
-/** `source` and `dependency` are what the user sent; the rest an attempt produced. */
+/**
+ * `source` and `dependency` are what the user sent: the manifest's `primary` entry is stored as
+ * `source` (exactly one per job) and `dependency` stays `dependency`. The rest an attempt produced.
+ */
 export const FILE_ROLES = ['source', 'dependency', 'output', 'preview', 'report', 'log'] as const
 export type FileRole = (typeof FILE_ROLES)[number]
 
@@ -216,7 +221,10 @@ const checkId = (what: string, id: string) => {
  *     <db>.imports/<job>/source/<file>            verified source, read-only (upload writes once)
  *     <db>.imports/<job>/attempts/<attempt>/{input,scratch,output,logs}   (queue owns)
  *
- * File names on disk are server ids; a manifest path is metadata only and never touches disk.
+ * File names on disk are server ids; a manifest path is metadata only and never touches disk,
+ * with one exception: an attempt's `input/`, where the supervisor places the sources at their
+ * manifest paths (converter contract §3) after the attempt's preflight passes. Create the job row
+ * before the job's directory: the reconciler removes directories that have no job.
  */
 export const importsRoot = (databasePath: string) => `${resolve(databasePath)}.imports`
 export const jobDir = (root: string, jobId: string) => `${root}/${checkId('job', jobId)}`

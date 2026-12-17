@@ -15,8 +15,10 @@ lifecycle and gates are in [ASSET-IMPORT-LIFECYCLE.md](ASSET-IMPORT-LIFECYCLE.md
   - Every state change goes through `transitionJob`, a guarded update that succeeds for exactly one writer.
   - `JOB_STATE_OWNER` says which phase may move a job out of each state.
 - **Managed storage.** It sits beside the database (`<db>.imports/<job>/…`), like `.artifacts` and `.items`.
-  - Names on disk are server ids (`IMPORT_ID`). A manifest path is metadata only and never touches disk.
+  - Names on disk are server ids (`IMPORT_ID`). A manifest path is metadata only and never touches disk, with one exception: an attempt's `input/`, where the supervisor places the sources at their manifest paths (converter contract §3), after the attempt's preflight passes.
   - The helpers (`stagingPath`, `sourcePath`, `attemptDir`) refuse anything else.
+  - Insert the job row before creating its directory, because the reconciler removes directories that have no job.
+- **Roles.** The manifest's `primary` entry is stored as `import_files.role = 'source'`, exactly one per job, and `dependency` stays `dependency`. Only named profiles (`ProfileIdSchema`) are stored for now. A custom profile needs a contract decision first.
 - **Limits.** `IMPORT_LIMITS` keeps today's production limit: 16 MiB per file and per job. Upload tokens last 15 minutes.
   - Raising a limit needs the integrated benchmark (roadmap step 7).
   - The converter contract's larger source ceilings are not enabled.
@@ -30,6 +32,8 @@ Each owner edits only its own paths. A change to `contract.ts`, `imports/index.t
 | Integrator (main session) | `packages/mcp/src/imports/contract.ts`, `index.ts`, this document, ROADMAP and STATUS, merging, later the MCP tools and editor UI (phase 6) | none |
 | Phase 2, streaming upload | `packages/mcp/src/imports/upload/**`; `apps/editor/app/api/imports/**`; `apps/editor/proxy.ts` (gate and matcher only); the upload section of DEPLOYMENT.md (proposed Nginx location, not applied) | `uploading`, `validating` |
 | Phase 3, queue and managed storage | `packages/mcp/src/imports/queue/**`; `packages/mcp/src/imports/worker/**` | every state from `queued` on |
+
+**Revised 2026-12-17, before either phase merged.** At the phases' request, three direct moves were added: `queued → failed` and `review_ready → failed`, so the reconciler can fail a job whose source went missing without running it, and `validating → expired`, so an upload that dies while validating can expire.
 
 **Handoff.** The upload moves a job to `queued` only when:
 - every declared file is `present`, with its length and SHA-256 verified;
