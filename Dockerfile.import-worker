@@ -1,28 +1,51 @@
 # syntax=docker/dockerfile:1
 
-# The model import worker: one slot of the slot-per-worker layout (converter contract §9.1).
-# It runs no converter yet: its route table is empty, so every job ends with exit 127 and a
-# worker.log line saying so. Nothing in the application selects it; conversion stays disabled.
+# The model import worker: one slot of the slot-per-worker layout (converter contract §9.1),
+# with Blender 5.0.1 and its adapter for .blend files. Nothing in the application selects it;
+# conversion stays disabled.
 #
-#   docker build -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
+# linux/amd64 only: Blender publishes Linux builds for x64 and no other architecture.
+#
+#   docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> .
+#
+# The image contains Blender, which is GPL-3.0-or-later: see "Model import worker image" in
+# docs/spatial-studio/DEPLOYMENT.md before giving the image to anyone.
 #
 # The Compose service it belongs to is in docs/spatial-studio/DEPLOYMENT.md ("Model import worker
 # image"); it is not applied.
 
 # The entrypoint and the protocol module it imports, bundled into one file for Node. Only Node
-# built-ins are imported, so no dependency is installed.
-FROM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS bundle
+# built-ins are imported, so no dependency is installed. The output is plain JavaScript, so the
+# stage runs on the builder's own platform.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS bundle
 WORKDIR /src
 COPY packages/mcp/src/imports/worker/slot/entrypoint.ts packages/mcp/src/imports/worker/slot/protocol.ts ./
 RUN bun build ./entrypoint.ts --target=node --format=esm --outfile=/out/entrypoint.mjs
 
-# Debian (glibc) because the converters that follow are glibc builds. The tag and its multi-arch
-# index are pinned together.
+# Blender 5.0.1, the official release, checked against the SHA-256 that blender.org publishes
+# beside it (https://download.blender.org/release/Blender5.0/blender-5.0.1.sha256). Unmodified.
+# Fetched with curl, which resumes: the 374 MB download is often cut short.
+FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS blender
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    && for attempt in 1 2 3 4 5 6 7 8 9 10; do \
+         curl -fsSL --continue-at - --output /tmp/blender.tar.xz \
+           https://download.blender.org/release/Blender5.0/blender-5.0.1-linux-x64.tar.xz \
+         && break; sleep 5; \
+       done \
+    && echo "8019580ee1b7262e505f4196a00237ccf743c88d205b38d34201510676e60b09  /tmp/blender.tar.xz" \
+       | sha256sum -c \
+    && tar -xJf /tmp/blender.tar.xz -C /opt \
+    && mv /opt/blender-5.0.1-linux-x64 /opt/blender
+
+# Debian (glibc) because Blender's release is a glibc build. The tag and its multi-arch index are
+# pinned together.
 FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6
 
 LABEL org.opencontainers.image.title="Spatial Studio import worker" \
       org.opencontainers.image.description="Runs one model import job per container start, in a slot with no network, no secrets and a read-only root." \
-      org.opencontainers.image.source="https://github.com/faiz-muttaqin/spatial-studio"
+      org.opencontainers.image.source="https://github.com/faiz-muttaqin/spatial-studio" \
+      org.opencontainers.image.licenses="MIT AND GPL-3.0-or-later"
 
 # A converter has no use for a package manager. prlimit (util-linux) and coreutils stay: the
 # entrypoint sets per-process limits with prlimit.
@@ -31,15 +54,29 @@ LABEL org.opencontainers.image.title="Spatial Studio import worker" \
 # dumpable, so a converter running under the same uid can neither trace PID 1 nor open its /proc
 # files, whatever the host's Yama ptrace scope. runc still holds capabilities when it starts PID 1,
 # so node must be exec'd by a process of the worker's own uid: hence the shell in the entrypoint.
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+#
+# Blender's own shared libraries are in its release; these are the system ones it links against
+# (found with ldd), with no recommended extras.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+      libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-* /usr/local/bin/docker-entrypoint.sh \
     && test -x /usr/bin/prlimit \
     && chmod 0711 /usr/local/bin/node \
     && mkdir -p /slot/in /slot/out /opt/import-worker
 
+COPY --from=blender /opt/blender /opt/blender
 COPY --from=bundle /out/entrypoint.mjs /opt/import-worker/entrypoint.mjs
 COPY packages/mcp/src/imports/worker/slot/routes.json /opt/import-worker/routes.json
+COPY packages/mcp/src/imports/worker/slot/blender/adapter.py packages/mcp/src/imports/worker/slot/blender/profiles.json /opt/import-worker/blender/
+
+# Blender starts headless, and its bundled Python has NumPy, which the glTF exporter needs.
+RUN HOME=/tmp /opt/blender/blender -b --factory-startup -Y --offline-mode --python-exit-code 1 \
+      --python-expr "import numpy, io_scene_gltf2; print('numpy', numpy.__version__)" \
+    && rm -rf /tmp/* /tmp/.[!.]*
 
 ENV LANG=C.UTF-8
 

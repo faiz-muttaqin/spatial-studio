@@ -6,7 +6,7 @@
 //
 //   node slot-app.mjs <operation> <base64 json>
 //   operations: epoch | wait-ready | stage | mkdirs | clear-out | go | cancel | wait-gone |
-//               wait-phase | wait-text | read
+//               wait-phase | wait-text | read | list
 import { spawnSync } from 'node:child_process'
 import {
   closeSync,
@@ -21,7 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 
 const IN = '/slot-app/in'
@@ -71,6 +71,37 @@ async function until(test, timeoutMs) {
   }
 }
 
+/** Every file under in/input, as a valid manifest (RFC 8785: the keys sort, the values are JSON). */
+function manifestOf(primary) {
+  const entries = []
+  const walk = (dir, prefix) => {
+    for (const name of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, name.name)
+      const relative = prefix ? `${prefix}/${name.name}` : name.name
+      if (name.isDirectory()) walk(path, relative)
+      else {
+        const data = readFileSync(path)
+        entries.push({
+          bytes: data.length,
+          path: relative,
+          role: relative === primary ? 'primary' : 'dependency',
+          sha256: createHash('sha256').update(data).digest('hex'),
+        })
+      }
+    }
+  }
+  walk(join(IN, 'input'), '')
+  entries.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)))
+  const canonical = `{"entries":[${entries
+    .map((e) => `{"bytes":${e.bytes},"path":${JSON.stringify(e.path)},"role":"${e.role}","sha256":"${e.sha256}"}`)
+    .join(',')}],"manifestVersion":1}`
+  return {
+    manifestVersion: 1,
+    entries,
+    manifestSha256: createHash('sha256').update(canonical).digest('hex'),
+  }
+}
+
 function stage(files) {
   mkdirSync(join(IN, 'input'), { recursive: true })
   for (const [name, content] of Object.entries(files)) writeFileSync(join(IN, 'input', name), content)
@@ -115,13 +146,37 @@ switch (op) {
   case 'go': {
     stage(args.files)
     const now = Date.now()
-    writeJson(join(IN, 'request.json'), {
-      contractVersion: '1.0',
-      attemptId: args.attemptId,
-      route: 'auto',
-      manifest: { entries: [{ path: args.primary, role: 'primary' }] },
-      limits: { wallTimeMs: args.wallTimeMs, cpuTimeMs: 600_000, openFiles: 1024, logBytes: 1048576 },
-    })
+    const limits = { wallTimeMs: args.wallTimeMs, cpuTimeMs: 600_000, openFiles: 1024, logBytes: 1048576 }
+    // `full`: a request a converter adapter accepts (P11 runs the real Blender adapter); otherwise
+    // only what the worker itself reads.
+    writeJson(
+      join(IN, 'request.json'),
+      args.request === 'full'
+        ? {
+            contractVersion: '1.0',
+            jobId: 'gate',
+            attemptId: args.attemptId,
+            manifest: manifestOf(args.primary),
+            route: 'auto',
+            profile: 'balanced',
+            limits: {
+              ...limits,
+              memoryBytes: 2 * 1024 ** 3,
+              maxProcesses: 128,
+              scratchBytes: 1024 ** 3,
+              outputBytes: 80 * 1024 ** 2,
+            },
+            capabilities: { selfHostedViewerDecoders: false },
+            applicationGitSha: '0'.repeat(40),
+          }
+        : {
+            contractVersion: '1.0',
+            attemptId: args.attemptId,
+            route: 'auto',
+            manifest: { entries: [{ path: args.primary, role: 'primary' }] },
+            limits,
+          },
+    )
     writeJson(join(IN, 'go.json'), {
       protocol: 1,
       epoch: args.epoch,
@@ -168,6 +223,11 @@ switch (op) {
   case 'read': {
     const path = where(args.path)
     print({ text: existsSync(path) && existsSync(dirname(path)) ? readFileSync(path, 'utf8').slice(0, 65536) : null })
+    break
+  }
+  case 'list': {
+    const path = where(args.path)
+    print({ names: existsSync(path) ? readdirSync(path) : [] })
     break
   }
   default:
