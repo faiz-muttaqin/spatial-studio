@@ -132,6 +132,7 @@ describe('publication into the workspace library', () => {
     expect(await importReview(queue, jobId)).toEqual({
       publishedItemId: published.itemId,
       outputs: [],
+      report: null,
     })
     expect(consistencyProblems(queue, Date.now())).toEqual([])
   })

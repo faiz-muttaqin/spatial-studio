@@ -258,569 +258,937 @@ msgstr "Переименовать проект"
 msgid "app.editorNavbar.share"
 msgstr "Поделиться"
 
-# English: "All imports"
 # Source-Hash: 59e27c0da8fb201a
 # Review: required
+# English: "All imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.back"
 msgstr "Все импорты"
 
-# English: "Cancel import"
 # Source-Hash: 4a06bf678debc8f2
 # Review: required
+# English: "Cancel import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.cancel"
 msgstr "Отменить импорт"
 
-# English: "Choose files"
 # Source-Hash: 16b1420460be6021
 # Review: required
+# English: "Choose files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.choose"
 msgstr "Выбрать файлы"
 
-# English: "Choose other files"
 # Source-Hash: 03bb79b087097a84
 # Review: required
+# English: "Choose other files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.chooseAgain"
 msgstr "Выбрать другие файлы"
 
-# English: "Clear"
 # Source-Hash: d0f86d2093269896
 # Review: required
+# English: "Clear"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.clear"
 msgstr "Очистить"
 
-# English: "Not received"
 # Source-Hash: d432339017a65295
 # Review: required
+# English: "Not received"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.notReceived"
 msgstr "Не получен"
 
-# English: "Not received yet"
 # Source-Hash: 67bdcbfea7b56e18
 # Review: required
+# English: "Not received yet"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.notSent"
 msgstr "Ещё не получен"
 
-# English: "Received"
 # Source-Hash: 3a2c9140010ee1d4
 # Review: required
+# English: "Received"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.received"
 msgstr "Получен"
 
-# English: "Receiving {sent} of {total}"
 # Source-Hash: 52247e1b7bf19b6b
 # Review: required
+# English: "Receiving {sent} of {total}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.receiving"
 msgstr "Получение: {sent} из {total}"
 
-# English: "Removed"
 # Source-Hash: 647e98cce4691499
 # Review: required
+# English: "Removed"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.removed"
 msgstr "Удалён"
 
-# English: "Try again"
 # Source-Hash: 514c63428de25cfb
 # Review: required
+# English: "Try again"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.retry"
 msgstr "Повторить"
 
-# English: "Sending {sent} of {total}"
 # Source-Hash: 9cd6a8691a45d043
 # Review: required
+# English: "Sending {sent} of {total}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.sending"
 msgstr "Отправка: {sent} из {total}"
 
-# English: "Waiting to send"
 # Source-Hash: f4e58992238174f5
 # Review: required
+# English: "Waiting to send"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.waiting"
 msgstr "Ожидает отправки"
 
-# English: "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
 # Source-Hash: 18ce53844576f57c
 # Review: required
+# English: "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.intro"
 msgstr "Загрузите модель и нужные ей файлы, например текстуры. До {count} файлов и {size} за один импорт."
 
-# English: "Upload a model and the files it needs, such as textures."
 # Source-Hash: 9e1224e719eabecd
 # Review: required
+# English: "Upload a model and the files it needs, such as textures."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.introPlain"
 msgstr "Загрузите модель и нужные ей файлы, например текстуры."
 
-# English: "Reading the import…"
 # Source-Hash: d22e3433ab4caf70
 # Review: required
+# English: "Reading the import…"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.loading"
 msgstr "Чтение импорта…"
 
-# English: "Main model file"
 # Source-Hash: 4f3f67cde66ac2df
 # Review: required
+# English: "Main model file"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.mainFile"
 msgstr "Основной файл модели"
 
-# English: "Import CAD or 3D files"
 # Source-Hash: 7f26faf40663339b
 # Review: required
+# English: "Import CAD or 3D files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.newTitle"
 msgstr "Импорт файлов САПР или 3D"
 
-# English: "No imports yet."
 # Source-Hash: 5e358d34fccc7f60
 # Review: required
+# English: "No imports yet."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.none"
 msgstr "Импортов пока нет."
 
-# English: "The files did not all arrive in time. Start a new import to try again."
+# English: "It had been added before, so it is listed once, not twice."
+# Source-Hash: 0eca7ba2a85090b3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.already"
+msgstr "Она уже была добавлена раньше, поэтому указана один раз, а не два."
+
 # Source-Hash: 3378699ac8a285c5
 # Review: required
+# English: "The files did not all arrive in time. Start a new import to try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.expired"
 msgstr "Не все файлы пришли вовремя. Начните новый импорт, чтобы попробовать снова."
 
-# English: "The import failed ({code})."
 # Source-Hash: 93d16d3ca5aa8404
 # Review: required
+# English: "The import failed ({code})."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.failed"
 msgstr "Импорт не удался ({code})."
 
-# English: "The files on the server did not match what was sent. Start a new import."
 # Source-Hash: 115f66e0b65e92c1
 # Review: required
+# English: "The files on the server did not match what was sent. Start a new import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.mismatch"
 msgstr "Файлы на сервере не совпали с отправленными. Начните новый импорт."
 
-# English: "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
 # Source-Hash: 21b96894fd7643c5
 # Review: required
+# English: "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.notConverted"
 msgstr "Преобразование на этом сервере пока недоступно. Ваши файлы получены и прошли проверку; с вашей стороны ошибок нет."
 
-# English: "Your files arrived and passed their checks."
+# English: "The model is in the workspace library. Place it in a project from there or here."
+# Source-Hash: d9040033ed0a3536
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.published"
+msgstr "Модель в библиотеке рабочего пространства. Разместите её в проекте оттуда или отсюда."
+
 # Source-Hash: 23eef4190b930798
 # Review: required
+# English: "Your files arrived and passed their checks."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.queued"
 msgstr "Ваши файлы получены и прошли проверку."
 
-# English: "The converted model is ready. Publishing it to the library is not available here yet."
-# Source-Hash: 13c71c90ae1b0ab2
+# English: "Check the converted model below, then add it to the workspace library."
+# Source-Hash: 6ccf9e75c245ad40
 # Review: required
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
-msgid "app.imports.note.reviewReady"
-msgstr "Преобразованная модель готова. Публикация в библиотеку здесь пока недоступна."
+msgid "app.imports.note.review"
+msgstr "Проверьте преобразованную модель ниже, затем добавьте её в библиотеку рабочего пространства."
 
-# English: "This file format cannot be converted."
 # Source-Hash: bc32a2a8ea83593d
 # Review: required
+# English: "This file format cannot be converted."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.unsupported"
 msgstr "Этот формат файла нельзя преобразовать."
 
-# English: "{name} has the same name as another file you chose."
+# English: "Place"
+# Source-Hash: 722741535b346e09
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.place"
+msgstr "Разместить"
+
 # Source-Hash: dca5a9e18c0b2590
 # Review: required
+# English: "{name} has the same name as another file you chose."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.duplicateName"
 msgstr "У файла {name} то же имя, что у другого выбранного файла."
 
-# English: "{name} is {size}; each file may be at most {max}."
 # Source-Hash: 377e7b0c082c340b
 # Review: required
+# English: "{name} is {size}; each file may be at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.fileTooLarge"
 msgstr "Размер {name}: {size}; каждый файл может быть не больше {max}."
 
-# English: "{name} has a name the server cannot store. Rename it first."
 # Source-Hash: 6164533052cfd149
 # Review: required
+# English: "{name} has a name the server cannot store. Rename it first."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.invalidName"
 msgstr "Имя файла {name} нельзя сохранить на сервере. Сначала переименуйте его."
 
-# English: "The files add up to {size}; one import takes at most {max}."
 # Source-Hash: 264a79676132fc39
 # Review: required
+# English: "The files add up to {size}; one import takes at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.jobTooLarge"
 msgstr "Общий размер файлов: {size}; один импорт принимает не больше {max}."
 
-# English: "You chose {count} files; one import takes at most {max}."
 # Source-Hash: a8bc0746dc3bcdcc
 # Review: required
+# English: "You chose {count} files; one import takes at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.tooManyFiles"
 msgstr "Выбрано файлов: {count}; один импорт принимает не больше {max}."
 
-# English: "Conversion profile"
 # Source-Hash: 12ccc4a69c483853
 # Review: required
+# English: "Conversion profile"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profile"
 msgstr "Профиль преобразования"
 
-# English: "Balanced"
 # Source-Hash: dd70c6e91b381996
 # Review: required
+# English: "Balanced"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileBalanced"
 msgstr "Сбалансированный"
 
-# English: "Keep detail"
 # Source-Hash: fdd3dfab1f43dd81
 # Review: required
+# English: "Keep detail"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileDetail"
 msgstr "Сохранить детали"
 
-# English: "Light for phones"
 # Source-Hash: f4acab3035868ae3
 # Review: required
+# English: "Light for phones"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileMobile"
 msgstr "Облегчённый для телефонов"
 
-# English: "Recent imports"
+# English: "Publish to the library"
+# Source-Hash: 92e2444e276899fd
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.publish"
+msgstr "Опубликовать в библиотеке"
+
 # Source-Hash: 503b60370d279dec
 # Review: required
+# English: "Recent imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.recent"
 msgstr "Недавние импорты"
 
-# English: "{state} · {when}"
 # Source-Hash: 88589275f8d6494d
 # Review: required
+# English: "{state} · {when}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.recentLine"
 msgstr "{state} · {when}"
 
-# English: "Refresh imports"
 # Source-Hash: 0a1f30e034f3d0e1
 # Review: required
+# English: "Refresh imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refresh"
 msgstr "Обновить импорты"
 
-# English: "Refresh this import"
 # Source-Hash: a2588b4b34919527
 # Review: required
+# English: "Refresh this import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refreshJob"
 msgstr "Обновить этот импорт"
 
-# English: "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
 # Source-Hash: e7519c8b6cf5c3a9
 # Review: required
+# English: "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.busy"
 msgstr "Сервер занят (429). Повторите через {seconds, plural, one {# секунду} few {# секунды} many {# секунд} other {# секунды}}."
 
-# English: "The file changed after you chose it. Start a new import."
 # Source-Hash: ee273393aad2ac03
 # Review: required
+# English: "The file changed after you chose it. Start a new import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.changed"
 msgstr "Файл изменился после выбора. Начните новый импорт."
 
-# English: "This import no longer takes files."
 # Source-Hash: 435015e89d740b53
 # Review: required
+# English: "This import no longer takes files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.closed"
 msgstr "Этот импорт больше не принимает файлы."
 
-# English: "The files are over the server limit (413). Choose smaller files."
 # Source-Hash: eecf64f066b635b8
 # Review: required
+# English: "The files are over the server limit (413). Choose smaller files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.declaredTooLarge"
 msgstr "Файлы превышают лимит сервера (413). Выберите файлы меньшего размера."
 
-# English: "The upload link expired or was already used. Try again to get a new one."
 # Source-Hash: 18e359cbc9548d5f
 # Review: required
+# English: "The upload link expired or was already used. Try again to get a new one."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.expired"
 msgstr "Срок действия ссылки для загрузки истёк, или она уже использована. Повторите, чтобы получить новую."
 
-# English: "This file is still being received. Wait a moment, then try again."
 # Source-Hash: 49838bd3dc37522b
 # Review: required
+# English: "This file is still being received. Wait a moment, then try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.inProgress"
 msgstr "Этот файл ещё принимается. Подождите немного и повторите."
 
-# English: "The upload was interrupted. Try again."
 # Source-Hash: 5b818de62e716ec9
 # Review: required
+# English: "The upload was interrupted. Try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.interrupted"
 msgstr "Загрузка прервана. Повторите попытку."
 
-# English: "The connection failed. Check your network, then try again."
+# English: "This item is no longer in the workspace library."
+# Source-Hash: fac303ab004984c7
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.itemMissing"
+msgstr "Этого элемента больше нет в библиотеке рабочего пространства."
+
+# English: "The library could not be written ({code}). The import is still ready for review: try again."
+# Source-Hash: 0b7046bd548a782d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.libraryUnavailable"
+msgstr "Не удалось записать в библиотеку ({code}). Импорт всё ещё готов к проверке: попробуйте снова."
+
 # Source-Hash: 6d5717a10373782d
 # Review: required
+# English: "The connection failed. Check your network, then try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.network"
 msgstr "Сбой соединения. Проверьте сеть и повторите попытку."
 
-# English: "This import can no longer be cancelled."
 # Source-Hash: 0e693b11e5254ee7
 # Review: required
+# English: "This import can no longer be cancelled."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.notCancellable"
 msgstr "Этот импорт больше нельзя отменить."
 
-# English: "This import no longer exists."
 # Source-Hash: 78dfc1c280452c17
 # Review: required
+# English: "This import no longer exists."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.notFound"
 msgstr "Этого импорта больше нет."
 
-# English: "The server refused the request ({code}, {status})."
+# English: "Only an import ready for review can be added to the library. This one is: {state}."
+# Source-Hash: 0a62ef200560ca61
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.notPublishable"
+msgstr "В библиотеку можно добавить только импорт, готовый к проверке. Состояние этого импорта: {state}."
+
 # Source-Hash: a4c28a46b38b5558
 # Review: required
+# English: "The server refused the request ({code}, {status})."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.other"
 msgstr "Сервер отклонил запрос ({code}, {status})."
 
-# English: "The upload stopped because no data arrived for too long (408). Try again."
+# English: "Another request is already adding this model to the library. This page shows the result when it ends."
+# Source-Hash: cbef086a9cc7bee4
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishInProgress"
+msgstr "Другой запрос уже добавляет эту модель в библиотеку. Эта страница покажет результат, когда он завершится."
+
+# English: "The converted files changed or were refused when read again ({code}), so the import failed and was not added. Start a new import."
+# Source-Hash: 93974615ee3dac7c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishRefused"
+msgstr "Преобразованные файлы изменились или были отклонены при повторном чтении ({code}), поэтому импорт не удался и не был добавлен. Начните новый импорт."
+
 # Source-Hash: 678ea535c37f1260
 # Review: required
+# English: "The upload stopped because no data arrived for too long (408). Try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.stalled"
 msgstr "Загрузка остановлена: данные слишком долго не поступали (408). Повторите попытку."
 
-# English: "Stopped."
 # Source-Hash: de55916dafc95842
 # Review: required
+# English: "Stopped."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.stopped"
 msgstr "Остановлено."
 
-# English: "The server is short of disk space (507). Try again later."
 # Source-Hash: e021230a55051015
 # Review: required
+# English: "The server is short of disk space (507). Try again later."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.storage"
 msgstr "На сервере не хватает места на диске (507). Повторите позже."
 
-# English: "The server refused the file as too large (413)."
 # Source-Hash: 93fe6ee2b736f773
 # Review: required
+# English: "The server refused the file as too large (413)."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.tooLarge"
 msgstr "Сервер отклонил файл как слишком большой (413)."
 
-# English: "Too many files for one import. Choose fewer files."
 # Source-Hash: bd1016b4677995e4
 # Review: required
+# English: "Too many files for one import. Choose fewer files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.tooManyFiles"
 msgstr "Слишком много файлов для одного импорта. Выберите меньше."
 
-# English: "You are not signed in, or your session ended. Sign in again, then retry."
 # Source-Hash: 57fe7e5e740b7fc0
 # Review: required
+# English: "You are not signed in, or your session ended. Sign in again, then retry."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.unauthorized"
 msgstr "Вы не вошли в систему, или сеанс завершён. Войдите снова и повторите попытку."
 
-# English: "{size} KiB"
+# English: "What was converted"
+# Source-Hash: 8444cc913ccb3798
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverage"
+msgstr "Что было преобразовано"
+
+# English: "{kind}: {count}, {accounting}"
+# Source-Hash: fe111a827d541f98
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverageLine"
+msgstr "{kind}: {count}, {accounting}"
+
+# English: "left out, as reported"
+# Source-Hash: 92fe1129e31d7589
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.dropped"
+msgstr "пропущено, как указано в отчёте"
+
+# English: "assumed: check the size"
+# Source-Hash: ad1c1eea65d5f599
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceAssumed"
+msgstr "предположение: проверьте размер"
+
+# English: "read from the file"
+# Source-Hash: 226b607343756eaa
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceFile"
+msgstr "из файла"
+
+# English: "set by hand"
+# Source-Hash: c1d2e3b31edbd63a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceOverride"
+msgstr "задано вручную"
+
+# English: "One part per top-level object"
+# Source-Hash: 4ce5a234f5262bcf
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyEntities"
+msgstr "Одна часть на каждый объект верхнего уровня"
+
+# English: "One single part"
+# Source-Hash: f94a90dd706064a6
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyNone"
+msgstr "Одна цельная часть"
+
+# English: "The source file's own structure"
+# Source-Hash: 7225b04011c33cc8
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchySource"
+msgstr "Собственная структура исходного файла"
+
+# English: "kept"
+# Source-Hash: 4cb7a5ce5c08a575
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.kept"
+msgstr "сохранено"
+
+# English: "The conversion report is not available."
+# Source-Hash: 461add913d373a93
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.missing"
+msgstr "Отчёт о преобразовании недоступен."
+
+# English: "The converter listed nothing by kind."
+# Source-Hash: e4635115e0b9e82e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noCoverage"
+msgstr "Конвертер ничего не перечислил по видам."
+
+# English: "not visible by nature"
+# Source-Hash: c787f0031eca1fdc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.nonVisual"
+msgstr "невидимо по своей природе"
+
+# English: "Corrected {kind}: {value}"
+# Source-Hash: da04864ff412459a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.normalization"
+msgstr "Исправлено {kind}: {value}"
+
+# English: "No warnings."
+# Source-Hash: 59b961e2a1005f48
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noWarnings"
+msgstr "Предупреждений нет."
+
+# English: "Serious"
+# Source-Hash: 38329e64620f128e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityBlock"
+msgstr "Серьёзно"
+
+# English: "Note"
+# Source-Hash: a267073a51431756
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityInfo"
+msgstr "Примечание"
+
+# English: "Check"
+# Source-Hash: 25b62665d5983328
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityReview"
+msgstr "Проверить"
+
+# English: "Structure"
+# Source-Hash: a20c89205a4448d2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.structure"
+msgstr "Структура"
+
+# English: "The report is long; only its first entries are shown."
+# Source-Hash: 4cf6e7ce63c4ef58
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.truncated"
+msgstr "Отчёт длинный; показаны только первые записи."
+
+# English: "not accounted for"
+# Source-Hash: ca303e07e47fd0a1
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unaccounted"
+msgstr "не учтено"
+
+# English: "{system}, 1 unit = {length} ({evidence})"
+# Source-Hash: 2f6734b2a9511ab2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.units"
+msgstr "{system}, 1 единица = {length} ({evidence})"
+
+# English: "Units"
+# Source-Hash: b404dded35241274
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsLabel"
+msgstr "Единицы"
+
+# English: "{system} ({evidence})"
+# Source-Hash: 5543edd653b9b8ad
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsPlain"
+msgstr "{system} ({evidence})"
+
+# English: "{severity}: {message} ({code})"
+# Source-Hash: 2cbed1c697536285
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warningLine"
+msgstr "{severity}: {message} ({code})"
+
+# English: "Warnings"
+# Source-Hash: 7e1647f9ce51509e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warnings"
+msgstr "Предупреждения"
+
+# English: "Width {width}, height {height}, depth {depth}"
+# Source-Hash: 8860b198ac91c74d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.dimensions"
+msgstr "Ширина {width}, высота {height}, глубина {depth}"
+
+# English: "{size} · {triangles, plural, one {# triangle} other {# triangles}} · {materials, plural, one {# material} other {# materials}}"
+# Source-Hash: 481570027b49f6de
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.facts"
+msgstr "{size} · {triangles, plural, one {# треугольник} few {# треугольника} many {# треугольников} other {# треугольника}} · {materials, plural, one {# материал} few {# материала} many {# материалов} other {# материала}}"
+
+# English: "Goes into the library"
+# Source-Hash: a6f210ae46d8788c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.listed"
+msgstr "Попадёт в библиотеку"
+
+# English: "The preview picture could not be drawn, so the library shows this one."
+# Source-Hash: 60bae8db669eb3dc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewMissing"
+msgstr "Не удалось нарисовать изображение предпросмотра, поэтому библиотека показывает это."
+
+# English: "This server does not draw preview pictures yet, so the library shows this one."
+# Source-Hash: f0558cf7bd6bc012
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewNoRenderer"
+msgstr "Этот сервер пока не рисует изображения предпросмотра, поэтому библиотека показывает это."
+
+# English: "A preview picture was drawn; the library uses it as the item's picture."
+# Source-Hash: 0fb66eda7841e826
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewReady"
+msgstr "Изображение предпросмотра нарисовано; библиотека использует его как изображение элемента."
+
+# English: "Model for desktops"
+# Source-Hash: ed50afb4f2d9d40f
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleDesktop"
+msgstr "Модель для компьютеров"
+
+# English: "Full-detail model"
+# Source-Hash: a445bdb4b03247d3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMaster"
+msgstr "Модель с полной детализацией"
+
+# English: "Model for phones"
+# Source-Hash: 6c3410c2b638066c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMobile"
+msgstr "Модель для телефонов"
+
+# English: "Converted model"
+# Source-Hash: f777d758e015b369
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.title"
+msgstr "Преобразованная модель"
+
+# English: "Show in Workspace"
+# Source-Hash: 475afa065a217542
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.showItem"
+msgstr "Показать в Рабочем пространстве"
+
 # Source-Hash: f468d43d2abae1cd
 # Review: required
+# English: "{size} KiB"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.sizeKiB"
 msgstr "{size} КиБ"
 
-# English: "{size} MiB"
 # Source-Hash: aacb82ce80fc2c5a
 # Review: required
+# English: "{size} MiB"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.sizeMiB"
 msgstr "{size} МиБ"
 
-# English: "Start import"
 # Source-Hash: 92f61b3d16ff05d2
 # Review: required
+# English: "Start import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.start"
 msgstr "Начать импорт"
 
-# English: "Cancelled"
 # Source-Hash: 5818a573ef661fa0
 # Review: required
+# English: "Cancelled"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.cancelled"
 msgstr "Отменён"
 
-# English: "Expired"
 # Source-Hash: 410f271708e0c3d5
 # Review: required
+# English: "Expired"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.expired"
 msgstr "Истёк"
 
-# English: "Failed"
 # Source-Hash: a4364c1ff0695334
 # Review: required
+# English: "Failed"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.failed"
 msgstr "Ошибка"
 
-# English: "Not converted"
 # Source-Hash: f88cc6ea10f768cc
 # Review: required
+# English: "Not converted"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.notConverted"
 msgstr "Не преобразован"
 
-# English: "In the library"
 # Source-Hash: 9190cf99349e610a
 # Review: required
+# English: "In the library"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.published"
 msgstr "В библиотеке"
 
-# English: "Adding to the library"
 # Source-Hash: 035c342db8690663
 # Review: required
+# English: "Adding to the library"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.publishing"
 msgstr "Добавление в библиотеку"
 
-# English: "Waiting to convert"
 # Source-Hash: dab8182ef6268f5b
 # Review: required
+# English: "Waiting to convert"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.queued"
 msgstr "Ожидает преобразования"
 
-# English: "Ready for review"
 # Source-Hash: 23d64b84f8ab3134
 # Review: required
+# English: "Ready for review"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.reviewReady"
 msgstr "Готов к проверке"
 
-# English: "Converting"
 # Source-Hash: 22de3030d3d67df6
 # Review: required
+# English: "Converting"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.running"
 msgstr "Преобразование"
 
-# English: "Uploading"
 # Source-Hash: 760282e4e0e235ab
 # Review: required
+# English: "Uploading"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.uploading"
 msgstr "Загрузка"
 
-# English: "Checking files"
 # Source-Hash: d4a83491bc86b4b3
 # Review: required
+# English: "Checking files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.validating"
 msgstr "Проверка файлов"
 
-# English: "Conversion is not yet available on this server: uploads are received and checked, but not converted."
 # Source-Hash: 1f185c3daecf8dcb
 # Review: required
+# English: "Conversion is not yet available on this server: uploads are received and checked, but not converted."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.unavailable"
@@ -876,9 +1244,9 @@ msgstr "Добавьте модель размером до 16 МиБ, чтоб�
 msgid "app.items.failure"
 msgstr "Не удалось обновить библиотеку. Повторите попытку."
 
-# English: "Imports"
 # Source-Hash: f88faa5f43c9f164
 # Review: required
+# English: "Imports"
 #: apps/editor/components/workspace-items.tsx
 #, fuzzy
 msgid "app.items.imports"

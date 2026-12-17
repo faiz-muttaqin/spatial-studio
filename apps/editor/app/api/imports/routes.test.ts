@@ -470,7 +470,11 @@ describe('publishing a reviewed job', () => {
     expect([job.state, already]).toEqual(['published', false])
     const again = await publish(id, cookie())
     expect([again.status, await again.json()]).toEqual([200, { job, already: true }])
-    expect((await read(id)).review).toEqual({ publishedItemId: job.itemId, outputs: [] })
+    expect((await read(id)).review).toEqual({
+      publishedItemId: job.itemId,
+      outputs: [],
+      report: null,
+    })
   })
 
   test('answers 404 for an unknown job and 409 with the state for one not in review', async () => {

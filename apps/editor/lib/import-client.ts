@@ -1,14 +1,22 @@
+import type { AssetInput } from '@pascal-app/core'
 import { collisionKey, manifestPathProblem } from '@pascal-app/core/import-contract'
-import type { ImportJobSummary, ImportJobView, IssuedUpload } from '@pascal-app/mcp/imports/upload'
+import type { ImportReviewView } from '@pascal-app/mcp/imports/review'
+import type {
+  ImportJobSummary,
+  IssuedUpload,
+  ImportJobView as UploadJobView,
+} from '@pascal-app/mcp/imports/upload'
 
 /**
  * The browser side of `/api/imports`: declare a job, stream each file to its single-use upload
- * URL, follow, cancel and list. The server is the authority on every rule; the selection check
- * here only spares a round trip.
+ * URL, follow, cancel, publish and list. The server is the authority on every rule; the selection
+ * check here only spares a round trip.
  */
 
+/** What `GET /api/imports/<job>` answers: the job and its files, and from review on its review. */
+export type ImportJobView = UploadJobView & { review: ImportReviewView | null }
 export type ImportJobState = ImportJobView['state']
-export type { ImportJobSummary, ImportJobView }
+export type { ImportJobSummary, ImportReviewView }
 export type ImportProfile = 'preserve-detail' | 'balanced' | 'lightweight-mobile'
 export type IssuedUploadWithUrl = IssuedUpload & { url: string }
 
@@ -31,6 +39,8 @@ export interface ImportRefusal {
   /** The HTTP status; 0 when no answer came. */
   status: number
   detail?: string
+  /** A failed publication's own error code, such as `converter_output_invalid`. */
+  cause?: string
   retryAfterSeconds?: number
 }
 
@@ -56,6 +66,7 @@ function refusal(status: number, body: unknown, retryAfter: string | null): Impo
     status,
   }
   if (typeof record.detail === 'string') result.detail = record.detail
+  if (typeof record.cause === 'string') result.cause = record.cause
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter)
   if (Number.isFinite(seconds) && seconds >= 0) result.retryAfterSeconds = seconds
   return result
@@ -100,6 +111,38 @@ export const cancelImport = (jobId: string) =>
   call<{ job: { id: string; state: 'cancelled' } }>(`${API}/${encodeURIComponent(jobId)}`, {
     method: 'DELETE',
   })
+
+export interface PublishedImport {
+  job: { id: string; state: 'published'; itemId: string }
+  /** True when the job had been published before: nothing was listed twice. */
+  already: boolean
+}
+
+const publishing = new Map<string, Promise<ImportResult<PublishedImport>>>()
+
+/**
+ * Publishes a reviewed job into the workspace library. One request per job at a time: a call while
+ * one is in flight gets that request's answer, so a double click sends one request. The server is
+ * idempotent too: a job published before answers its item again with `already: true`.
+ */
+export function publishImport(jobId: string): Promise<ImportResult<PublishedImport>> {
+  const pending = publishing.get(jobId)
+  if (pending) return pending
+  const request = call<PublishedImport>(`${API}/${encodeURIComponent(jobId)}/publish`, {
+    method: 'POST',
+  }).finally(() => publishing.delete(jobId))
+  publishing.set(jobId, request)
+  return request
+}
+
+/** A workspace library item by id, as the Workspace items view lists it; null when not listed. */
+export async function findWorkspaceItem(
+  itemId: string,
+): Promise<ImportResult<{ item: AssetInput | null }>> {
+  const listed = await call<{ items: AssetInput[] }>('/api/workspace-items')
+  if (!listed.ok) return listed
+  return { ok: true, item: listed.items.find((item) => item.id === itemId) ?? null }
+}
 
 export interface DeclaredFile {
   path: string

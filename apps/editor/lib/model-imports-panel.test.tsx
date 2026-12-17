@@ -1,15 +1,23 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import type { AssetInput } from '@pascal-app/core'
 import { registerBundledLocales } from '@pascal-app/editor/locales'
 import { Window } from 'happy-dom'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ModelImportsPanel } from '../components/model-imports'
-import type { ImportJobState, ImportJobSummary, ImportJobView, ImportLimits } from './import-client'
+import type {
+  ImportJobState,
+  ImportJobSummary,
+  ImportJobView,
+  ImportLimits,
+  ImportReviewView,
+} from './import-client'
 import { FakeUploadRequest, json, routeFetch } from './import-test-doubles'
 
 /**
- * The import screen in a DOM, against a scripted server: `GET/POST /api/imports`, the job and
- * reissue routes through `fetch`, and each file's body through a fake `XMLHttpRequest`.
+ * The import screen in a DOM, against a scripted server: `GET/POST /api/imports`, the job,
+ * reissue, publish and workspace item routes through `fetch`, and each file's body through a fake
+ * `XMLHttpRequest`. Showing and placing an item are the Items panel's: recorded here.
  */
 
 const KiB = 1024
@@ -42,6 +50,8 @@ let dom: Window
 let root: Root | null = null
 let container: HTMLElement
 let restoreFetch = () => {}
+let shownItems: string[] = []
+let placedItems: AssetInput[] = []
 const previous: Record<string, unknown> = {}
 const GLOBALS = [
   'window',
@@ -74,6 +84,8 @@ beforeEach(() => {
     IS_REACT_ACT_ENVIRONMENT: true,
   })
   FakeUploadRequest.made = []
+  shownItems = []
+  placedItems = []
   container = dom.document.createElement('div') as unknown as HTMLElement
   dom.document.body.appendChild(container as never)
 })
@@ -92,7 +104,12 @@ async function render(routes: Parameters<typeof routeFetch>[0]) {
   restoreFetch = routed.restore
   await act(async () => {
     root = createRoot(container)
-    root.render(<ModelImportsPanel />)
+    root.render(
+      <ModelImportsPanel
+        onShowItem={(id) => shownItems.push(id)}
+        onPlaceItem={(item) => placedItems.push(item)}
+      />,
+    )
   })
   await settle()
   return routed
@@ -197,6 +214,7 @@ describe('the import screen', () => {
       updatedAt: 0,
       expiresAt: null,
       files,
+      review: null,
     })
     const issued = (fileId: string, path: string, bytes: number, n = 0) => ({
       uploadId: `up${n}${fileId.slice(4, 17)}`,
@@ -313,6 +331,7 @@ describe('the import screen', () => {
           upload: null,
         },
       ],
+      review: null,
     })
     const routed = await render([
       (request) => {
@@ -340,43 +359,242 @@ describe('the import screen', () => {
     expect(dom.document.activeElement?.getAttribute('aria-label')).toBe('Refresh this import')
   })
 
-  test('a job that reached review shows that state and that publishing is not here yet', async () => {
+  describe('review, publish and place', () => {
     const jobId = 'jobrrrrrrrrrrrrr'
-    await render([
-      (request) => {
-        const path = new URL(request.url).pathname
-        if (path === '/api/imports')
-          return json({ jobs: [summary(jobId, 'review_ready', 'stair.dwg')], limits: LIMITS })
-        if (path === `/api/imports/${jobId}`)
-          return json({
-            job: {
-              ...summary(jobId, 'review_ready', 'stair.dwg'),
-              manifestSha256: 'a'.repeat(64),
-              files: [
-                {
-                  id: 'filerrrrrrrrrrrr',
-                  path: 'stair.dwg',
-                  role: 'primary',
-                  bytes: 10,
-                  state: 'present',
-                  sha256: 'b'.repeat(64),
-                  upload: null,
-                },
-              ],
-            },
-          })
+    const ITEM_ID = 'item-synthetic-cube'
+    const REVIEW: ImportReviewView = {
+      publishedItemId: null,
+      outputs: [
+        {
+          path: 'model.glb',
+          role: 'master',
+          bytes: 2 * KiB,
+          sha256: 'c'.repeat(64),
+          publishes: true,
+          measured: {
+            maxBytes: 2 * KiB,
+            maxTriangles: 12,
+            maxNodes: 1,
+            maxPrimitives: 1,
+            maxMaterials: 1,
+            maxImageSidePx: 0,
+            maxTotalImagePixels: 0,
+            maxDecodedTextureBytes: 0,
+            maxDecodedAccessorBytes: 168,
+            maxAnimationChannels: 0,
+            maxLoaderArrayBytes: 400,
+          },
+          bounds: { min: [-0.5, 0, -0.25], max: [0.5, 2, 0.25] },
+          preview: {
+            state: 'missing',
+            reason: 'renderer_unavailable',
+            detail: 'no preview renderer is configured',
+          },
+        },
+      ],
+      report: {
+        units: {
+          system: 'mm',
+          metresPerUnit: 0.001,
+          evidence: 'file-header',
+          normalizations: [{ kind: 'scale', value: '0.001' }],
+        },
+        hierarchy: 'top-level-entities',
+        coverage: [
+          { kind: 'solid', count: 3, accounting: 'in-output' },
+          { kind: 'text', count: 1, accounting: 'reported-dropped' },
+        ],
+        warnings: [
+          { code: 'text_dropped', severity: 'review', message: 'One text entity was not kept.' },
+        ],
+        truncated: false,
       },
-    ])
-    await click(
-      [...container.querySelectorAll('button')].find((b) =>
-        b.textContent?.includes('stair.dwg'),
-      ) as Element,
-    )
-    await until(() => text().includes('Ready for review'), 'the review state')
-    expect(text()).toContain('Publishing it to the library is not available here yet.')
-    expect(text()).not.toContain('Cancel import')
-    await click(button('All imports'))
-    expect(text()).toContain('Recent imports')
+    }
+    const ITEM = { id: ITEM_ID, name: 'stair', src: 'artifact://abc' } as unknown as AssetInput
+
+    /** A server holding one reviewed job; `publish` answers the publish route. */
+    function server(publish: (attempt: number) => Response | Promise<Response>) {
+      let state: ImportJobState = 'review_ready'
+      let attempts = 0
+      const view = (): ImportJobView => ({
+        ...summary(jobId, state, 'stair.dwg'),
+        manifestSha256: 'a'.repeat(64),
+        files: [
+          {
+            id: 'filerrrrrrrrrrrr',
+            path: 'stair.dwg',
+            role: 'primary',
+            bytes: 10,
+            state: 'present',
+            sha256: 'b'.repeat(64),
+            upload: null,
+          },
+        ],
+        review:
+          state === 'published'
+            ? { publishedItemId: ITEM_ID, outputs: [], report: null }
+            : state === 'review_ready' || state === 'publishing'
+              ? REVIEW
+              : null,
+      })
+      return {
+        setState: (next: ImportJobState) => (state = next),
+        routes: [
+          async (request: Request) => {
+            const path = new URL(request.url).pathname
+            if (path === '/api/imports')
+              return json({ jobs: [summary(jobId, state, 'stair.dwg')], limits: LIMITS })
+            if (path === `/api/imports/${jobId}/publish`) {
+              const answer = await publish(++attempts)
+              if (answer.ok) state = 'published'
+              return answer
+            }
+            if (path === `/api/imports/${jobId}`) return json({ job: view() })
+            if (path === '/api/workspace-items') return json({ items: [ITEM] })
+          },
+        ],
+      }
+    }
+    const published = (already = false) =>
+      json({ job: { id: jobId, state: 'published', itemId: ITEM_ID }, already })
+
+    async function openJob() {
+      await click(
+        [...container.querySelectorAll('button')].find((b) =>
+          b.textContent?.includes('stair.dwg'),
+        ) as Element,
+      )
+      await until(() => text().includes('Ready for review'), 'the review state')
+    }
+
+    test("shows the model's admission and the report, with the generic picture and no error", async () => {
+      await render(server(() => published()).routes)
+      await openJob()
+      expect(text()).toContain('Check the converted model below')
+      expect(text()).toContain('Full-detail model')
+      expect(text()).toContain('Goes into the library')
+      expect(text()).toContain('2 KiB · 12 triangles · 1 material')
+      expect(text()).toContain('Width 1\u00a0m, height 2\u00a0m, depth 0.5\u00a0m')
+      expect(text()).toContain('This server does not draw preview pictures yet')
+      const picture = container.querySelector('img') as HTMLImageElement
+      expect(picture.getAttribute('src')).toBe('/icons/cube.webp')
+      expect(picture.getAttribute('alt')).toBe('')
+      expect(text()).toContain('mm, 1 unit = 0.001\u00a0m (read from the file)')
+      expect(text()).toContain('One part per top-level object')
+      expect(text()).toContain('Corrected scale: 0.001')
+      expect(text()).toContain('solid: 3, kept')
+      expect(text()).toContain('text: 1, left out, as reported')
+      expect(text()).toContain('Check: One text entity was not kept. (text_dropped)')
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(text()).not.toContain('Cancel import')
+      await click(button('All imports'))
+      expect(text()).toContain('Recent imports')
+    })
+
+    test('publishes once on a double click, shows publishing then published, and places the item', async () => {
+      let answer!: (response: Response) => void
+      const { routes } = server(
+        () => new Promise<Response>((resolve) => (answer = (r) => resolve(r))),
+      )
+      const routed = await render(routes)
+      await openJob()
+      const publish = button('Publish to the library')
+      await click(publish)
+      await click(publish)
+      await until(() => text().includes('Adding to the library'), 'the publishing state')
+      expect(button('Publish to the library').disabled).toBe(true)
+      const posts = () => routed.calls.filter((call) => call.url.endsWith('/publish'))
+      expect(posts()).toHaveLength(1)
+      await act(async () => answer(published()))
+      await until(() => text().includes('In the library'), 'the published state')
+      expect(posts()).toHaveLength(1)
+      expect(text()).toContain('The model is in the workspace library.')
+      expect(text()).not.toContain('Publish to the library')
+      expect(text()).not.toContain('listed once, not twice')
+      expect(dom.document.activeElement?.textContent).toBe('Place')
+      await click(button('Place'))
+      expect(placedItems).toEqual([ITEM])
+      await click(button('Show in Workspace'))
+      expect(shownItems).toEqual([ITEM_ID])
+    })
+
+    test('a library that could not be written can be retried; a job published before says so', async () => {
+      const { routes } = server((attempt) =>
+        attempt === 1
+          ? json({ error: 'publish_failed', detail: 'review_ready', cause: 'internal_error' }, 503)
+          : published(true),
+      )
+      await render(routes)
+      await openJob()
+      await click(button('Publish to the library'))
+      await until(() => !!container.querySelector('[role="alert"]'), 'the refusal')
+      expect(text()).toContain(
+        'The library could not be written (internal_error). The import is still ready for review: try again.',
+      )
+      expect(text()).toContain('Ready for review')
+      await click(button('Publish to the library'))
+      await until(() => text().includes('In the library'), 'the published state')
+      expect(text()).toContain('It had been added before, so it is listed once, not twice.')
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    test('each other refusal reads plainly', async () => {
+      const cases: [Response, string][] = [
+        [
+          json(
+            { error: 'publish_failed', detail: 'failed', cause: 'converter_output_invalid' },
+            422,
+          ),
+          'The converted files changed or were refused when read again (converter_output_invalid), so the import failed and was not added. Start a new import.',
+        ],
+        [
+          json({ error: 'publish_in_progress' }, 409),
+          'Another request is already adding this model to the library.',
+        ],
+        [
+          json({ error: 'not_publishable', detail: 'failed' }, 409),
+          'Only an import ready for review can be added to the library. This one is: Failed.',
+        ],
+        [json({ error: 'not_found' }, 404), 'This import no longer exists.'],
+        [
+          json({ error: 'unauthorized' }, 401),
+          'You are not signed in, or your session ended. Sign in again, then retry.',
+        ],
+      ]
+      for (const [response, message] of cases) {
+        const { routes } = server(() => response.clone())
+        await render(routes)
+        await openJob()
+        await click(button('Publish to the library'))
+        await until(() => !!container.querySelector('[role="alert"]'), message)
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain(message)
+        await act(async () => (root as Root).unmount())
+        root = null
+        restoreFetch()
+      }
+    })
+
+    test('placing an item that left the library says so and places nothing', async () => {
+      const { routes, setState } = server(() => published())
+      await render([
+        (request) =>
+          new URL(request.url).pathname === '/api/workspace-items'
+            ? json({ items: [] })
+            : undefined,
+        ...routes,
+      ])
+      setState('published')
+      await click(
+        [...container.querySelectorAll('button')].find((b) =>
+          b.textContent?.includes('stair.dwg'),
+        ) as Element,
+      )
+      await until(() => text().includes('In the library'), 'the published job')
+      await click(button('Place'))
+      await until(() => !!container.querySelector('[role="alert"]'), 'the refusal')
+      expect(text()).toContain('This item is no longer in the workspace library.')
+      expect(placedItems).toEqual([])
+    })
   })
 
   test('every control is a native, focusable element with a visible focus style', async () => {

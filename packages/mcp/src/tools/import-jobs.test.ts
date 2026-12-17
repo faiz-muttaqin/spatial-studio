@@ -791,6 +791,8 @@ describe('publish_import_job', () => {
           bytes: MODEL_BYTES.byteLength,
           sha256: sha(MODEL_BYTES),
           publishes: true,
+          measured: expect.objectContaining({ maxTriangles: 12 }),
+          bounds: { min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] },
           preview: {
             state: 'missing',
             reason: 'renderer_unavailable',
@@ -798,6 +800,13 @@ describe('publish_import_job', () => {
           },
         },
       ],
+      report: {
+        units: { system: 'm', metresPerUnit: 1, evidence: 'file-header', normalizations: [] },
+        hierarchy: 'none',
+        coverage: [],
+        warnings: [],
+        truncated: false,
+      },
     })
     expect(before.value.next).toContain('publish_import_job')
 

@@ -68,6 +68,7 @@ const job = (state: ImportJobState): ImportResult<{ job: ImportJobView }> => ({
     updatedAt: 0,
     expiresAt: null,
     files: [],
+    review: null,
   },
 })
 const refused = (code: string, retryAfterSeconds?: number): ImportRefusal => ({
