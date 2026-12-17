@@ -128,6 +128,12 @@ and the corpus check as evidence that it is intended.
 - Decoded accessor bytes are computed from accessor and attribute sizes as contract §5.2.1 says, and
   a test with morph targets, skinning and additional attributes fails against the old per-vertex
   estimate.
+- **Loader allocation gate:** the declared-accessor metric is not an upper bound on runtime arrays.
+  Bound animation channel count and account for normalized outputs expanded to `Float32Array`,
+  including repeated channels referencing one accessor. Add actual-loader tests for the 8-byte
+  normalized rotation output producing a 32-byte array, repeated channels, sparse and interleaved
+  data, and budget boundary/overflow cases; see contract §5.2.1. The in-progress branch `5d8dd585`
+  does not yet meet this gate.
 - Draco, meshopt and KTX2 are rejected for new files in every position and accepted nowhere; a saved
   Draco item still reads.
 - No file outside `packages/core` changes except the single export line and test fixtures.

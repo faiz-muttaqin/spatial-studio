@@ -169,9 +169,27 @@ following, of `count × componentCount(type) × bytesPerComponent(componentType)
 Rules: a sparse accessor counts as its full dense size (the loader materialises it); an accessor
 with no `bufferView` counts as zero-filled dense; an accessor referenced twice counts once (the
 loader caches by accessor index); an interleaved `bufferView` is counted per accessor, never by
-view; quantised or normalised formats count at their stored width. The result is an upper bound on
-the loader's CPU-side typed arrays. It excludes GPU-side copies and driver padding, and it
-excludes decompression buffers because no compression that needs them is admitted in v1 (§5.3).
+view; quantised or normalised formats count at their stored width. This is a **declared accessor
+metric, not an upper bound on the loader's CPU memory**. Three.js 0.187.0 expands a normalized
+integer animation output into a new `Float32Array` for each animation channel, and other loader
+allocations, copies, original buffers, GPU copies and driver padding are not included. Sparse and
+interleaved data can also require additional storage. No compression that requires a separate
+decoder is admitted in v1 (§5.3).
+
+A focused review on 2026-12-17 tested one triangle plus one two-keyframe normalized unsigned-byte
+`VEC4` rotation animation against the in-progress admission branch `5d8dd585` and Three.js
+0.187.0: admission counted 52 bytes total (36 geometry + 8 time + **8 output**), but the loader's
+animation track output alone was a 32-byte `Float32Array`. Repeated channels can create repeated
+output arrays even when they refer to one accessor. This is a demonstrated underestimate, not a
+measured production-memory ceiling.
+
+**Implementation gate:** before the stricter admission change ships, account for loader-created
+animation arrays and repeated channel references under an additional conservative decoded-memory
+budget, enforce an explicit channel count bound, and test a normalized integer output, many
+channels sharing an output, sparse and interleaved inputs, and boundary/overflow cases against the
+actual loader. Preserve the distinct-accessor metric above for contract reporting, but do not rely
+on it alone for resource safety. This bound still cannot guarantee total process or GPU memory;
+retain independent device/worker resource limits and preview isolation.
 
 *Why the earlier `vertices·32 + indices·4` formula was withdrawn:* 32 bytes is position, normal and
 one UV set. A skinned, tangent-bearing mesh with one extra morph target carries
