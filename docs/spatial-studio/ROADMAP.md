@@ -35,8 +35,8 @@ Follow the [workspace items tracker](OBJECTS.md) alongside P4. Begin with shared
 
 Source of truth: [converter contract v1.0](MODEL-IMPORT-CONVERTER-CONTRACT.md), [decision](MODEL-IMPORT-CONVERTER-DECISION.md), [first implementation](MODEL-IMPORT-FIRST-IMPLEMENTATION.md) and [lifecycle](ASSET-IMPORT-LIFECYCLE.md). Small PRs, each with tests, an independent review, green CI and recorded evidence. Byte limits stay unchanged and untrusted conversion stays disabled until the real worker passes the full isolation gate.
 
-1. Isolation gate harness (#36) and contract schemas with hardened GLB admission. Gate: the loader allocation gate of contract §5.2.1, and the harness re-run after its review fixes.
-2. Native streaming `PUT` upload with scoped capabilities, early authentication and proxy exclusion (PR #34's phase B streaming gate).
+1. **Done 2026-12-17.** Isolation gate harness (#36, three runs of the fixed harness on the VM) and contract schemas with hardened GLB admission (#37, loader allocation gate met after four independent review rounds), plus `bun run verify` for local CI (#35).
+2. **Next.** Native streaming `PUT` upload with scoped capabilities, early authentication and proxy exclusion (PR #34's phase B streaming gate). Needs the owner's OK for a dedicated Nginx location with request buffering off: today Nginx buffers every request body and the Next proxy buffers up to 17 MB.
 3. Durable SQLite queue, managed storage and an isolated worker with one conversion slot. Gate: the isolation gate passed again on the real worker image, with P11.
 4. Converter adapters one at a time: acadrust, OCCT, Blender, then glTF Transform for the output stage. OpenCADStudio, tus, Draco, meshopt and KTX2 are deferred.
 5. Validation, preview, publication, retention and cleanup.
