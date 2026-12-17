@@ -61,6 +61,8 @@ export const WORKER_MOUNTS = { in: '/slot/in', out: '/slot/out' } as const
 
 /** Control files are small; anything larger is not read. */
 export const MAX_CONTROL_FILE_BYTES = 64 * 1024
+/** `/proc` and cgroup files the worker reads about itself; anything larger is not read. */
+export const MAX_SYSTEM_FILE_BYTES = 1024 * 1024
 /** `request.json` holds a manifest of at most 4,096 entries. */
 export const MAX_REQUEST_BYTES = 4 * 1024 * 1024
 /** The longest grace the worker grants between SIGTERM and SIGKILL. */
@@ -270,7 +272,9 @@ export function parseStatus(v: unknown): StatusFile | null {
 /**
  * The bytes of a regular file of at most `maxBytes`, or null for anything else: missing, a link,
  * a directory, a FIFO (opened without blocking, so a FIFO planted in `out` cannot stall the
- * reader) or too large.
+ * reader) or too large. It reads to the end rather than trusting the size `fstat` gives: `/proc`
+ * and cgroup files (`memory.events`, `memory.peak`) report 0 bytes and are not empty, and a file
+ * still being written can grow. Past `maxBytes`, it stops and returns null.
  */
 export function readSmallFile(path: string, maxBytes: number): Buffer | null {
   let fd: number
@@ -280,16 +284,18 @@ export function readSmallFile(path: string, maxBytes: number): Buffer | null {
     return null
   }
   try {
-    const stats = fstatSync(fd)
-    if (!stats.isFile() || stats.size > maxBytes) return null
-    const data = Buffer.alloc(stats.size)
-    let read = 0
-    while (read < data.length) {
-      const n = readSync(fd, data, read, data.length - read, read)
-      if (n === 0) break
-      read += n
+    if (!fstatSync(fd).isFile()) return null
+    const chunks: Buffer[] = []
+    const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes + 1))
+    let total = 0
+    for (;;) {
+      // Sequential reads (no position): some kernel files do not answer positioned ones.
+      const n = readSync(fd, buffer, 0, buffer.length, null)
+      if (n === 0) return Buffer.concat(chunks, total)
+      total += n
+      if (total > maxBytes) return null
+      chunks.push(Buffer.from(buffer.subarray(0, n)))
     }
-    return read === data.length ? data : null
   } catch {
     return null
   } finally {

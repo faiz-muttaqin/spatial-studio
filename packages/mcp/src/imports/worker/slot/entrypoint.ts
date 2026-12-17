@@ -44,11 +44,13 @@ import {
   IN_FILES,
   MAX_GRACE_MS,
   MAX_REQUEST_BYTES,
+  MAX_SYSTEM_FILE_BYTES,
   OUT_FILES,
   parseCancel,
   parseEpoch,
   parseGo,
   readJson,
+  readSmallFile,
   readyFileName,
   type SelfCheck,
   SLOT_PROTOCOL,
@@ -175,13 +177,23 @@ const RUNTIME_SOCKETS = [
 ]
 const PRLIMIT = '/usr/bin/prlimit'
 
+/**
+ * A kernel file's text, read to its end within a cap (they report a size of 0). A file that cannot
+ * be read throws, so a self-check that needs it fails closed.
+ */
+const systemText = (path: string) => {
+  const data = readSmallFile(path, MAX_SYSTEM_FILE_BYTES)
+  if (!data) throw new Error(`${path} could not be read`)
+  return data.toString('utf8')
+}
+
 const statusField = (field: string) => {
-  const text = readFileSync('/proc/self/status', 'utf8')
+  const text = systemText('/proc/self/status')
   return new RegExp(`^${field}:\\s+(\\S+)`, 'm').exec(text)?.[1] ?? null
 }
 
 function mountTable(): { point: string; options: string[] }[] {
-  return readFileSync('/proc/self/mountinfo', 'utf8')
+  return systemText('/proc/self/mountinfo')
     .split('\n')
     .filter(Boolean)
     .map((line) => {
@@ -258,12 +270,12 @@ function selfCheck(): SelfCheck[] {
     check('no-runtime-socket', () => {
       const present = RUNTIME_SOCKETS.filter((p) => existsSync(p))
       if (present.length) return `runtime sockets present: ${present.join(', ')}`
-      if (/docker\.sock|containerd\.sock|podman\.sock/.test(readFileSync('/proc/net/unix', 'utf8')))
+      if (/docker\.sock|containerd\.sock|podman\.sock/.test(systemText('/proc/net/unix')))
         return 'a runtime socket is open'
       return 'DOCKER_HOST' in process.env ? 'DOCKER_HOST is set' : null
     }),
     check('cgroup-limits', () => {
-      const read = (f: string) => readFileSync(`/sys/fs/cgroup/${f}`, 'utf8').trim()
+      const read = (f: string) => systemText(`/sys/fs/cgroup/${f}`).trim()
       const unlimited = ['memory.max', 'pids.max'].filter((f) => read(f) === 'max')
       if (read('cpu.max').startsWith('max ')) unlimited.push('cpu.max')
       return unlimited.length ? `no limit: ${unlimited.join(', ')}` : null
@@ -448,7 +460,7 @@ function resolveRoute(request: Request): Route | null {
 
 const cgroupNumber = (file: string, key?: string): number | null => {
   try {
-    const text = readFileSync(`/sys/fs/cgroup/${file}`, 'utf8')
+    const text = systemText(`/sys/fs/cgroup/${file}`)
     const value = key ? new RegExp(`^${key} (\\d+)$`, 'm').exec(text)?.[1] : text.trim()
     return value && /^\d+$/.test(value) ? Number(value) : null
   } catch {
@@ -601,7 +613,7 @@ function namespaceProcesses(): number[] {
   for (const name of readdirSync('/proc')) {
     if (!/^\d+$/.test(name) || name === '1') continue
     try {
-      if (/^State:\s+Z/m.test(readFileSync(`/proc/${name}/status`, 'utf8'))) continue
+      if (/^State:\s+Z/m.test(systemText(`/proc/${name}/status`))) continue
       pids.push(Number(name))
     } catch {}
   }
