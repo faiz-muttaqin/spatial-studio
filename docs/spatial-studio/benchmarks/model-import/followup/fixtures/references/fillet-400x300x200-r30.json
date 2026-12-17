@@ -1,0 +1,1 @@
+{"name": "box 400x300x200, all edges filleted r30", "kind": "fillet-box", "size": [400, 300, 200], "radius": 30, "metres_per_unit": 0.001}
