@@ -20,9 +20,9 @@ cargo install --locked --git https://github.com/faiz-muttaqin/spatial-studio --r
 - `<commit>` is a full commit hash of this repository that has `src/extract.rs`. Pin one: the MCP
   server's guidance gives the commit it was tested with.
 - It needs Rust (tested with 1.100.1, the version the worker image pins) and access to GitHub and
-  crates.io. Cargo fetches this repository (about 190 MB the first time) and the crates
-  `Cargo.lock` names; `--locked` keeps them at those versions. The program itself opens no
-  connection.
+  crates.io. Cargo fetches this repository, acadrust and the crates `Cargo.lock` names; `--locked`
+  keeps them at those versions. In a clean Linux container with two build jobs, the install took
+  141 s and left 375 MB in Cargo's git cache. The program itself opens no connection.
 - `acadrust-import` is the package name; `--bin acadrust-extract` installs only the extractor.
 
 ## Use
