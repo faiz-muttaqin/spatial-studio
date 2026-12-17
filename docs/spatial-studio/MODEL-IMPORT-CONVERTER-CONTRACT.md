@@ -696,6 +696,7 @@ and never changes after a failure.
 | `.blend` | `blender` | none |
 | `.dwg`, `.dxf` | `acadrust` | `opencadstudio-step-occt` |
 | `.step`, `.stp` | `occt` | none |
+| `.scanbundle` (a capture bundle, [RECONSTRUCTION.md](RECONSTRUCTION.md)) | `open3d-tsdf` | none |
 | `.glb`, `.stl` | existing browser-side path; not routed through this contract in v1 | none |
 
 **`opencadstudio-step-occt` is an explicitly selected alternate, never a fallback.** In the one
@@ -715,6 +716,11 @@ executable, a script, a flag or a path. The adapter never builds a shell string.
 
 ## 11. Changelog
 
+- **1.0 (route added 2026-12-17):** the report's `converter.route` may be `open3d-tsdf`, the
+  reconstruction route for capture bundles (`.scanbundle`). No field changed meaning and nothing
+  became required. By §2 this is a minor addition, but the version string stays 1.0: the only
+  consumer is the application, which ships in the same commit as the worker image that can write the
+  new value, and a new string would have to change in every adapter and in the isolation gate at once.
 - **1.0 (revised again 2026-12-17, in the admission PR, before any producer or consumer shipped, so
   the version does not change):** the loader allocation gate of §5.2.1 is met: two output ceilings
   were added, animation channels and loader array bytes, with their definition; animation sampler

@@ -31,7 +31,7 @@ export const DependencyStatusSchema = z.strictObject({
   state: z.enum(['present', 'missing', 'outside-manifest']),
 })
 
-const Route = z.enum(['acadrust', 'opencadstudio-step-occt', 'blender', 'occt'])
+const Route = z.enum(['acadrust', 'opencadstudio-step-occt', 'blender', 'occt', 'open3d-tsdf'])
 
 export const FidelityCheckSchema = z.discriminatedUnion('method', [
   z.strictObject({

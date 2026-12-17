@@ -204,14 +204,49 @@ tessellation as a chord tolerance, the person's `sourceUnits` if stated, and eve
 - Not produced yet: delivery files (an `info` warning names the tier the profile asked for),
   reductions and fidelity checks.
 
+## Reconstruction adapter (`slot/reconstruction/`)
+
+The route `open3d-tsdf`, for a capture bundle (`.scanbundle`, packed on the server from a stored
+capture by core's `packCaptureBundle`; docs/spatial-studio/RECONSTRUCTION.md) under `auto`, started
+with a fixed argument vector:
+
+    /usr/bin/python3 -I -B /opt/import-worker/reconstruction/adapter.py
+
+Debian's Python 3.13, with four wheels the image installs by hash
+(`tools/import-worker/reconstruction/requirements.txt`: numpy, Open3D for CPUs, xatlas,
+fast-simplification); the route's environment names their folder and sets `OMP_NUM_THREADS=2`.
+
+- **Input** (`adapter.py`, standard library only): the contract's checks in order (§4), then the
+  bundle: every entry stored and named `bundle.json`, `manifest.json` or `artifacts/<sha256>`, each
+  artifact checked against its name, the capture manifest against the hash `bundle.json` records.
+  Anything else is `unsupported_format` with the reason. Each keyframe the bundle names is checked as
+  the capture contract defines it (tracked, rigid pose, intrinsics, image type and size, depth and
+  confidence sizes) and refused with a reason, counted in the report's coverage. Keyframes from more
+  than one tracking segment: only the segment with the most is fused, with a warning.
+- **Fusion** (`fusion.py`, #55's measured default): Open3D TSDF of the depth with the phone's own
+  poses (2 cm voxels, depth to 5 m, confidence at least 128, depth-jump pixels dropped), times the
+  bundle's depth range factor when it has one; fragments under 50 triangles dropped; simplified to
+  20,000 triangles when the profile allows reductions (reported as `mesh-simplify`), never otherwise;
+  an xatlas atlas baked at 1024 px from the keyframe photos.
+- **Output**: one master GLB in the capture's world frame (metres, Y up, not re-centred, so the scan
+  node's transform places it), one node per provenance class (`measured` from raw depth, `inferred`
+  from smoothed depth, `unknown` when the capture does not say), measured with the shared helpers
+  against the master budget. Every result carries a `review` warning that it is an estimate, so it is
+  `review_required`.
+- **Helpers**: `slot/python/import_contract.py` (the request and input checks, the GLB figures,
+  profiles and the result) is shared with the Blender adapter, which used to hold its own copy.
+
 Tests: `slot-runner.test.ts` runs the real entrypoint as a host process with a fake converter
-(`slot/test-support/`); `blender-adapter.test.ts` holds the adapter's Python helpers to core (needs
-`python3`); `acadrust-adapter.test.ts` holds the acadrust adapter's numbers to core, checks its input
+(`slot/test-support/`); `blender-adapter.test.ts` holds the shared Python helpers to core (needs
+`python3`); `reconstruction-adapter.test.ts` runs the reconstruction adapter's bundle and keyframe
+checks, and a refused bundle through the adapter as a process, with any `python3`;
+`acadrust-adapter.test.ts` holds the acadrust adapter's numbers to core, checks its input
 checks and its mapping of every CLI outcome with a stand-in CLI, and admits the real CLI's output for
 the committed fixture (`tools/import-worker/acadrust/fixtures/`) with core's check;
 `slot-image.test.ts` runs the real slot runner in an editor stand-in container against the image,
 with the Compose service's options, and converts synthetic .blend files the image's own Blender
-makes and the acadrust fixtures, when `IMPORT_WORKER_IMAGE` names an image. The isolation probes,
+makes, the acadrust fixtures and a synthetic room capture (`slot/test-support/synthetic-capture.ts`),
+when `IMPORT_WORKER_IMAGE` names an image. The isolation probes,
 P11 included, are in `tools/import-isolation-gate` (`--import-worker-image`).
 
 ## Known limits

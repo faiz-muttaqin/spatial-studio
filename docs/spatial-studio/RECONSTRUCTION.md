@@ -75,12 +75,38 @@ The source file of a reconstruction job, built on the server from a stored captu
   ones the bundle carries. The adapter checks every artifact against its name before reading it.
 - The same capture and options give the same archive, byte for byte.
 
+## The reconstruction route
+
+`open3d-tsdf` in the existing isolated slot worker (`Dockerfile.import-worker`; adapter and checks in
+`packages/mcp/src/imports/worker/README.md`). A `.scanbundle` job goes through the existing upload or
+staging, queue, slot, admission, review and publication; nothing about the pipeline is new.
+
+- **Runtime.** Debian's Python 3.13 and four wheels pinned by hash in their own builder stage: numpy,
+  Open3D for CPUs, xatlas, fast-simplification (MIT, or BSD-3-Clause for numpy; their bundled
+  libraries are listed in DEPLOYMENT.md). No PyTorch, no model, no GPU. About 378 MB more image.
+- **Method.** #55's measured default: TSDF at 2 cm with the phone's poses, depth to 5 m, confidence at
+  least 128, depth-jump pixels dropped; fragments dropped; 20,000 triangles when the profile allows
+  reductions; a 1024 px atlas baked from the keyframe photos. The bundle's depth range factor
+  multiplies every depth reading when there is one.
+- **Output.** One master GLB in the capture's world frame (not re-centred), one node per provenance
+  class (`measured`, `inferred`, `unknown`), the capture's session and manifest hash in the scene's
+  extras. Every result is `review_required`: it is an estimate, and glass and mirrors are not handled.
+- **Refusals.** A file that is not a bundle, or a damaged one, is `unsupported_format` with the
+  reason; keyframes that cannot be used are counted by reason in the report's coverage; no surface is
+  `converter_output_invalid`; over the master budget is `resource_budget_exceeded`.
+
+Measured on a synthetic room (4 × 3 × 2.6 m, 36 keyframes of 160 × 120 photos and 80 × 60 raw depth,
+a 291 KB bundle), natively on arm64 with 2 CPUs and 512 MB: 6.2 s, 386 MB peak, 20,000 triangles
+(simplified from about 370,000), a 0.94 MB GLB that core's admission check and the item library
+accept with the adapter's own figures, 53.4 m² of surface (the patches straight above and below the
+camera are never seen), bounds within 4 cm of the room's walls, floor and ceiling. On this Mac the
+amd64 image runs under emulation, where Embree, Open3D's ray caster, crashes on its first scene, so
+the image test of this route (`slot-image.test.ts`) runs only on an x86_64 host such as the VM.
+
 ## Slices
 
 1. This note, contract v1.5 (depth `kind`) and the capture bundle.
-2. A reconstruction route in the existing isolated worker: Open3D in its own builder stage, a
-   fixed-argv adapter, the bundle as its input through the existing job and staging path, the GLB
-   through the existing admission, review and publication. Needs the isolation gate on the VM.
+2. The reconstruction route above. Needs the isolation gate on the VM before it merges.
 3. MCP tools to start the reconstruction of a stored capture and attach the published result as the
    scan's model layer.
 

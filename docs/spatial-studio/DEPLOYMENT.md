@@ -232,10 +232,11 @@ other two images:
     docker build --platform linux/amd64 -f Dockerfile.import-worker -t spatial-studio-import-worker:<sha8> <export of the commit>
 
 It is Node 22 on Debian trixie-slim (both base images pinned by digest), the worker's entrypoint, and
-two converters: Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for
-`.blend` files, and acadrust with its adapter for `.dwg` and `.dxf` (below). It
-is linux/amd64 only, because Blender publishes no other Linux build, and about 1.6 GB unpacked (Blender
-is 1.2 GB of it; about 700 MB compressed). It runs as
+three converters: Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for
+`.blend` files, acadrust with its adapter for `.dwg` and `.dxf`, and Open3D TSDF fusion for capture
+bundles (`.scanbundle`, below). It
+is linux/amd64 only, because Blender publishes no other Linux build, and about 2.0 GB unpacked (Blender
+is 1.2 GB of it and the reconstruction packages 378 MB; measured 2026-12-17 in OrbStack). It runs as
 1000:1000, has no package manager, and its `node` is execute-only so that PID 1 cannot be traced by a
 converter of the same uid. The Debian libraries Blender links against come from the distribution at
 build time, unpinned beyond the base image.
@@ -246,9 +247,20 @@ with no network. Only the binary (about 11 MB) reaches the image. On an arm64 Ma
 the fetch took 51 s and the compile 4 min 41 s with two jobs; natively on arm64 the compile took
 2 min 13 s.
 
+**Reconstruction.** Debian's Python 3.13 (from the distribution at build time) runs the route's
+adapter, with four wheels installed in their own stage from
+`tools/import-worker/reconstruction/requirements.txt`, each pinned by SHA-256 and installed with no
+dependency resolution: numpy 2.5.5, open3d-cpu 0.20.0, xatlas 0.0.11 and fast-simplification 0.2.0
+(the versions PR #55 measured). They add about 380 MB unpacked, 311 MB of it Open3D.
+
 **Licences (background, not legal advice).** The image combines MIT code with Blender, which is
 GPL-3.0-or-later, and its bundled libraries under their own licences (the texts are in
-`/opt/blender/license/`), and with acadrust, which is MPL-2.0.
+`/opt/blender/license/`), with acadrust, which is MPL-2.0, and with the reconstruction packages:
+Open3D, xatlas and fast-simplification are MIT and numpy BSD-3-Clause. Open3D's library is built with
+third-party libraries whose notices are in Open3D's source repository at v0.20.0, not in the wheel.
+numpy bundles OpenBLAS (BSD-3-Clause) and libgfortran, and fast-simplification libgomp, both
+GPL-3.0-or-later with the GCC Runtime Library Exception; the texts are in each wheel's
+`.dist-info/licenses/`.
 - Running Blender as a separate program, exchanging files with the application, is the arrangement
   the converter decision describes; it does not change the application's licence.
 - The adapter (`adapter.py`) runs inside Blender and uses its Python API. Blender's own licensing
@@ -259,6 +271,8 @@ GPL-3.0-or-later, and its bundled libraries under their own licences (the texts 
   to anyone, is: the GPL's conditions then apply to Blender (its licence texts and the offer of its
   corresponding source, which blender.org publishes per release). Ask the relevant adviser before
   an image leaves the VM.
+- The GCC runtime libraries carry their licence texts in the wheels; if the image is ever given to
+  anyone, ask the relevant adviser how the exception applies, as for Blender.
 - acadrust's MPL-2.0 is a file-level copyleft on its own source files. The 74 other crates the
   `acadrust-import` binary is built from are MIT, Apache-2.0, BSD, Zlib, Unlicense, 0BSD or BSL-1.0
   (one also Unicode-3.0), read from `cargo metadata` on 2026-12-17. If the image is ever given to
