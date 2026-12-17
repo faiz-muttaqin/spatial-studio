@@ -177,7 +177,7 @@ describe('startImportWorker', () => {
     const failures = () => logs.filter((line) => line.startsWith('not started'))
     for (let i = 0; i < 400 && failures().length < 5; i++) await tick(5)
     await handle?.stop()
-    const reason = 'not started (Error: unable to open database file); trying again in'
+    const reason = 'not started (unknown); trying again in'
     expect(failures().slice(0, 5)).toEqual([5, 10, 20, 20, 20].map((ms) => `${reason} ${ms} ms`))
     const after = attempts
     await tick(50)
@@ -215,24 +215,28 @@ describe('startImportWorker', () => {
 })
 
 describe('logging', () => {
-  test('errors are logged by code or class, never by message', () => {
+  test('errors are logged by code only, never by message', () => {
     expect(errorCode(Object.assign(new Error('/data/x: gone'), { code: 'ENOENT' }))).toBe('ENOENT')
-    expect(errorCode(new TypeError('a path /data/secret'))).toBe('TypeError')
-    expect(errorCode('text')).toBe('unknown')
-    // The SQLite driver wraps a failed open: keep SQLite's reason, drop the path.
+    expect(errorCode({ code: 'SQLITE_BUSY', errno: 5 })).toBe('SQLITE_BUSY')
+    // node:sqlite adds SQLite's numeric result code.
+    expect(errorCode({ code: 'ERR_SQLITE_ERROR', errcode: 5, errstr: 'database is locked' })).toBe(
+      'ERR_SQLITE_ERROR 5',
+    )
+    expect(errorCode(new Error('start failed', { cause: { code: 'EACCES' } }))).toBe('EACCES')
+    // No code anywhere: a fixed word, whatever the message holds.
+    expect(errorCode(new Error('Failed to open /data/my: files'))).toBe('unknown')
+    expect(errorCode(new Error('database is locked'))).toBe('unknown')
     expect(
       errorCode(
         new Error(
           'SQLite requires Bun or a Node runtime with node:sqlite support. Failed to open /data/pascal.db: unable to open database file',
         ),
       ),
-    ).toBe('Error: unable to open database file')
-    // node:sqlite errors carry SQLite's fixed error string.
-    expect(errorCode({ code: 'ERR_SQLITE_ERROR', errstr: 'database is locked' })).toBe(
-      'ERR_SQLITE_ERROR: database is locked',
-    )
-    expect(errorCode(new Error('start failed', { cause: { code: 'EACCES' } }))).toBe('EACCES')
-    expect(errorCode(new Error('failed: /data/x', { cause: new Error('/data/y') }))).toBe('Error')
+    ).toBe('unknown')
+    expect(errorCode(new TypeError('a path /data/secret'))).toBe('unknown')
+    expect(errorCode(new Error('failed: /data/x', { cause: new Error('/data/y') }))).toBe('unknown')
+    expect(errorCode({ code: 'not a code: /data/x' })).toBe('unknown')
+    expect(errorCode('text')).toBe('unknown')
     expect(errorCode(null)).toBe('unknown')
   })
 
