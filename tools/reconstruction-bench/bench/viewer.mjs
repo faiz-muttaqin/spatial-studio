@@ -97,7 +97,7 @@ for (const glb of files) {
   const bytes = readFileSync(glb)
   const doc = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString())
   const extras = doc.scenes[0].extras
-  const head = { file: name, glb_mb: +(bytes.length / 1e6).toFixed(2), texture: extras.texture?.size ?? null, nodes: doc.nodes.map((n) => n.name) }
+  const head = { file: `${basename(dirname(glb))}/${name}`, glb_mb: +(bytes.length / 1e6).toFixed(2), texture: extras.texture?.size ?? null, nodes: doc.nodes.map((n) => n.name) }
   appendFileSync(out, `${JSON.stringify({ stage: 'admission', ...head, ...(await admission(glb)) })}\n`)
   const created = execFileSync('bun', [join(here, 'studio.ts'), name, glb], { encoding: 'utf8' })
   const { sceneId, mesh_bytes_identical } = JSON.parse(created.trim().split('\n').pop())

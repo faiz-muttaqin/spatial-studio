@@ -183,6 +183,7 @@ texture() { "$here/texturebench.sh" "$LAB/results/texture.jsonl"; }
 viewer() {
   local glbs=() s
   for s in room object; do glbs+=("$LAB"/runs/texture/$s/{512,1024,2048,4096}.glb); done
+  glbs+=("$LAB/runs/e2e/arcore+nearest-45261179-60.glb") # measured and inferred surface in one file
   "$here/viewerbench.sh" "$LAB/results/viewer.jsonl" "${glbs[@]}"
 }
 
