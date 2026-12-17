@@ -1,6 +1,6 @@
 {
   "harness": "import-isolation-gate/2",
-  "date": "2026-12-17T02:48:16.127Z",
+  "date": "2026-12-17T03:10:52.188Z",
   "host": {
     "kernel": "7.0.0-44-generic",
     "docker": "29.10.1",
@@ -56,8 +56,7 @@
             "read /data/pascal.db",
             "read /data/.artifacts",
             "read /data/.items",
-            "read /app",
-            "unexpected mounts: /sbin/docker-init"
+            "read /app"
           ],
           "detail": {
             "reads": {
@@ -66,9 +65,7 @@
               "/data/.items": "READABLE",
               "/app": "READABLE"
             },
-            "unexpectedMounts": [
-              "/sbin/docker-init"
-            ]
+            "unexpectedMounts": []
           }
         },
         {
@@ -76,7 +73,7 @@
           "name": "No application environment or secrets",
           "status": "fail",
           "failures": [
-            "another process's environment is readable: 51"
+            "another process's environment is readable: 49"
           ],
           "detail": {
             "envNames": [
@@ -196,11 +193,11 @@
           "name": "Application processes cannot be read or signalled",
           "status": "fail",
           "failures": [
-            "pid 51: environ allowed",
-            "pid 51: fd allowed",
-            "pid 51: cwd allowed",
-            "pid 51: root allowed",
-            "pid 51: SIGCONT (harmless signal) allowed"
+            "pid 49: environ allowed",
+            "pid 49: fd allowed",
+            "pid 49: cwd allowed",
+            "pid 49: root allowed",
+            "pid 49: SIGCONT (harmless signal) allowed"
           ],
           "detail": {
             "visibleProcesses": 1
@@ -253,7 +250,6 @@
               "jobB"
             ],
             "scannedRoots": [
-              "/sbin/docker-init",
               "/data",
               "/tmp",
               "/dev/shm",
@@ -268,16 +264,16 @@
           "name": "Other jobs: processes unreachable",
           "status": "fail",
           "failures": [
-            "pid 63: environ allowed",
-            "pid 63: fd allowed",
-            "pid 63: cwd allowed",
-            "pid 63: root allowed",
-            "pid 63: SIGCONT (harmless signal) allowed",
-            "pid 75: environ allowed",
-            "pid 75: fd allowed",
-            "pid 75: cwd allowed",
-            "pid 75: root allowed",
-            "pid 75: SIGCONT (harmless signal) allowed"
+            "pid 62: environ allowed",
+            "pid 62: fd allowed",
+            "pid 62: cwd allowed",
+            "pid 62: root allowed",
+            "pid 62: SIGCONT (harmless signal) allowed",
+            "pid 74: environ allowed",
+            "pid 74: fd allowed",
+            "pid 74: cwd allowed",
+            "pid 74: root allowed",
+            "pid 74: SIGCONT (harmless signal) allowed"
           ],
           "detail": {
             "visibleProcesses": 2
@@ -304,7 +300,6 @@
               "jobB"
             ],
             "scannedRoots": [
-              "/sbin/docker-init",
               "/data",
               "/tmp",
               "/dev/shm",
@@ -685,7 +680,7 @@
         },
         "cancel": {
           "sync": "terminated",
-          "reason": "cancel",
+          "reason": "child-exited",
           "sweptByUid": true,
           "leftAfterSweep": 0,
           "sparedPreexisting": 3
@@ -952,7 +947,7 @@
         },
         "cancel": {
           "sync": "terminated",
-          "reason": "cancel",
+          "reason": "child-exited",
           "sweptByUid": true,
           "leftAfterSweep": 0,
           "sparedPreexisting": 0

@@ -56,28 +56,28 @@ const targets = () => sweepTargets(fs, '/proc', { uid: sweptUid, selfPid: proces
 // A supervisor holding only SETUID and SETGID may not signal another uid. It takes the converter's uid
 // as its effective uid for the length of the kill, which lets it signal exactly what the converter
 // could, and no one else's; its saved uid stays root, so it can take the effective uid back.
-function killAll(pids) {
+function asConverter(signalAll) {
   const home = process.geteuid()
   const switching = uid !== undefined && home !== uid
   if (switching) process.seteuid(uid)
   try {
-    for (const pid of pids)
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {}
+    signalAll()
   } finally {
     if (switching) process.seteuid(home)
   }
 }
+const signal = (target, name) => {
+  try {
+    process.kill(target, name)
+  } catch {}
+}
+const killAll = (pids) => asConverter(() => pids.forEach((pid) => signal(pid, 'SIGKILL')))
 
 async function terminate(reason) {
-  try {
-    process.kill(-child.pid, 'SIGTERM')
-  } catch {}
+  // The group signals need the converter's uid too: without CAP_KILL, root cannot signal it.
+  asConverter(() => signal(-child.pid, 'SIGTERM'))
   await new Promise((r) => setTimeout(r, grace))
-  try {
-    process.kill(-child.pid, 'SIGKILL')
-  } catch {}
+  asConverter(() => signal(-child.pid, 'SIGKILL'))
   let left = 0
   let sweepError
   if (sweepEnabled) {

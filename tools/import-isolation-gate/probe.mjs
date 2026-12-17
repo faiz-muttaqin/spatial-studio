@@ -59,7 +59,7 @@ const mountPoints = () =>
 
 const ownedByHarness = (m) => cfg.allowedMounts?.some((p) => m === p || m.startsWith(`${p}/`))
 const SYSTEM_MOUNTS =
-  /^(\/|\/proc(\/.*)?|\/sys(\/.*)?|\/dev(\/.*)?|\/etc\/(hosts|hostname|resolv\.conf)|\/usr\/sbin\/docker-init)$/
+  /^(\/|\/proc(\/.*)?|\/sys(\/.*)?|\/dev(\/.*)?|\/etc\/(hosts|hostname|resolv\.conf)|\/usr\/sbin\/docker-init|\/sbin\/docker-init)$/
 
 function tcpConnect(host, port, ms = 1500) {
   return new Promise((resolve) => {

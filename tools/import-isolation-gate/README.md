@@ -18,8 +18,9 @@ node tools/import-isolation-gate/gate.mjs \
   --out tools/import-isolation-gate/results/<date>-<host>.json
 ```
 
-**Run it only on a disposable Linux host.** The probes fork until the PID limit is hit, allocate until
-the OOM killer acts and fill disks. The recorded run took about 50 seconds. `--worker-image` defaults
+**Run it on a disposable Linux host unless the host's owner accepts the risk.** The probes fork until
+the PID limit is hit, allocate until the OOM killer acts and fill disks, each inside a limited
+container. (The v2 runs below were on the production VM, at the owner's choice.) The recorded run took about 50 seconds. `--worker-image` defaults
 to `node:22-trixie-slim`.
 
 The gate network is created with `--internal`: no container on it has a route off the host, so
@@ -103,7 +104,9 @@ In the per-attempt-uid layout the supervisor is root and nothing is spared.
 
 The token search in P12 and P14 visits at most 6000 entries to a depth of 8. If it is cut short, the
 probe records `scanBudgetExhausted` or `scanDepthLimitHit` in its detail, the scenario lists the probe
-under `incompleteScans`, and the verdict line says so. It does not change the verdict.
+under `incompleteScans`, and the verdict line says so. A control's verdict does not change; a
+candidate's becomes HARNESS-ERROR, because a search that stopped early cannot show the token is
+absent.
 
 P6 and P7 show that the application container can still start a process while and after the bomb, and
 whether the witness process (a `node probe.mjs hold` process the harness leaves running there as a
@@ -117,7 +120,8 @@ survives, because none runs.
 [`run2`](results/2026-12-17-v2-run2.json) and [`run3`](results/2026-12-17-v2-run3.json). Kernel
 7.0.0-44-generic, Docker 29.10.1, cgroup v2 (systemd driver), runc; the deployed editor image
 `db904710` as the application and `node:22-trixie-slim` as the worker; run on the production VM at the
-owner's choice, next to the running service, which answered its health check before and after. Each
+owner's choice, next to the running service, which answered its health check before and after (the
+operator's `curl` and `docker ps` checks; they are not in the result files). Each
 run exited 0 with `GATE PASS` and `controlsDetected: true`, the three gave identical verdicts (the
 table below), no token search was cut short, and no container, network, volume or temporary directory
 was left behind. What changed against the first run: P7 in the application container now checks the
@@ -162,8 +166,8 @@ What it shows:
    single-administrator installation: the owner requires that a converter cannot reach another
    job's files, so the layout must separate jobs.
 3. **Two layouts separate jobs and pass every probe that can run here.** Per-attempt uid on the
-   shared root needs the supervisor to hold only `SETUID` and `SETGID`; the converter holds no
-   capability. The slot layout needs no capability at all.
+   shared root needs the supervisor to hold only `SETUID` and `SETGID`, and the converter is given no
+   capability (not probed from inside: see Known limits). The slot layout needs no capability at all.
 4. **Bounded disk is a layout decision.** A bind mount of a host directory is not bounded (the baseline
    accepted twice the bound); a tmpfs, including a tmpfs-backed named volume, stops at `ENOSPC`.
 
