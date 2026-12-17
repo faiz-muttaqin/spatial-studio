@@ -243,8 +243,17 @@ together, on each mesh, primitive, material, image, camera or light, are at most
 most a bounded number of objects from each such definition (a primitive object per primitive
 instance, at most 1,000; up to 25 variants per material, at most 64 materials; a texture per material
 slot; an object per node using a camera or light, at most 5,000 each), so the copied JSON is at most
-about 20 MB in the worst case, on top of the 4 MiB chunk and the 4 MiB of per-instance definitions.
-That is an estimate from the ceilings, not a measurement; the heap holds a small multiple of it. A root shared by two scenes stays refused although the loader would clone it: no
+about 13 to 20 MB in the worst case, on top of the 4 MiB chunk and the 4 MiB of per-instance
+definitions. That is an estimate from the ceilings, not a measurement of a whole file, and it is
+JSON, not heap: the fourth review measured deep-copied heap at about 4 times the JSON for numbers and
+13 to 25 times for empty arrays and objects, so a hostile file could still reach roughly 300 to
+500 MB of heap. That is bounded, not small; the preview isolation and device limits of §9 still
+matter. Two more rules close what the same review found: an extension the loader parses only when
+`extensionsUsed` lists it (`KHR_materials_unlit`, `KHR_texture_transform`, `KHR_mesh_quantization`)
+counts toward the cap when it is not listed, and morph `weights` on a mesh or node must have exactly
+one entry per morph target (glTF 2.0; every primitive of a mesh has the same targets), because the
+loader writes them into every primitive object. The 1 KiB cap refuses some character models: 52
+ARKit names plus 15 visemes as `targetNames` come to 1,044 bytes. Raising it needs a measurement. A root shared by two scenes stays refused although the loader would clone it: no
 catalog model does it, and the clone's cost is not counted.
 
 The view copy was found while meeting the gate, and it is the larger gap: 64 one-element accessors,

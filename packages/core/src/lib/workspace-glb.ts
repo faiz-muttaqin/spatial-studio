@@ -60,6 +60,13 @@ const LOADER_EXTENSIONS = new Set([
   'KHR_meshopt_compression',
   'EXT_mesh_gpu_instancing',
 ])
+// The loader knows these only when `extensionsUsed` lists them; otherwise their payloads are copied.
+const LOADER_EXTENSIONS_IF_USED = new Set([
+  'KHR_materials_unlit',
+  'KHR_draco_mesh_compression',
+  'KHR_texture_transform',
+  'KHR_mesh_quantization',
+])
 const ALLOWED_REQUIRED_EXTENSIONS = new Set(['KHR_mesh_quantization'])
 
 // Compression that the upload preview and the storage schema cannot decode or hold (contract §5.3).
@@ -148,7 +155,14 @@ const document = z.object({
     .optional(),
   textures: z.array(z.object({ extensions })).optional(),
   materials: z.array(z.unknown()).optional(),
-  meshes: z.array(z.object({ primitives: z.array(primitive).nonempty() })).nonempty(),
+  meshes: z
+    .array(
+      z.object({
+        primitives: z.array(primitive).nonempty(),
+        weights: z.array(z.number()).optional(),
+      }),
+    )
+    .nonempty(),
   scenes: z.array(z.object({ nodes: z.array(index).optional() })).optional(),
   scene: index.optional(),
   nodes: z
@@ -157,6 +171,7 @@ const document = z.object({
         mesh: index.optional(),
         skin: index.optional(),
         camera: index.optional(),
+        weights: z.array(z.number()).optional(),
         children: z.array(index).optional(),
       }),
     )
@@ -328,6 +343,9 @@ function oversizedPayloads(raw: Record<string, unknown>): string[] {
     ['camera', list(raw.cameras)],
     ['light', list(lights)],
   ]
+  const used = new Set(list(raw.extensionsUsed).filter((n): n is string => typeof n === 'string'))
+  const parsed = (name: string) =>
+    LOADER_EXTENSIONS.has(name) && (!LOADER_EXTENSIONS_IF_USED.has(name) || used.has(name))
   const found: string[] = []
   for (const [kind, definitions] of kinds)
     definitions.forEach((d, i) => {
@@ -337,8 +355,7 @@ function oversizedPayloads(raw: Record<string, unknown>): string[] {
       let bytes = extras === undefined ? 0 : (JSON.stringify(extras)?.length ?? 0)
       if (extensions !== null && typeof extensions === 'object')
         for (const [name, value] of Object.entries(extensions))
-          if (!LOADER_EXTENSIONS.has(name))
-            bytes += name.length + (JSON.stringify(value)?.length ?? 0)
+          if (!parsed(name)) bytes += name.length + (JSON.stringify(value)?.length ?? 0)
       if (bytes > MAX_COPIED_PAYLOAD_BYTES)
         found.push(
           `${kind} ${i} carries ${bytes} bytes of extras and unparsed extensions, above ${MAX_COPIED_PAYLOAD_BYTES}`,
@@ -593,6 +610,23 @@ export function inspectEmbeddedGlb(
       if (p.mode === 4) meshTriangles[m]! += Math.floor(vertices / 3)
       else if (p.mode === 5 || p.mode === 6) meshTriangles[m]! += Math.max(vertices - 2, 0)
     }
+  })
+  // Morph weights, as glTF 2.0 requires: one per target, every primitive with the same targets. The
+  // loader writes a mesh's or node's weights into each primitive object, so a longer list would be
+  // multiplied by the primitives without appearing anywhere else in the figures.
+  const morphTargets = model.meshes.map((mesh, m) => {
+    const count = mesh.primitives[0]?.targets?.length ?? 0
+    if (mesh.primitives.some((p) => (p.targets?.length ?? 0) !== count))
+      fail('schema', `mesh ${m}: every primitive must have the same number of morph targets`)
+    if (mesh.weights && mesh.weights.length !== count)
+      fail('schema', `mesh ${m} has ${mesh.weights.length} weights for ${count} morph targets`)
+    return count
+  })
+  model.nodes.forEach((node, i) => {
+    if (!node.weights) return
+    const count = node.mesh === undefined ? undefined : morphTargets[node.mesh]
+    if (count === undefined || node.weights.length !== count)
+      fail('schema', `node ${i} has ${node.weights.length} weights for its mesh's morph targets`)
   })
   model.skins?.forEach((s, i) => {
     if (s.inverseBindMatrices !== undefined) useAccessor(s.inverseBindMatrices, `skin ${i}`)

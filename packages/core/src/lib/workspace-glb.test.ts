@@ -822,6 +822,40 @@ describe('JSON the loader builds objects from (second review of PR #37)', () => 
     accepted(small)
   })
 
+  test('morph weights match the targets, which every primitive shares', () => {
+    const morph = () => {
+      const b = new GlbBuilder()
+      const primitive = () => ({
+        attributes: { POSITION: b.accessor({ type: 'VEC3', count: 3 }) },
+        targets: [{ POSITION: b.accessor({ type: 'VEC3', count: 3 }) }],
+      })
+      b.json.meshes.push({ primitives: [primitive(), primitive()], weights: [0] })
+      b.node({ mesh: 0, weights: [0.5] })
+      return b
+    }
+    accepted(morph())
+    const longMesh = morph()
+    longMesh.json.meshes[0].weights = new Array(1000).fill(0)
+    refused(longMesh, 'schema')
+    const longNode = morph()
+    longNode.json.nodes[0].weights = new Array(1000).fill(0)
+    refused(longNode, 'schema')
+    const meshless = morph()
+    meshless.node({ weights: [0] })
+    refused(meshless, 'schema')
+    const uneven = morph()
+    delete uneven.json.meshes[0].primitives[1].targets
+    refused(uneven, 'schema')
+  })
+
+  test('an extension the loader knows only when listed is copied when it is not', () => {
+    const b = GlbBuilder.triangle()
+    b.json.materials = [{ extensions: { KHR_texture_transform: { pad: 'x'.repeat(2000) } } }]
+    expect(codes(b.build())).toEqual(['json_budget'])
+    b.json.extensionsUsed = ['KHR_texture_transform']
+    accepted(b)
+  })
+
   test('a light is named by its index, not by a string or an array', () => {
     const light = (id: unknown) => {
       const b = GlbBuilder.triangle()
