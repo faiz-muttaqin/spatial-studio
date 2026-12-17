@@ -1,20 +1,24 @@
-# CPU-only images for the Python engines. No GPU packages.
+# CPU images for the Python benchmark steps. Base images are pinned by digest and packages by hash (see lock.sh).
 #   docker build --target geometry -t recon-lab:base .
 #   docker build --target models   -t recon-lab:models .
-FROM python:3.12-slim-trixie AS geometry
-COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
-RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 libx11-6 libusb-1.0-0 libegl1 g++ && rm -rf /var/lib/apt/lists/*
+# The PyTorch-free runtime image is light.Dockerfile.
+FROM ghcr.io/astral-sh/uv@sha256:538e0b39736e7feae937a65983e49d2ab75e1559d35041f9878b7b7e51de91e4 AS uv
+
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS geometry
+COPY --from=uv /uv /usr/local/bin/uv
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 libidn2-0 libx11-6 libusb-1.0-0 libegl1 \
+ && rm -rf /var/lib/apt/lists/*
 ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=300
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system torch torchvision --index-url https://download.pytorch.org/whl/cpu
-COPY requirements-geometry.txt /tmp/
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system -r /tmp/requirements-geometry.txt
-# Open3D 0.20 links libidn2 without bundling it.
-RUN apt-get update && apt-get install -y --no-install-recommends libidn2-0 && rm -rf /var/lib/apt/lists/*
+COPY geometry.lock /tmp/
+# Open3D imports plotly as a side effect of `import open3d`, only to offer a notebook viewer.
+RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system --no-deps --require-hashes -r /tmp/geometry.lock \
+ && sed -i '/^from .draw_plotly import/d' /usr/local/lib/python3.12/site-packages/open3d/visualization/__init__.py \
+ && python -c "import cv2, fast_simplification, open3d, pycolmap, scipy, trimesh, xatlas"
 
 FROM geometry AS models
-COPY requirements-models.txt /tmp/
-# uniception declares a viewer, audio and metrics stack that inference never imports, so it goes in without
-# its dependencies. DA3 imports moviepy only to export videos; an empty module stands in for it.
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system -r /tmp/requirements-models.txt \
- && uv pip install --system --no-deps uniception==0.1.7 evo \
- && d=$(python -c "import site;print(site.getsitepackages()[0])")/moviepy && mkdir -p $d && touch $d/__init__.py $d/editor.py
+COPY models.lock /tmp/
+# DA3 imports moviepy only to export videos; an empty module stands in for it.
+RUN --mount=type=cache,target=/root/.cache/uv uv pip install --system --no-deps --require-hashes --index-strategy unsafe-best-match \
+      --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/models.lock \
+ && d=/usr/local/lib/python3.12/site-packages/moviepy && mkdir -p $d && touch $d/__init__.py $d/editor.py
