@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -122,7 +122,7 @@ describe('create_import_job', () => {
       expect(upload.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(upload.url).toBe(`https://studio.example.com/api/imports/uploads/${upload.uploadId}`)
       expect(upload.curl).toBe(
-        `curl -sS --upload-file './${upload.path}' -H 'Authorization: Bearer ${upload.token}' '${upload.url}'`,
+        `curl -sS -g --fail-with-body --upload-file './${upload.path}' -H 'Authorization: Bearer ${upload.token}' '${upload.url}'`,
       )
       const expires = Date.parse(upload.expiresAt)
       expect(expires).toBeGreaterThanOrEqual(before + IMPORT_LIMITS.uploadTokenTtlMs)
@@ -197,6 +197,12 @@ describe('create_import_job', () => {
         'job_too_large',
         [file('a.obj', 'primary', 10 * MiB), file('b.bin', 'dependency', 10 * MiB)],
       ],
+      [
+        'too_many_files',
+        Array.from({ length: IMPORT_LIMITS.maxFilesPerJob + 1 }, (_, i) =>
+          file(`f${i}.bin`, i === 0 ? 'primary' : 'dependency', 1),
+        ),
+      ],
     ]
     for (const [code, files] of cases) {
       const direct = await store.createImportJob({
@@ -230,13 +236,6 @@ describe('create_import_job', () => {
       { files: [{ ...primary, role: 'source' }] },
       { files: [{ ...primary, local: '/Users/me/model.obj' }] },
       { files: [primary], principal: 'admin' },
-      {
-        files: Array.from({ length: IMPORT_LIMITS.maxFilesPerJob + 1 }, (_, i) => ({
-          path: `f${i}.bin`,
-          role: i === 0 ? 'primary' : 'dependency',
-          bytes: 1,
-        })),
-      },
     ]) {
       const answer = await call(client, 'create_import_job', args)
       expect({ args, isError: answer.isError, code: answer.value.code }).toEqual({
@@ -270,6 +269,94 @@ describe('create_import_job', () => {
       expect(answer.text).not.toContain('/secret/place')
     }
   })
+
+  test('answers a failure inside the store by its code, never its message', async () => {
+    const leak = Object.assign(new Error("EACCES: permission denied, rm '/secret/place/x'"), {
+      code: 'EACCES',
+    })
+    const thrower = () => {
+      throw leak
+    }
+    const store = {
+      createImportJob: thrower,
+      getImportJob: thrower,
+      cancelImportJob: thrower,
+      reissueUpload: thrower,
+    } as unknown as ImportUploadStore
+    const client = await connect({ store: async () => store })
+    for (const [name, args] of [
+      ['create_import_job', { files: [DECLARED[0]] }],
+      ['get_import_job', { jobId: 'abcdefghijklmnop' }],
+      ['cancel_import_job', { jobId: 'abcdefghijklmnop' }],
+      ['reissue_import_upload', { jobId: 'abcdefghijklmnop', fileId: 'abcdefghijklmnop' }],
+    ] as const) {
+      const answer = await call(client, name, args)
+      expect(answer).toMatchObject({
+        isError: true,
+        value: { code: 'import_failed', reason: 'EACCES' },
+      })
+      expect(answer.text).not.toContain('/secret/place')
+    }
+  })
+
+  // A stand-in for the editor's PUT route, so the returned command runs as it would for an agent.
+  test.skipIf(!Bun.which('curl'))(
+    'the curl it returns sends each file, odd names included, and the job is queued',
+    async () => {
+      const mcp = await openStore()
+      const editor = await openStore()
+      const route = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        async fetch(request) {
+          const uploadId = new URL(request.url).pathname.split('/').at(-1) ?? ''
+          const token = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? ''
+          const length = request.headers.get('content-length')
+          const received = await editor.receiveUpload(uploadId, token, request.body, {
+            contentLength: length === null ? undefined : Number(length),
+          })
+          return Response.json(received, { status: received.ok ? 201 : 400 })
+        },
+      })
+      cleanups.push(() => route.stop(true))
+      const client = await connect({
+        store: async () => mcp,
+        env: { PASCAL_PUBLIC_URL: `http://127.0.0.1:${route.port}` },
+      })
+      const folder = join(dir, 'agent')
+      mkdirSync(join(folder, 'house'), { recursive: true })
+      const files = [
+        { path: 'house/model[1].obj', role: 'primary', bytes: MODEL.byteLength, body: MODEL },
+        {
+          path: "house/wood {v2} it's.png",
+          role: 'dependency',
+          bytes: TEXTURE.byteLength,
+          body: TEXTURE,
+        },
+      ]
+      for (const file of files) writeFileSync(join(folder, file.path), file.body)
+      const { job, uploads } = (
+        await call(client, 'create_import_job', {
+          files: files.map(({ body: _, ...declared }) => declared),
+        })
+      ).value
+      for (const upload of uploads) {
+        const run = Bun.spawn(['/bin/sh', '-c', upload.curl], { cwd: folder, stdout: 'pipe' })
+        expect(await run.exited).toBe(0)
+        expect(JSON.parse(await new Response(run.stdout).text())).toMatchObject({ ok: true })
+      }
+      const read = await call(client, 'get_import_job', { jobId: job.id })
+      expect(read.value.job.state).toBe('queued')
+      // A refusal (here a wrong capability) fails the command and still prints why.
+      const wrong = uploads[0].curl.replace(uploads[0].token, 'x'.repeat(43))
+      const refused = Bun.spawn(['/bin/sh', '-c', wrong], { cwd: folder, stdout: 'pipe' })
+      expect(await refused.exited).not.toBe(0)
+      expect(JSON.parse(await new Response(refused.stdout).text())).toMatchObject({
+        ok: false,
+        code: 'invalid_token',
+      })
+    },
+  )
 })
 
 describe('get_import_job', () => {
@@ -373,6 +460,32 @@ describe('cancel_import_job', () => {
       job: { id: job.id, state: 'cancelled' },
     })
   })
+
+  test.skipIf(process.getuid?.() === 0)(
+    'reports a committed cancel when its files cannot all be removed yet, without a path',
+    async () => {
+      const mcp = await openStore()
+      const editor = await openStore()
+      const client = await connect({ store: async () => mcp })
+      const { job, uploads } = (await call(client, 'create_import_job', { files: DECLARED })).value
+      await put(editor, uploads[0], MODEL)
+      const source = join(importsRoot(databasePath()), job.id, 'source')
+      chmodSync(source, 0o555)
+      cleanups.push(() => existsSync(source) && chmodSync(source, 0o755))
+      const cancelled = await call(client, 'cancel_import_job', { jobId: job.id })
+      expect(cancelled).toMatchObject({
+        isError: false,
+        value: { job: { id: job.id, state: 'cancelled' } },
+      })
+      expect(cancelled.value.note).toContain('could not be removed')
+      expect(cancelled.text).not.toContain(dir)
+      chmodSync(source, 0o755)
+      expect((await call(client, 'cancel_import_job', { jobId: job.id })).value).toEqual({
+        job: { id: job.id, state: 'cancelled' },
+      })
+      expect(existsSync(join(importsRoot(databasePath()), job.id))).toBe(false)
+    },
+  )
 
   test('stops a body the editor is receiving in its own process', async () => {
     let clock = Date.now()

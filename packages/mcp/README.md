@@ -137,22 +137,29 @@ software); the page then stays open for five minutes between pictures. Refusals:
 
 `pascal-mcp` declares model imports on the editor's import store, in the same database, so a job
 is the same job in the editor's `/api/imports` routes. MCP is the control plane only: no file
-bytes pass through it. `create_import_job` returns, per file, a single-use upload capability (shown
-once, good for 15 minutes, for exactly the declared bytes), the HTTPS `PUT` address on the editor
-and a `curl --upload-file` command, which the agent runs where the file is. `get_import_job`
-reads the job (never a capability or a disk path), `cancel_import_job` cancels it while it is
+bytes pass through it. `create_import_job` returns, per file, a single-use upload capability
+(shown once, good for 15 minutes, for exactly the declared bytes), the `PUT` address on the editor
+and a `curl -g --fail-with-body --upload-file` command, which the agent runs where the file is.
+`get_import_job` reads the job (never a capability or a disk path), `cancel_import_job` cancels it while it is
 `uploading` or `validating`, and `reissue_import_upload` replaces the capability of a file whose
 body failed. Limits are the editor's: 64 files and 16 MiB per file and per job. Conversion is not
 enabled yet: a queued job is not converted, and when the queue runs it, it ends `failed` with
-`isolation_unavailable`.
+`isolation_unavailable`. Refusals carry the store's codes, as the editor's routes answer them;
+`imports_unavailable` when the store cannot be opened and `import_failed` (with an errno-style
+`reason`) when it fails, neither with the store's message, which can name disk paths.
+
+The first import call in a process opens the store, which once finishes what a crash left (the
+store's guarded recovery, as the editor runs when it opens); the MCP process runs no sweep of its
+own, since the editor receives the files and sweeps every minute.
 
 The `PUT` address is built from the editor's address:
 
 1. `PASCAL_PUBLIC_URL` in the MCP server's environment, when set (the editor's own setting);
-2. otherwise the MCP request's `Host`, when it names a site: a public name reaches the server only
+2. otherwise `PASCAL_EDITOR_ORIGIN`, which the packed CLI gives its MCP service;
+3. otherwise the MCP request's `Host`, when it names a site: a public name reaches the server only
    through a reverse proxy, and the documented deployment serves `/mcp` from the editor's own
    server block (HTTPS unless the proxy sends `X-Forwarded-Proto: http`);
-3. otherwise none: over stdio, or with a loopback, IP, single-label or `.localhost` host, `url` is
+4. otherwise none: over stdio, or with a loopback, IP, single-label or `.localhost` host, `url` is
    a path, the answer has a `note`, and `curl` reads the address from `$EDITOR_URL`.
 
 A server that serves `/mcp` on a host of its own, not the editor's, sets `PASCAL_PUBLIC_URL`. Each
