@@ -175,6 +175,37 @@ To apply it, run `sudo nginx -t && sudo systemctl reload nginx`. Then check it: 
 
 To undo it, remove the block and reload. Uploads then go back to being buffered by Nginx.
 
+### Model import worker
+
+Status: the editor runs the import queue's worker loop (model import phase 3) in its Node server process. Conversion stays disabled.
+
+**What it does.** `apps/editor/instrumentation.ts` starts one loop per editor process when the server starts, in the Node runtime only and never during `next build`.
+- It reconciles `pascal.db.imports/` in full at start and hourly, and the jobs that can still change every minute. That expires uploads left past their `expires_at` (their upload sessions too) and deletes their staging files, expires `failed` jobs 24 hours after they ended and releases their files under the job's retention, removes job directories with no job row after an hour, and puts back jobs whose lease ran out.
+- It claims queued jobs one at a time, with one conversion slot across every process that shares the database. The only runner refuses, so every job ends `failed` with `isolation_unavailable` before any file is copied or any process starts. That is intended until the real worker image passes the isolation gate with P11.
+- It uses the scene database (`PASCAL_DB_PATH`, else `PASCAL_DATA_DIR/pascal.db`) and the project volume. There is no new service, container, dependency or port. The MCP container does not run it.
+- `PASCAL_IMPORT_CONVERSION` stays unset. Any value but unset or `disabled` keeps the worker from starting (logged, and tried again every minute); the rest of the editor is unaffected.
+- Each request records the deployment's commit from `PASCAL_RUNTIME_VERSION`, which the VM sets to the full SHA. Without a full SHA it records 40 zeros.
+
+**The off switch.** The worker is on by default, which is safe because conversion refuses. To turn it off, add `PASCAL_IMPORT_WORKER=off` to `/etc/spatial-studio/editor.env` and recreate the editor: `sudo docker compose -f /etc/spatial-studio/compose.yml up -d editor`. Any other value but `on` also leaves it off, with a log line saying so.
+- While it is off, nothing expires abandoned uploads or applies retention, so their files stay on the volume. The upload's own one-minute sweep (silent receivers, stuck handoffs) still runs.
+- Queued jobs wait. Once the worker runs again, it fails any job that waited longer than 24 hours.
+- The setting also works for `next dev` and the portable runtime, which start the worker the same way.
+
+**First start on the VM.** The VM redeploys about five minutes after the merge, and the editor container then starts the loop. Its first full reconcile touches only `pascal.db.imports/` and the `import_*` tables:
+- uploads past their time are expired and their files removed (retention `ephemeral`, the default, keeps nothing);
+- staging leftovers of finished jobs, and job directories with no job row that are older than an hour, are removed;
+- jobs already `queued` are claimed and end `failed(isolation_unavailable)`; their source files are kept for 24 hours, then released.
+
+Scenes, artifacts and the rest of the volume are not touched. Names under `pascal.db.imports/` that are not server ids are reported as unknown entries and left alone.
+
+**Logs.** Lines start with `import worker:` and hold counts, job ids and error codes, never file names, tokens or disk paths: `started ...` once, one line for each reconcile that changed or reported something (for example `full reconcile: uploads expired 1, files released 1, ...`), `error (<code>)`, and `stopped` at shutdown. To read them: `sudo docker compose -f /etc/spatial-studio/compose.yml logs editor | grep 'import worker'`.
+
+**Stopping.** On SIGTERM or SIGINT the loop stops claiming and finishes its current step, then closes the database. Next's own exit waits for that for at most 3 seconds, then goes ahead; the next start reconciles whatever was left. An attempt cut off by a stop is not recorded: its 60-second lease runs out, and the next reconcile after that puts the job back in the queue, as one of its three attempts.
+
+**Limits.**
+- The loop shares the editor's event loop. A reconcile yields every 100 rows, but a full one over a large `pascal.db.imports/` can still add some latency to requests while it runs.
+- After a restart inside an attempt's lease, the next claim waits for the lease to run out and the next reconcile, up to about two minutes.
+
 ## Initial private single-workspace smoke
 Prerequisites: Git, Docker Engine, reachable VM, DNS domain pointing to VM, Caddy or existing trusted TLS proxy. Allow inbound 80/443 if using Caddy public ACME; restrict SSH. Do not expose raw editor port to internet. Domain below is a placeholder; substitute actual domain. Do not add secrets to repo or shell history.
 

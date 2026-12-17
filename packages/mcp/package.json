@@ -37,6 +37,16 @@
       "import": "./dist/imports/upload/index.js",
       "default": "./dist/imports/upload/index.js"
     },
+    "./imports/queue": {
+      "types": "./dist/imports/queue/index.d.ts",
+      "import": "./dist/imports/queue/index.js",
+      "default": "./dist/imports/queue/index.js"
+    },
+    "./imports/worker": {
+      "types": "./dist/imports/worker/index.d.ts",
+      "import": "./dist/imports/worker/index.js",
+      "default": "./dist/imports/worker/index.js"
+    },
     "./operations": {
       "types": "./dist/operations/index.d.ts",
       "import": "./dist/operations/index.js",
