@@ -37,7 +37,7 @@ Source of truth: [converter contract v1.0](MODEL-IMPORT-CONVERTER-CONTRACT.md), 
 
 1. **Done 2026-12-17.** Isolation gate harness (#36, three runs of the fixed harness on the VM) and contract schemas with hardened GLB admission (#37, loader allocation gate met after four independent review rounds), plus `bun run verify` for local CI (#35).
 2. **Done 2026-12-17 (code).** Native streaming `PUT` upload with single-use capability tokens, early authentication, proxy exclusion and the handoff to `queued` (#42, on the shared contract #41).
-   - **Still the owner's choice:** the dedicated Nginx location with request buffering off. Until then Nginx buffers each body before the editor sees it; uploads still work.
+   - **Nginx:** the dedicated upload location with request buffering off is applied on the VM (#47).
 3. **Done 2026-12-17.** Durable SQLite queue, managed storage housekeeping and the worker supervisor (#43). The editor's Node server runs the worker loop and reconciler (#48); `PASCAL_IMPORT_WORKER=off` turns them off.
    - **Conversion is disabled:** the only runner refuses, so a queued job ends `failed(isolation_unavailable)`.
    - **Gate for real conversion:** the isolation gate passed again on the real worker image, with P11.
