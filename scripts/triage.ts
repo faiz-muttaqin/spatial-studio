@@ -23,7 +23,8 @@
  * - dead code: knip with scripts/triage/knip.jsonc;
  * - CI and Docker config, when a workflow, action or Dockerfile changed: zizmor and hadolint.
  *
- * Every tool gets a minimal environment (scannerEnv): no tokens or cloud credentials.
+ * Every tool gets a minimal environment (scannerEnv): no token or credential variables. It still
+ * runs as the user, so credential files under HOME stay readable (docs/spatial-studio/TRIAGE.md).
  *
  * Changed lines are `git diff -U0 <merge base>` (committed and uncommitted work) plus untracked
  * files. A finding is kept when any line it covers is one of them; a finding with no line (an
@@ -361,7 +362,9 @@ function killGroup(pid: number, signal: NodeJS.Signals) {
  * locale, proxy and certificates, and nothing else. Scanners run where secrets live and have been
  * attacked for it, so GH_TOKEN, cloud credentials, NPM_TOKEN, API keys and any variable not named
  * here stay behind. Betterleaks and Gitleaks also lose their config variables this way, so only
- * the --config the script passes applies.
+ * the --config the script passes applies. Variables only: a proxy URL can carry a password, and a
+ * tool runs as the user with HOME, so it can still read credential files there (~/.npmrc,
+ * ~/.docker/config.json) and the keychain. Isolating those takes another user or a container.
  */
 const PASSED_ENV =
   /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TMP|TEMP|LANG|LC_[A-Z]+|TZ|TERM|XDG_(CACHE|CONFIG|DATA)_HOME|BUN_INSTALL|(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|SSL_CERT_(FILE|DIR)|NODE_EXTRA_CA_CERTS|BUN_CONFIG_REGISTRY|npm_config_registry|NPM_CONFIG_REGISTRY)$/
@@ -946,7 +949,7 @@ async function ciConfigLane(ctx: Context): Promise<LaneReport> {
     }
   }
   await Promise.all([
-    // Always offline: it gets no token (see scannerEnv) and needs no network for these audits. A
+    // Always offline: it gets no token variable (see scannerEnv) and needs no network here. A
     // branch's own zizmor.yml is not read; inline ignores still apply, on the line they silence.
     sarifTool(
       'zizmor',

@@ -69,9 +69,10 @@ Triage may run on a branch you do not trust yet, so a branch must not be able to
 - zizmor runs with `--no-config`, so a branch's `zizmor.yml` is not read; an inline `# zizmor: ignore[...]` still applies, and it sits on the line it silences, in the diff;
 - triage prints a warning when the branch changes `scripts/triage.ts` or anything under `scripts/triage/`, the ignore file included.
 
-Scanners run where credentials live, and attackers have gone after scanners for exactly that, so each tool gets the least it needs:
+Scanners run where credentials live, and attackers have gone after scanners for exactly that, so triage withholds what it can:
 
-- every tool runs with a minimal environment (`scannerEnv` in the script): `PATH`, `HOME`, temp, locale, proxy and CA certificate settings and the npm registry URL. `GH_TOKEN`, cloud credentials, `NPM_TOKEN`, API keys and anything else in your shell are not passed on;
+- every tool runs with a minimal environment (`scannerEnv` in the script): `PATH`, `HOME`, temp, locale, proxy and CA certificate settings and the npm registry URL. Environment variables such as `GH_TOKEN`, cloud keys, `NPM_TOKEN` and API keys are not passed on, and neither is anything else in your shell. A proxy URL with a password in it is passed on, as the network lanes need it;
+- that covers environment variables only. Each tool still runs as your user, with your `HOME`, so it can read credential files there (`~/.npmrc`, `~/.docker/config.json`, a `gh` or cloud CLI config, `~/.semgrep/settings.yml`) and ask the macOS keychain, as any program you run can. Triage does not stop that; it relies on the tools being the verified releases below. For stronger isolation, run triage as a user, or in a container, whose home holds no credentials;
 - zizmor always runs `--offline`, Opengrep only with the local rules, and nothing runs in a mode that sends a found secret anywhere;
 - what does leave the machine: `bun audit` and osv-scanner send the lockfile's package names and versions to the npm registry and to osv.dev. Nothing sends source code.
 
