@@ -15,6 +15,9 @@ afterEach(() => {
 })
 
 test('switching a curtain window top shape stays within one frame', () => {
+  // A document still indexing another file's large scene answers kind queries in time
+  // proportional to that scene; the one-frame budget measures this wall, so start unloaded.
+  useScene.getState().unloadScene()
   const level = LevelNode.parse({ height: 3 })
   const wall = WallNode.parse({
     parentId: level.id,

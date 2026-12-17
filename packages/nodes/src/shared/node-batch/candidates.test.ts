@@ -50,7 +50,9 @@ beforeEach(() => {
 afterEach(() => {
   restoreRegistry()
   sceneRegistry.clear()
-  useScene.setState({ nodes: {}, dirtyNodes: new Set(), rootNodeIds: [] } as never)
+  // A plain setState (the test preload's restore too) leaves the scene document indexing the
+  // 40,000 nodes below, so every later file's kind queries walk them; unloading drops them.
+  useScene.getState().unloadScene()
 })
 
 test('a robot batches rigid meshes and each instance while preserving skinning and morphs', () => {

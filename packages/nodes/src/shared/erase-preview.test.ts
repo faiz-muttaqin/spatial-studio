@@ -72,12 +72,20 @@ const nodes = Object.fromEntries(
   [level, zone, wall, plate, ceiling].map((node) => [node.id, node]),
 ) as Record<string, AnyNode>
 
+// The test preload restores the registry around each test, not around this file's beforeAll:
+// these kinds would otherwise stay registered for every later file (a registered wall turns on
+// wall snapping in other files' gestures).
+let restoreRegistry = () => {}
 beforeAll(() => {
+  restoreRegistry = nodeRegistry._snapshot()
   for (const definition of [wallDefinition, slabDefinition, ceilingDefinition])
     if (!nodeRegistry.get(definition.kind)) registerNode(definition as never)
   useScene.setState({ nodes, materials: {}, readOnly: false } as never)
 })
-afterAll(() => useScene.setState(saved))
+afterAll(() => {
+  useScene.setState(saved)
+  restoreRegistry()
+})
 
 const args = (node: AnyNode, role: string) => ({
   node,
