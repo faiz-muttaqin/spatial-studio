@@ -37,9 +37,11 @@ export function manifestPathProblem(path: string): PathProblem | null {
 
 /**
  * Two paths that name the same file on a case-insensitive or normalising filesystem collide. Upper
- * then lower case approximates case folding: `ß` and `SS`, `ς` and `σ` meet.
+ * then lower case approximates case folding (`ß` and `SS`, `ς` and `σ` meet); `ẞ` lowers to `ß`, so
+ * that is spelt out; and case mapping can decompose, so the key is normalised again.
  */
-export const collisionKey = (path: string) => path.normalize('NFC').toUpperCase().toLowerCase()
+export const collisionKey = (path: string) =>
+  path.normalize('NFC').toUpperCase().toLowerCase().replaceAll('ß', 'ss').normalize('NFC')
 
 const encoder = new TextEncoder()
 

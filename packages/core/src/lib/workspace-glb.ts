@@ -17,6 +17,14 @@ export const ADMISSION_BUDGET: OutputBudget = DESKTOP_DELIVERY_BUDGET
 
 const MAX_ACCESSOR_COUNT = 4_000_000
 const MAX_REPORTED_ISSUES = 20
+/**
+ * The JSON chunk, and the JSON the loader copies again for each extra instance of a mesh, camera or
+ * light (`Object3D.copy` deep-copies `userData` from `extras`, and every instance copies its morph
+ * influences). Both bound the objects the loader builds from what the schema does not model. The
+ * largest catalog model's JSON is 35 KiB; provisional, like every admission ceiling.
+ */
+const MAX_JSON_BYTES = 4 * 1024 * 1024
+const MAX_CLONED_JSON_BYTES = 4 * 1024 * 1024
 const ALLOWED_REQUIRED_EXTENSIONS = new Set(['KHR_mesh_quantization'])
 
 // Compression that the upload preview and the storage schema cannot decode or hold (contract §5.3).
@@ -113,6 +121,7 @@ const document = z.object({
       z.object({
         mesh: index.optional(),
         skin: index.optional(),
+        camera: index.optional(),
         children: z.array(index).optional(),
       }),
     )
@@ -124,7 +133,10 @@ const document = z.object({
     .array(
       z.object({
         channels: z.array(
-          z.object({ sampler: index, target: z.object({ node: index.optional() }) }),
+          z.object({
+            sampler: index,
+            target: z.object({ node: index.optional(), path: z.string().optional() }),
+          }),
         ),
         samplers: z.array(z.object({ input: index, output: index })),
       }),
@@ -162,6 +174,7 @@ export type GlbIssueCode =
   | 'ktx2_not_supported'
   | 'image_header'
   | 'budget_exceeded'
+  | 'json_budget'
 
 export interface GlbIssue {
   readonly code: GlbIssueCode
@@ -256,7 +269,49 @@ function scanRaw(raw: unknown) {
   const legacyParameters =
     Array.isArray(animations) &&
     animations.some((a) => a !== null && typeof a === 'object' && 'parameters' in a)
-  return { extensionNames, protoKey, legacyParameters }
+  const cameras = (raw as { cameras?: unknown }).cameras
+  return {
+    extensionNames,
+    protoKey,
+    legacyParameters,
+    // The loader builds every camera, referenced or not; each is an object like a node.
+    cameras: Array.isArray(cameras) ? cameras.length : 0,
+  }
+}
+
+/**
+ * The JSON the loader copies again because a definition is used more than once: every node after
+ * the first that uses a mesh, a camera or a punctual light gets a clone, with its extras, extensions
+ * and morph data.
+ */
+function clonedJsonBytes(raw: Record<string, unknown>): number {
+  const list = (v: unknown) => (Array.isArray(v) ? v : [])
+  const lights = list(
+    (raw.extensions as { KHR_lights_punctual?: { lights?: unknown } } | undefined)
+      ?.KHR_lights_punctual?.lights,
+  )
+  const definitions = { mesh: list(raw.meshes), camera: list(raw.cameras), light: lights }
+  const uses = new Map<string, number>()
+  for (const node of list(raw.nodes)) {
+    if (node === null || typeof node !== 'object') continue
+    const n = node as Record<string, unknown>
+    const light = (n.extensions as { KHR_lights_punctual?: { light?: unknown } } | undefined)
+      ?.KHR_lights_punctual?.light
+    for (const [kind, id] of [
+      ['mesh', n.mesh],
+      ['camera', n.camera],
+      ['light', light],
+    ] as const)
+      if (typeof id === 'number') uses.set(`${kind}:${id}`, (uses.get(`${kind}:${id}`) ?? 0) + 1)
+  }
+  let bytes = 0
+  for (const [key, count] of uses) {
+    if (count < 2) continue
+    const [kind, id] = key.split(':') as [keyof typeof definitions, string]
+    const definition = definitions[kind][Number(id)]
+    if (definition !== undefined) bytes += (count - 1) * JSON.stringify(definition).length
+  }
+  return bytes
 }
 
 const elementBytes = (type: keyof typeof TYPE_COMPONENTS, component: number) => {
@@ -319,6 +374,10 @@ export function inspectEmbeddedGlb(
   const binLength = uint(jsonEnd)
   const bin = bytes.subarray(jsonEnd + 8, jsonEnd + 8 + binLength)
 
+  if (jsonEnd - 20 > MAX_JSON_BYTES) {
+    fail('json_budget', `the JSON chunk holds ${jsonEnd - 20} bytes, above ${MAX_JSON_BYTES}`)
+    return done(null)
+  }
   let raw: unknown
   try {
     raw = JSON.parse(new TextDecoder().decode(bytes.subarray(20, jsonEnd)))
@@ -331,6 +390,17 @@ export function inspectEmbeddedGlb(
     return done(null)
   }
   const unseen = scanRaw(raw)
+  let cloned: number
+  try {
+    cloned = clonedJsonBytes(raw as Record<string, unknown>)
+  } catch {
+    cloned = Number.POSITIVE_INFINITY
+  }
+  if (cloned > MAX_CLONED_JSON_BYTES)
+    fail(
+      'json_budget',
+      `meshes, cameras or lights used by several nodes make the loader copy ${cloned} bytes of JSON, above ${MAX_CLONED_JSON_BYTES}`,
+    )
   if (unseen.protoKey) fail('schema', 'a key named __proto__ is not accepted')
   if (unseen.legacyParameters)
     fail('schema', 'animation parameters are glTF 1.0 and are not accepted')
@@ -453,8 +523,16 @@ export function inspectEmbeddedGlb(
       if (output && output.componentType !== FLOAT && !output.normalized)
         fail('accessor', `animation ${i}: a sampler output must be float or normalized`)
     }
-    animationChannels += a.channels.length
     for (const c of a.channels) {
+      // A `weights` channel becomes one track per object it can animate: the node's own object, and
+      // when that is a group, each of its children (the mesh's primitives and the node's children).
+      const target = c.target.node === undefined ? undefined : model.nodes[c.target.node]
+      animationChannels +=
+        c.target.path === 'weights' && target
+          ? 1 +
+            (target.mesh === undefined ? 0 : (model.meshes[target.mesh]?.primitives.length ?? 0)) +
+            (target.children?.length ?? 0)
+          : 1
       if (c.sampler >= a.samplers.length)
         fail('reference', `animation ${i} uses sampler ${c.sampler}, which does not exist`)
       if (c.target.node !== undefined && c.target.node >= model.nodes.length)
@@ -568,7 +646,7 @@ export function inspectEmbeddedGlb(
   const measured: OutputBudget = {
     maxBytes: bytes.byteLength,
     maxTriangles: triangles,
-    maxNodes: nodes.length + (model.scenes?.length ?? 0),
+    maxNodes: nodes.length + (model.scenes?.length ?? 0) + unseen.cameras,
     maxPrimitives: primitives,
     maxMaterials: model.materials?.length ?? 0,
     maxImageSidePx: maxSide,

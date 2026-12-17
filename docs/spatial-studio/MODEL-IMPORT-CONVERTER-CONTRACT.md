@@ -105,7 +105,9 @@ Before any conversion work the adapter checks, in this order, and fails closed o
 violation: the contract major; the manifest's own hash; that `inputRoot` contains **exactly** the
 manifest's files (an extra file is as wrong as a missing one); every entry's size and SHA-256; the
 source budgets in §5.1. A mismatch is `manifest_mismatch`, never a warning, and no output is
-produced. Dependencies are declared by the staging layer (PR #34), not discovered and fetched by the
+produced. A manifest with more than 4,096 entries is not a valid manifest at all (a bound on
+parsing, far above the 64-file ceiling of §5.1), so it is refused as `manifest_mismatch` before
+the source budgets are read. Dependencies are declared by the staging layer (PR #34), not discovered and fetched by the
 converter: a reference to anything not in the manifest is reported as missing, never resolved from
 the filesystem or the network.
 
@@ -164,8 +166,8 @@ following, of `count × componentCount(type) × bytesPerComponent(componentType)
 - every attribute of every mesh primitive: `POSITION`, `NORMAL`, `TANGENT`, every `TEXCOORD_n` and
   `COLOR_n`, every `JOINTS_n` and `WEIGHTS_n`, and any application-specific attribute;
 - every primitive's `indices`;
-- **every attribute of every morph target**, per target (N targets cost N times the attributes they
-  morph);
+- **every attribute of every morph target**, per target (N targets with their own accessors cost N
+  times the attributes they morph; targets that share an accessor count it once, as below);
 - every skin's `inverseBindMatrices`;
 - every animation sampler's `input` and `output`.
 
@@ -187,8 +189,8 @@ output arrays even when they refer to one accessor. This is a demonstrated under
 measured production-memory ceiling.
 
 **Loader array bytes** (the implementation gate above, met in the admission PR) is the decoded
-accessor bytes plus every copy Three.js 0.187.0's `GLTFLoader` makes while loading, read from its
-source:
+accessor bytes plus the typed-array copies Three.js 0.187.0's `GLTFLoader` makes while loading, read
+from its source (the objects it builds from the JSON are bounded by the rules after this list):
 
 - the BIN chunk, once;
 - every `bufferView` it loads, **whole and once each**, whatever part of it an accessor uses (the
@@ -223,6 +225,16 @@ builds in full and in which it deep-clones any root it has already placed. So ad
 - refuses what passes the glTF rules but cannot load: an interleaved accessor without whole strides
   (the loader maps `count × byteStride` bytes), unaligned sparse indices or values, and a primitive
   material that does not exist.
+
+A second review found the same class of gap in the objects the loader builds from the JSON: every
+node after the first that uses a mesh, camera or light gets a clone that deep-copies its `extras`
+and morph data; a `weights` channel becomes one track per morph-bearing object; and every camera is
+built, referenced or not. So admission also bounds the JSON chunk at 4 MiB and the JSON the loader
+would copy for extra instances at 4 MiB (`json_budget`; the largest catalog model's JSON is 35 KiB),
+counts a `weights` channel once per object it can animate (the node, its mesh's primitives and its
+children) toward the channel ceiling, and counts cameras, like scenes, as nodes. Both JSON figures
+are provisional. A root shared by two scenes stays refused although the loader would clone it: no
+catalog model does it, and the clone's cost is not counted.
 
 The view copy was found while meeting the gate, and it is the larger gap: 64 one-element accessors,
 each in its own view over the same 32 KiB, declare 292 bytes and load to 2.1 MB, and 2,000 such

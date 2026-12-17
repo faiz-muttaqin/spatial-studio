@@ -144,8 +144,9 @@ and the corpus check as evidence that it is intended.
   new figure against 64 MiB, and the loader gate changes no catalog verdict. (98 of the 145 are
   Draco-compressed, so they would be refused as new uploads; the shipped catalog is not re-validated.)
   The PR's independent review then found four files that passed while the loader built far more
-  (extensions and keys the schema does not model, and scenes); contract §5.2.1 lists the rules added
-  for them.
+  (extensions and keys the schema does not model, and scenes), and a second review found the same
+  class in the objects built from JSON (instance clones, track fan-out, cameras); contract §5.2.1
+  lists the rules added for both.
 - Draco, meshopt and KTX2 are rejected for new files in every position and accepted nowhere; a saved
   Draco item still reads.
 - No file outside `packages/core` changes except the single export line, test fixtures and these

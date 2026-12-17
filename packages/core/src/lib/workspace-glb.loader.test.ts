@@ -30,9 +30,14 @@ function withScene(b: GlbBuilder): GlbBuilder {
   ]
   b.json.scene = 0
   // Bounds keep the loader from warning; the fixtures' positions are all zero.
+  const bound = (id: number | undefined) => {
+    if (id !== undefined) Object.assign(b.json.accessors[id], { min: [0, 0, 0], max: [0, 0, 0] })
+  }
   for (const mesh of b.json.meshes)
-    for (const p of mesh.primitives)
-      Object.assign(b.json.accessors[p.attributes.POSITION], { min: [0, 0, 0], max: [0, 0, 0] })
+    for (const p of mesh.primitives) {
+      bound(p.attributes.POSITION)
+      for (const target of p.targets ?? []) bound(target.POSITION)
+    }
   return b
 }
 
@@ -240,6 +245,7 @@ describe('the loader-array figure bounds what three 0.187 GLTFLoader keeps', () 
 
   test('every scene is held, each root once', async () => {
     const b = GlbBuilder.triangle()
+    Object.assign(b.json.accessors[0], { min: [0, 0, 0], max: [0, 0, 0] })
     b.node({ mesh: 0 })
     b.json.scenes = [{ nodes: [0] }, { nodes: [1] }]
     b.json.scene = 0
@@ -249,6 +255,45 @@ describe('the loader-array figure bounds what three 0.187 GLTFLoader keeps', () 
     const gltf = await load(bytes)
     expect(gltf.scenes.length).toBe(2)
     expect(inspection.measured!.maxLoaderArrayBytes).toBeGreaterThanOrEqual(heldBytes(gltf))
+  })
+
+  test('a weights channel makes one track per morph-bearing primitive, within the count', async () => {
+    const b = new GlbBuilder()
+    const primitive = () => ({
+      attributes: { POSITION: b.accessor({ type: 'VEC3', count: 3 }) },
+      targets: [{ POSITION: b.accessor({ type: 'VEC3', count: 3 }) }],
+    })
+    b.json.meshes.push({ primitives: [primitive(), primitive(), primitive()], weights: [0] })
+    b.node({ mesh: 0 })
+    const input = b.accessor({ type: 'SCALAR', count: 2 })
+    const output = b.accessor({ type: 'SCALAR', count: 2 })
+    b.json.animations = [
+      {
+        channels: Array.from({ length: 4 }, () => ({
+          sampler: 0,
+          target: { node: 0, path: 'weights' },
+        })),
+        samplers: [{ input, output }],
+      },
+    ]
+    const { measured, gltf } = await measure(b)
+    const tracks = gltf.animations[0]!.tracks.length
+    expect(tracks).toBe(4 * 3)
+    expect(measured.maxAnimationChannels).toBeGreaterThanOrEqual(tracks)
+  })
+
+  test('each extra node using a mesh gets its own deep copy of the extras', async () => {
+    const b = GlbBuilder.triangle()
+    b.json.meshes[0].extras = { list: Array.from({ length: 100 }, (_, i) => i) }
+    b.node({ mesh: 0 })
+    b.node({ mesh: 0 })
+    const { gltf } = await measure(b)
+    const copies = new Set<unknown>()
+    gltf.scene.traverse((o) => {
+      if ((o as { isMesh?: boolean }).isMesh) copies.add(o.userData.list)
+    })
+    // What MAX_CLONED_JSON_BYTES bounds: three meshes, three separate copies of the list.
+    expect(copies.size).toBe(3)
   })
 
   test('small accessors over a large view cost the whole view, once per view', async () => {

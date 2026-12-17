@@ -165,7 +165,7 @@ describe('review of PR #37', () => {
       entries,
       manifestSha256: ZERO,
     })
-    expect(result.success).toBe(false)
+    expect(result.error?.issues.some((issue) => issue.code === 'too_big')).toBe(true)
   })
 
   test('a lone surrogate is not a path', () => {
@@ -177,5 +177,19 @@ describe('review of PR #37', () => {
   test('collisions follow case folding, not only lower case', () => {
     expect(collisionKey('straße.glb')).toBe(collisionKey('STRASSE.glb'))
     expect(collisionKey('ς.glb')).toBe(collisionKey('σ.glb'))
+    expect(collisionKey('ẞ.glb')).toBe(collisionKey('ss.glb'))
+    expect(collisionKey('\u0390.glb')).toBe(collisionKey('\u03AA\u0301.glb'))
+  })
+
+  test('exactly 4,096 entries is still a manifest', () => {
+    const entries = Array.from({ length: 4096 }, (_, i) =>
+      entry(`f${String(i).padStart(5, '0')}.bin`, i === 0 ? 'primary' : 'dependency'),
+    )
+    const parsed = SourceManifestSchema.safeParse({
+      manifestVersion: 1,
+      entries,
+      manifestSha256: ZERO,
+    })
+    expect(parsed.error?.issues.some((i) => i.code === 'too_big')).not.toBe(true)
   })
 })

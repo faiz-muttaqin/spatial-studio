@@ -749,6 +749,66 @@ describe('scenes and instances, as the loader builds them (review of PR #37)', (
   })
 })
 
+describe('JSON the loader builds objects from (second review of PR #37)', () => {
+  test('the JSON chunk is bounded', () => {
+    const b = GlbBuilder.triangle()
+    b.json.extras = { pad: 'x'.repeat(4 * 1024 * 1024) }
+    expect(codes(b.build())).toEqual(['json_budget'])
+  })
+
+  test('a mesh used by several nodes costs its JSON once more per extra node', () => {
+    const shared = (nodes: number) => {
+      const b = GlbBuilder.triangle()
+      b.json.meshes[0].extras = { pad: 'x'.repeat(400_000) }
+      for (let i = 1; i < nodes; i++) b.node({ mesh: 0 })
+      return b
+    }
+    accepted(shared(2))
+    // 11 clones of a 400 kB definition: 4.4 MB of JSON copied into userData.
+    expect(codes(shared(12).build())).toEqual(['json_budget'])
+  })
+
+  test('cameras are built whether used or not, count as nodes, and their clones cost JSON', () => {
+    const camera = (extras = {}) => ({
+      type: 'perspective',
+      perspective: { yfov: 1, znear: 0.1 },
+      extras,
+    })
+    const counted = GlbBuilder.triangle()
+    counted.json.cameras = [camera(), camera(), camera()]
+    expect(inspectEmbeddedGlb(counted.build()).measured?.maxNodes).toBe(4)
+    const cloned = GlbBuilder.triangle()
+    cloned.json.cameras = [camera({ pad: 'x'.repeat(500_000) })]
+    for (let i = 0; i < 10; i++) cloned.node({ camera: 0 })
+    expect(codes(cloned.build())).toEqual(['json_budget'])
+  })
+
+  test('a weights channel counts once per object it can animate', () => {
+    const b = new GlbBuilder()
+    const primitive = () => ({
+      attributes: { POSITION: b.accessor({ type: 'VEC3', count: 3 }) },
+      targets: [{ POSITION: b.accessor({ type: 'VEC3', count: 3 }) }],
+    })
+    b.node({ mesh: b.mesh([primitive(), primitive(), primitive()]) })
+    const input = b.accessor({ type: 'SCALAR', count: 2 })
+    const output = b.accessor({ type: 'SCALAR', count: 2 })
+    b.json.animations = [
+      {
+        channels: [
+          ...Array.from({ length: 5 }, () => ({
+            sampler: 0,
+            target: { node: 0, path: 'weights' },
+          })),
+          { sampler: 0, target: { node: 0, path: 'translation' } },
+        ],
+        samplers: [{ input, output }],
+      },
+    ]
+    // Five weights channels × (the group + three primitives), and one translation channel.
+    expect(inspectEmbeddedGlb(b.build()).measured?.maxAnimationChannels).toBe(5 * 4 + 1)
+  })
+})
+
 // Exact figures, one term at a time, so that dropping any term of the loader figure fails a test.
 describe('loader array bytes, term by term', () => {
   const loader = (b: GlbBuilder) => inspectEmbeddedGlb(b.build()).measured!.maxLoaderArrayBytes
