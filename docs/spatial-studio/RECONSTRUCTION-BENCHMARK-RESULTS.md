@@ -12,7 +12,7 @@ Harness and commands: [`tools/reconstruction-bench/`](../../tools/reconstruction
 - **Measured and inferred surface stay separate, down to the GLB.** Each triangle is labelled measured, inferred or unknown, estimated depth cannot move measured triangles, and the export has one node per class.
 - **Keep the phone's poses.** Without them COLMAP registered 2 to 15 of 40 room keyframes. A naive ICP pose-graph refinement made good poses worse.
 - **A room outline is not yet something to trust unattended.** With the floor height, Spatial Studio's existing proposal gets 24 of 24 rectangular rooms right. L-shaped rooms pass a strict check (corners and walls, not just area) in 13 of 24 even with floor and ceiling planes, while 23 of 24 have the floor area within 2%.
-- **Glass and mirrors are not solved by any of this.** In synthetic rooms 21% of the fused surface ended up outside a room with a glass wall, and 28% behind the wall of a room with a mirror.
+- **Glass and mirrors are not solved by any of this.** In synthetic rooms 17% of the fused surface ended up outside a room with a glass wall, and 24% behind the wall of a room with a mirror.
 - **Large multi-view models do not fit this server.** MapAnything took about 20 s per frame and 4.7 GB of RAM, and was still less accurate than PromptDA-small on the same frames.
 
 ## Recommended profiles
@@ -168,7 +168,7 @@ COLMAP (pycolmap 4.2.1, CPU). "cm" is trajectory RMSE after a similarity fit; wi
 | RGB + intrinsics, global mapper | 60/60, 0.7 cm | 8/40 | 15/40 |
 | RGB + intrinsics + poses (triangulation only) | *given* | *given* | *given* |
 
-In the last row the poses are an input, so every image counts as registered by construction; it shows that triangulation runs and says nothing about pose recovery. COLMAP is excellent on a dense, textured desk and unusable as the pose source for sparse room keyframes.
+COLMAP is randomised: the counts without poses move between runs (the first cell of the second column was 2 in one run and 7 in another). In the last row the poses are an input, so every image counts as registered by construction; it shows that triangulation runs and says nothing about pose recovery. COLMAP is excellent on a dense, textured desk and unusable as the pose source for sparse room keyframes.
 
 **RTAB-Map** (RGB-D, its own odometry), all 554 frames of the desk sequence: trajectory RMSE 2.7, 2.7 and 3.2 cm over three runs, 3.7 cm with loop closure off (one run), about 30 CPU-seconds and 150 MB. A credible option for a later drift-correction step; not tested on top of ARCore poses.
 
@@ -207,10 +207,10 @@ A proposal **passes** when floor IoU is at least 0.97, it has the right corners,
 
 | Synthetic room, sensor depth | Completeness @ 5 cm | Surface outside the walls |
 | --- | ---: | ---: |
-| Glass wall | 73% | 21% |
-| Mirror on one wall | 85% | 28% |
+| Glass wall | 73% | 17% |
+| Mirror on one wall | 85% | 24% |
 
-Both produce well-formed surface in the wrong place, so this is not something noise filtering will clean up. Boundary marks (contract v1.2) exist for this case and were not part of these runs. With floor and ceiling planes, `proposeRoom` still found the mirrored room's outline (area −0.1%) and was 4.8% short on the glass room. No real glass or mirror captures were tested.
+The same room with opaque walls has 0%. The free-space score stays at zero for both, because the false surface is behind a wall and not in front of it, so this needs the outline or a second view to detect. Both produce well-formed surface in the wrong place, so this is not something noise filtering will clean up. Boundary marks (contract v1.2) exist for this case and were not part of these runs. With floor and ceiling planes, `proposeRoom` still found the mirrored room's outline (area −0.1%) and was 4.8% short on the glass room. No real glass or mirror captures were tested.
 
 ### 11. Objects
 
@@ -367,6 +367,22 @@ The nine GLBs from sections 13 and 14 were then loaded in the editor itself (dis
 Rendering is in software on a shared CPU, so frame times are only good for comparing files within one run, and repeated loads of one file varied by about as much as the differences above. **No GPU or phone frame rate was measured.**
 
 Not checked: the model-import pipeline that was still being wired up on this date, showing provenance as such in the editor's UI, turning a room proposal into walls through MCP, and rendering of the capture's point-cloud layer in headless Chromium.
+
+## Reproduction check
+
+After the report was written, the harness was run from a fresh clone and an empty data folder on this VM (commit `586d8d66`): downloads and checksums, image builds from the lockfiles, then `test`, `scenes`, `onnx`, `promptda`, `depth`, `mesh`, `holefill`, `int8`, `objects`, `sweeps`, `poses`, `rooms`, `jobs` and `core`.
+
+| Compared with the committed results | Result |
+| --- | --- |
+| Depth error tables (sections 1 and 2) | Identical |
+| Mesh scores (sections 1 and 2) | Identical to the digits reported |
+| Hole filling, INT8, objects | Largest difference in any F score or precision: 0.002 |
+| Room outline, 144 proposals | Identical |
+| Job checks | All passed (the two that time a host service need `PROBE_URL`) |
+| COLMAP | Same conclusions; registration counts vary between runs |
+| Source and model pins, licences | All files match `checksums.sha256` when fetched at the pinned revisions. Each model repository declares Apache-2.0 at its pinned revision |
+
+Not re-run in that pass: the timing tables (sections 6, 7, 13, 14), model screening, the editor measurements, RTAB-Map and the GGML rows. RTAB-Map and the GGML rows have commands in the harness README; the others have `run.sh` steps.
 
 ## What failed
 

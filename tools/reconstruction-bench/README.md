@@ -36,7 +36,7 @@ Raw output lands in `$LAB/results/`. Scores should match the report; times depen
 | 11. Objects | `./run.sh objects` | `objects.jsonl` |
 | 13. Texture resolution (*idle*, after `e2e`) | `./run.sh texture` | `texture.jsonl` |
 | 14. 30 to 300 keyframes (*idle*, about 75 minutes) | `./run.sh e2e` | `keyframes.jsonl` |
-| 15. Jobs, concurrency, cancellation | `./run.sh jobs` | `jobs.jsonl` |
+| 15. Jobs, concurrency, cancellation | `./run.sh jobs`; with `PROBE_URL=http://...` it also times a service on the host while jobs run | `jobs.jsonl` |
 | 16. Capture reader | `./run.sh test core` | unit tests, differential check |
 | 17. In Spatial Studio | `STUDIO_IMAGE=... CHROMIUM=... ./run.sh viewer` | `viewer.jsonl` |
 

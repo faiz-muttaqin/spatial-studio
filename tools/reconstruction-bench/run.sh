@@ -25,7 +25,7 @@
 #
 #   env        PyTorch-free image against the PyTorch one                                  idle machine
 #   e2e        30, 60, 120 and 300 keyframes, four workflows, three homes                  idle machine, onnx, light
-#   jobs       isolation, concurrency and cancellation checks                              scenes, onnx, light
+#   jobs       isolation, concurrency and cancellation (PROBE_URL adds a latency check)                             scenes, onnx, light
 #   texture    atlas resolution                                                            idle machine, e2e
 #   viewer     the baked GLBs in Spatial Studio                                            texture, STUDIO_IMAGE, CHROMIUM
 #
@@ -126,7 +126,7 @@ mesh() {
 
 holefill() {
   lab python /bench/study_holefill.py /lab/results/holefill-tuning.jsonl tuning none promptda-everywhere \
-    {nearest,harmonic,guided,promptda}:{2,4,8,0}
+    {nearest,harmonic,guided,promptda}:{4,8,16,0}
   lab python /bench/study_holefill.py /lab/results/holefill-held-out.jsonl held-out none promptda-everywhere \
     nearest:4 harmonic:4 guided:0 promptda:4
 }
@@ -171,7 +171,7 @@ rooms() {
     name=$(basename "$bundle")
     bun "$here/bench/baseline.ts" "$bundle" --no-planes > "$dir/proposals/$name@depth-only.json" || true
     bun "$here/bench/baseline.ts" "$bundle" --floor-only > "$dir/proposals/$name@floor.json" || true
-    bun "$here/bench/baseline.ts" "$bundle" > "$dir/proposals/$name@floor+ceiling.json" || true
+    bun "$here/bench/baseline.ts" "$bundle" > "$dir/proposals/$name@floor-and-ceiling.json" || true
   done
   lab python /bench/room_study.py score /lab/runs/rooms > "$LAB/results/rooms.jsonl"
 }
