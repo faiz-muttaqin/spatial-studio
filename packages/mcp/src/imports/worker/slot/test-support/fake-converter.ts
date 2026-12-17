@@ -87,17 +87,18 @@ switch (mode) {
     writeResult([{ path: 'model.glb', bytes: 1, sha256: sha256('x') }])
     break
   case 'jam': {
-    // A tree deeper than any path can name, directories nobody may enter, and a FIFO.
-    // 180 levels of 40 characters: 7,380 bytes, past PATH_MAX. Built with relative `cd`, which
-    // Bun's own chdir cannot do beyond PATH_MAX.
+    // A tree deeper than any path can name (180 levels of 40 characters, past PATH_MAX), built
+    // with short paths only: each round moves the whole chain one level down into a new parent.
+    // Then directories nobody may enter, and a FIFO.
     const scratch = join(out, 'scratch')
-    const deep = spawnSync('/bin/sh', [
-      '-c',
-      `cd "$1" && i=0; while [ $i -lt 180 ]; do mkdir ${'d'.repeat(40)} && cd ${'d'.repeat(40)} || exit 9; i=$((i+1)); done; echo deep > deep.txt`,
-      'sh',
-      scratch,
-    ])
-    if (deep.status !== 0) throw new Error(`the deep tree was not built (${deep.status})`)
+    const level = 'd'.repeat(40)
+    mkdirSync(join(scratch, 'chain'))
+    writeFileSync(join(scratch, 'chain', 'deep.txt'), 'deep')
+    for (let i = 0; i < 180; i++) {
+      mkdirSync(join(scratch, 'next'))
+      renameSync(join(scratch, 'chain'), join(scratch, 'next', level))
+      renameSync(join(scratch, 'next'), join(scratch, 'chain'))
+    }
     process.chdir(scratch)
     mkdirSync('locked/inner', { recursive: true })
     writeFileSync('locked/inner/file', 'x')
