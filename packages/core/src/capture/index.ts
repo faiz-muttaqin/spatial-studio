@@ -1,3 +1,7 @@
+// Ids and digests that work on a plain-HTTP origin, where crypto.randomUUID and
+// crypto.subtle do not exist; the scan pages import this light entry, not the barrel.
+export { randomId } from '../lib/random-id'
+export { sha256Hex } from '../lib/sha256'
 export {
   type BoundaryKind,
   BoundaryKindSchema,

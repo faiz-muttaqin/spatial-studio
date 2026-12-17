@@ -65,12 +65,16 @@ describe('PUT /api/artifacts/{sha256}', () => {
   const saved = {
     PASCAL_DB_PATH: process.env.PASCAL_DB_PATH,
     PASCAL_SCENE_API_TOKEN: process.env.PASCAL_SCENE_API_TOKEN,
+    PASCAL_AUTH: process.env.PASCAL_AUTH,
   }
   let PUT: typeof import('../app/api/artifacts/[sha256]/route')['PUT']
 
   beforeAll(async () => {
     process.env.PASCAL_DB_PATH = join(tempDir, 'pascal.db')
-    delete process.env.PASCAL_SCENE_API_TOKEN // loopback requests need no token
+    // A loopback-only server needs no token for loopback requests (upstream #1413: the Host
+    // header alone no longer opens the scene API).
+    delete process.env.PASCAL_SCENE_API_TOKEN
+    process.env.PASCAL_AUTH = 'loopback'
     PUT = (await import('../app/api/artifacts/[sha256]/route')).PUT
   })
 

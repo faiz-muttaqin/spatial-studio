@@ -222,6 +222,10 @@ const rootTests = testScript
   .join('&&')
   .trim()
   .replace(/(^|\s)(?!\.\/)([\w./-]+\.test\.tsx?)(?=\s|$)/g, '$1./$2')
+// Root tasks the Turbo step names besides `test` (e.g. `//#test:i18n-scripts`) run in the same graph.
+const rootTurboTasks = (testScript.split('&&')[0] ?? '')
+  .split(/\s+/)
+  .filter((token) => token.startsWith('//#'))
 if (!rootTests)
   die(
     'the `test` script in package.json no longer has root-level tests after its Turbo step ' +
@@ -234,6 +238,8 @@ type Step = {
   env?: Record<string, string>
   /** When only tests failed, and by timing out, run them alone before calling it a failure. */
   retryTestTimeouts?: boolean
+  /** A command (not a Turbo graph) whose only failures are timeouts gets one more run. */
+  retryTimeoutsOnce?: boolean
 }
 /** Why a lane is not run: CI would not run it either, or CI would but this machine cannot. */
 type Skip = { why: string; ciWouldRun: boolean }
@@ -255,14 +261,14 @@ const lanes: Lane[] = [
     after: ['install'],
     skip: changed('skills') ? undefined : notInPr('no skill or plugin files changed'),
   },
-  { name: 'root-tests', steps: [{ cmd: rootTests }], after: ['install'] },
+  { name: 'root-tests', steps: [{ cmd: rootTests, retryTimeoutsOnce: true }], after: ['install'] },
   {
     name: 'build+test',
     // Half the cores: some tests time a child process (the viewer's wall-drain test spawns a
     // compile with a 10 s limit) and miss it when every core is busy, as CI's runners never are.
     steps: [
       {
-        cmd: 'bunx turbo run build test --concurrency=50% --output-logs=errors-only',
+        cmd: `bunx turbo run build test ${rootTurboTasks.map((t) => `${t} `).join('')}--concurrency=50% --output-logs=errors-only`,
         retryTestTimeouts: true,
       },
     ],
@@ -508,6 +514,19 @@ async function runLane(lane: Lane): Promise<void> {
       }
       warnings.push(`${lane.name}: ${packages.join(', ')} timed out under load and passed alone`)
       code = await exec(step)
+    }
+    if (code !== 0 && step.retryTimeoutsOnce && !stopped()) {
+      await flushed()
+      const text = readFileSync(logPath, 'utf8')
+      if (onlyTimeouts(text.slice(text.lastIndexOf(`$ ${step.cmd}`)))) {
+        // The rerun still shares the machine, so it gets a longer per-test limit; CI keeps the 5 s.
+        console.log(
+          `↻ ${lane.name}: only timeouts under local load; running once more, 30 s per test`,
+        )
+        code = await exec({ ...step, cmd: `${step.cmd} --timeout 30000` })
+        if (code === 0)
+          warnings.push(`${lane.name}: timed out under load and passed with a 30 s per-test limit`)
+      }
     }
     if (stopped()) {
       log.end()
