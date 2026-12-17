@@ -23,4 +23,11 @@ P1–P4 are the MVP. P5–P6 are optional. Costing/RAB, procurement, marketplace
 - [INTERIOR_REALISM.md](INTERIOR_REALISM.md): showcase room test, what breaks realism, and development opportunities.
 - [STATUS.md](STATUS.md): handoff and next task.
 
+Before pushing, run `bun run verify`. It runs what the pull-request pipeline runs (`.github/workflows/ci.yml`), side by side, and stops at the first failure with the failing lane's log tail:
+- Biome, localization and skills checks, and the root-level tests;
+- one Turbo graph of build and test, then the typecheck, the render-bundle check and the editor and MCP smokes;
+- the live viewer fixture and the packed CLI smoke only when a pull request would run them (`--full` runs them anyway).
+
+When a test fails only by timing out under local load, it reruns that package's tests alone before calling it a failure. Lanes that install packed packages with npm need the npm that ships with the active Node 22 (npm 10 or later); with an older or missing npm they are skipped and say why. Use `--keep-going` to run every lane to the end.
+
 Agents also read root AGENTS.md, DECISIONS.md and relevant wiki/architecture pages. Follow existing boundaries, do not invent APIs, keep a single canonical scene graph and record evidence/PR/checks in STATUS.md. Preserve original MIT copyright, upstream history, and independent asset/dependency notices. Use downstream PRs targeting this fork, never upstream by accident. No private room images, scans, tokens or real addresses in Git. Publishing to Pascal namespaces or registry is prohibited; do not activate upstream release automation. Do not claim untested features are complete.
