@@ -38,13 +38,12 @@ Source of truth: [converter contract v1.0](MODEL-IMPORT-CONVERTER-CONTRACT.md), 
 1. **Done 2026-12-17.** Isolation gate harness (#36, three runs of the fixed harness on the VM) and contract schemas with hardened GLB admission (#37, loader allocation gate met after four independent review rounds), plus `bun run verify` for local CI (#35).
 2. **Done 2026-12-17 (code).** Native streaming `PUT` upload with single-use capability tokens, early authentication, proxy exclusion and the handoff to `queued` (#42, on the shared contract #41).
    - **Still the owner's choice:** the dedicated Nginx location with request buffering off. Until then Nginx buffers each body before the editor sees it; uploads still work.
-3. **Done 2026-12-17 (code), not wired.** Durable SQLite queue, managed storage housekeeping and the worker supervisor (#43).
-   - **Conversion is disabled:** the only runner refuses with `isolation_unavailable`.
-   - **Next step:** start the worker loop and reconciler in one process.
+3. **Done 2026-12-17.** Durable SQLite queue, managed storage housekeeping and the worker supervisor (#43). The editor's Node server runs the worker loop and reconciler (#48); `PASCAL_IMPORT_WORKER=off` turns them off.
+   - **Conversion is disabled:** the only runner refuses, so a queued job ends `failed(isolation_unavailable)`.
    - **Gate for real conversion:** the isolation gate passed again on the real worker image, with P11.
 4. Converter adapters one at a time: acadrust, OCCT, Blender, then glTF Transform for the output stage. OpenCADStudio, tus, Draco, meshopt and KTX2 are deferred.
 5. Validation, preview, publication, retention and cleanup.
-6. MCP and editor UI on the existing asset library.
+6. MCP and editor UI on the existing asset library. **Started 2026-12-17:** MCP tools to declare, read, cancel and reissue imports (#49). Still to come: the editor's import screen, and publication into the library once conversion and review exist.
 7. Integrated benchmark: upload, verify, queue, convert, validate, preview, publish, place through MCP, reopen, clean up; with latency, CPU, RSS, cgroup memory, disk amplification, fidelity, browser and Android figures, commands, fixture hashes, versions and the commit SHA.
 
 ## Parallel work
