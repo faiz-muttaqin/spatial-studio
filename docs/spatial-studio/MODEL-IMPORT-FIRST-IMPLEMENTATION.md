@@ -1,25 +1,49 @@
-# Model import: scope of the first implementation PR
+# Model import: scope of the first implementation PRs
 
-Status: scope proposal, 2026-12-17. It closes the research phase of PR #33 and PR #34 by saying
-what to build first and what to refuse to build yet. **Nothing here is implemented, approved or
-deployed**, and each step needs the owner's go-ahead. The decision is in
-[MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md), the types and budgets in
-[MODEL-IMPORT-CONVERTER-CONTRACT.md](MODEL-IMPORT-CONVERTER-CONTRACT.md), and the lifecycle in
-PR #34's [independent review](https://github.com/faiz-muttaqin/spatial-studio/pull/34).
+Status: owner direction received 2026-12-17; step 0 built and run, PR 1 in progress. Both are
+developed in parallel as small PRs and **neither is merged or deployed without the owner's
+approval**. The decision is in [MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md),
+the types and budgets in [MODEL-IMPORT-CONVERTER-CONTRACT.md](MODEL-IMPORT-CONVERTER-CONTRACT.md), and
+the lifecycle in PR #34's [independent review](https://github.com/faiz-muttaqin/spatial-studio/pull/34).
+
+## Owner direction (2026-12-17)
+
+- Native streaming `PUT` is the initial upload mechanism. tus is deferred.
+- Reuse the existing SQLite database, filesystem, authentication, MCP and asset library.
+- Blender, acadrust and OCCT are the primary converters. OpenCADStudio, Draco, meshopt and KTX2 are
+  deferred.
+- Stricter GLB admission is approved for **new** uploads; existing saved assets are preserved.
+- Current production byte limits stay unchanged.
+- Prioritise the isolation-gate harness and the contract and GLB validator; they may proceed in parallel.
+- Keep all converter execution disabled until isolation is demonstrated on the target runtime.
+- No external service, extra database, Docker socket access or application secret in the converter worker.
 
 ## Order of work
 
-| Step | What | Why this order |
+| Step | What | Status |
 | --- | --- | --- |
-| **0. Isolation gate** (tooling and a recorded result, no product code) | A probe harness that runs the 11 probes in contract §9.2 from inside a disposable container started with the production service's exact security options, on this VM, and records pass or fail | It decides variant A (same container) or B (restricted worker container), which changes PR #34's queue design. Nothing that runs an untrusted converter may be written before it. It touches no running service |
-| **1. Admission and contract** (this document) | Contract schemas plus a hardened, tested GLB admission check | Needs no converter and no isolation, fixes measured defects that exist today, and is what every later converter output must pass |
-| 2. Streaming data plane | PR #34's phase B: native `PUT`, scoped capabilities, early auth, proxy exclusion | Gated by PR #34's streaming gate; native streaming first, tus deferred |
-| 3+. Queue, adapters, review and publish | As in the decision's §5 | Gated by step 0 |
+| **0. Isolation gate harness** (tooling and a recorded result, no product code) | `tools/import-isolation-gate/`: fourteen probes run from inside disposable containers that carry the production service's security options, two negative controls that must fail and two candidate layouts | Built and run on this VM; layouts that separate jobs pass every probe that can run; P11 not run ([README](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/README.md)) |
+| **1. Contract and admission** (this document) | Contract schemas plus a hardened, tested GLB admission check | In progress, parallel to step 0 |
+| 2. Streaming data plane | PR #34's phase B: native `PUT`, scoped capabilities, early auth, proxy exclusion | Gated by PR #34's streaming gate |
+| 3+. Worker, queue, adapters, review and publish | As in the decision's §5 | **Gated by the isolation gate being passed again on the real worker image, with P11** |
 
-Why not start with a converter: the gate is unproven, three of the four routes are untrusted-input
-parsers, and a converter without enforced isolation is exactly what both reviews say not to ship.
+Why not start with a converter: the gate is not complete (no supervisor, no worker image, P11 unrun),
+three of the four routes are untrusted-input parsers, and a converter without enforced isolation is
+exactly what both reviews say not to ship. **No code in steps 0 or 1 executes a converter**, and none
+may until the gate passes on the target runtime.
 
-## PR 1: admission and contract
+## Step 0: the isolation gate (done, with limits)
+
+Result and scope are in the harness README. In one paragraph: on this VM (kernel 7.0.0-44, Docker
+29.10.1, cgroup v2, runc), the application container with nothing added fails 11 of the 13 probes that
+can run; a restricted worker with **one shared imports root and one uid fails the cross-job probes**
+(files, processes, residue), so that layout is rejected; a worker that gives every attempt its own uid
+(supervisor holding only `SETUID`/`SETGID`) and one that mounts only its own slot both pass everything
+that can run, in three identical runs. That answers requirement 1 below for the layouts, **not** for the
+product: the supervisor, the worker image, P11 and the staging and copy-out mechanics do not exist, so
+the gate must be repeated against them.
+
+## PR 1: contract and admission
 
 **Goal, in one sentence:** define and enforce what a model must satisfy to enter the library, and give
 converters a typed contract to produce against, without adding an endpoint, a converter, a
@@ -35,62 +59,79 @@ dependency or a migration.
    sorted-key serialiser is enough and **no new dependency** is added. Pure logic, no Three.js
    (E-001).
 2. **A budget-aware admission function** in `packages/core/src/lib/workspace-glb.ts`. Keep
-   `isEmbeddedItemGlb(bytes): boolean` as the public wrapper, using the desktop-delivery budget, and
-   add `inspectEmbeddedGlb(bytes, budget): { ok: boolean; issues: ... }` that returns *why*. It
-   closes the defects reproduced in FOLLOWUP §3.2:
-   - dereference every accessor's `bufferView`, and require `byteOffset + count × elementSize`
-     (respecting `byteStride`) to lie inside that view and the buffer;
+   `isEmbeddedItemGlb(bytes): boolean` as the public wrapper, using one admission budget (the
+   contract's desktop-delivery numbers, in one table), and add
+   `inspectEmbeddedGlb(bytes, budget): { ok: boolean; issues: ... }` that returns *why*. It closes the
+   defects reproduced in FOLLOWUP §3.2:
+   - dereference every accessor's `bufferView` (and `sparse` indices and values), and require
+     `byteOffset + (count − 1) × stride + elementSize` to lie inside that view and the buffer;
    - require the node graph to be a forest: no cycle, no node with two parents;
    - reject any `extensionsRequired` entry not on an explicit allow-list (`KHR_mesh_quantization`
      only, in v1);
-   - bound nodes, primitives, materials, triangles, accessor counts, total accessor bytes and
-     animation channels from the contract's budget;
+   - **Draco, meshopt and KTX2 (one rule, contract §5.3):** reject `KHR_draco_mesh_compression`,
+     `EXT_meshopt_compression` and `KHR_texture_basisu` wherever they appear (`extensionsUsed`,
+     `extensionsRequired`, a primitive's or texture's `extensions`) with `draco_not_supported`,
+     `meshopt_not_supported`, `ktx2_not_supported`. This tightens MCP `save`, which accepts Draco
+     today; the browser upload already cannot preview it;
+   - **compute decoded accessor bytes exactly as contract §5.2.1 defines them:** every distinct accessor
+     used by a primitive attribute (including extra `TEXCOORD_n`/`COLOR_n`, `TANGENT`, `JOINTS_n`,
+     `WEIGHTS_n`, custom attributes), indices, **every morph-target attribute**, skin inverse-bind
+     matrices and animation samplers, at its stored width, sparse as dense, shared accessors once;
+   - bound nodes, primitives, materials, triangles (by primitive `mode`), accessor counts, decoded
+     accessor bytes and animation channels from the budget;
    - read image dimensions from the PNG, JPEG or WebP **header only** (no decoding), bound each side
-     and the total pixels, and compute the decoded-texture estimate;
-   - keep the single-buffer and `mimeType` rules exactly as they are, so Draco and quantized files
-     keep being accepted and meshopt and KTX2 files keep being rejected until their own PR.
+     and the total pixels, and compute decoded texture bytes; an unparseable header fails closed;
+   - keep the single-buffer and `mimeType` rules exactly as they are, and the **byte limits
+     unchanged** (`MAX_ITEM_BYTES` stays 16 MiB; the 17 MB proxy setting stays).
 3. **Tests that do not exist today.** There is currently no unit test of the validator. Add
    `workspace-glb.test.ts` built from a small in-test GLB writer (the builder logic of
    `followup/scripts/make_probe_glbs.mjs`), one case per measured finding: sizes of exactly 16 MiB
    and ±4 bytes; truncated; bad magic; wrong declared length; external URI; view out of range;
-   accessor count above 4 M; **accessor larger than its view; accessor pointing at a missing view;
-   node cycle; unknown required extension; a 16,384² texture in a ~1 MB file; 200,000 nodes**; Draco
-   accepted; meshopt and KTX2 rejected. Plus a corpus check that every GLB the research produced
-   and the three CC0 Khronos samples keep the verdict they had, except the cases intentionally
-   newly rejected.
+   accessor count above 4 M; accessor larger than its view; accessor pointing at a missing view;
+   node cycle; unknown required extension; a 16,384² texture in a ~1 MB file; 200,000 nodes; and new
+   ones for the owner's requirements: **Draco rejected** in each position; meshopt and KTX2 rejected;
+   **decoded accessor bytes** for a plain mesh, a mesh with extra attributes, a skinned mesh, a mesh
+   with morph targets, a sparse accessor and a shared accessor, each checked against a hand-computed
+   figure and against the ceiling. Plus a corpus check that every GLB the research produced and the
+   three CC0 Khronos samples keep the verdict they had, except the cases intentionally newly
+   rejected.
 4. **Contract tests**: manifest canonicalisation and hash stability, rejection of `..`, absolute,
-   NUL, non-NFC and case-colliding paths, budget arithmetic (decoded bytes), and failure-code
-   exhaustiveness.
+   NUL, non-NFC and case-colliding paths, budget arithmetic, and failure-code exhaustiveness.
 
 ### Explicitly out of scope
 
-No converter, worker, queue, upload route, capability token, MCP tool, UI, migration, Docker or
-Compose change, viewer decoder change, deployment change, or **limit change**. The 16 MiB cap and
-the 17 MB proxy setting stay. No new dependency.
+No converter, supervisor, worker, queue, upload route, capability token, MCP tool, UI, migration,
+Docker or Compose change, viewer decoder change, deployment change, or **limit change**. The 16 MiB
+cap and the 17 MB proxy setting stay. No new dependency.
 
 ### Compatibility (E-003)
 
 `WorkspaceItems.read` and `list` parse only the `.items` sidecar, never the model bytes
 (`packages/mcp/src/storage/workspace-items.ts`), so an already-saved item whose model would now be
-rejected still lists, places and renders. A test pins that. Only `save` and the browser's
-`prepareItem` apply the check, to *new* files.
+rejected still lists, places and renders, including a saved Draco item that the viewer decodes. A
+test pins that. Only `save` and the browser's `prepareItem` apply the check, to *new* files.
 
-### Behaviour that does change, and needs owner approval
+### Behaviour that changes (approved 2026-12-17)
 
 Tightening admission rejects files that are accepted today: a GLB with an accessor larger than its
-view, a node cycle, an unknown required extension, or a texture above the budget's side or pixel
-limit (a 16,384² texture currently passes and crashed a headless browser). Some legitimate but
-unusual files could be caught by the texture or node ceilings. The PR description must list the
-new rejections, and the corpus check above is the evidence they are intended.
+view, a node cycle, an unknown required extension, a Draco-compressed GLB through MCP `save`, or a
+file above a count, texture or decoded-accessor ceiling (a 16,384² texture currently passes and
+crashed a headless browser). Some legitimate but unusual files could be caught by the ceilings; they
+are provisional and live in one table. The PR description lists each new rejection, with its fixture
+and the corpus check as evidence that it is intended.
 
 ### Acceptance
 
 - `bun run check`, `bun run check-types` and the new tests pass; the existing
   `workspace-items.test.ts` passes unchanged.
 - Every new rejection corresponds to a named finding, with its fixture.
+- Decoded accessor bytes are computed from accessor and attribute sizes as contract §5.2.1 says, and
+  a test with morph targets, skinning and additional attributes fails against the old per-vertex
+  estimate.
+- Draco, meshopt and KTX2 are rejected for new files in every position and accepted nowhere; a saved
+  Draco item still reads.
 - No file outside `packages/core` changes except the single export line and test fixtures.
-- CI green on the PR; the diff is small enough to review in one sitting (estimate: under 1,000
-  lines including tests).
+- CI green on the PR; the diff is small enough to review in one sitting.
 - Rollback is a plain revert: there is no data change.
 
 ### Risks
@@ -100,21 +141,33 @@ new rejections, and the corpus check above is the evidence they are intended.
 | A real exporter's output trips a new rule | The corpus check; budgets live in one table and are adjustable; the wrapper keeps the old boolean signature |
 | Header-only image parsing mishandles a format variant | Unknown or unparseable image headers fail closed with a named issue, never pass |
 | A stricter check lulls reviewers into trusting it | The PR text states that it is not isolation and not a fidelity check; the contract's `eligibleForPublication` is not publication |
+| The provisional desktop ceilings reject a valid file | They are provisional and in one table; the corpus check names what changes; raising one needs a measurement, as the contract says |
 
-## Decisions needed from the owner
+## Requirements the owner set, and where each is answered
 
-1. Approve tightening admission (above), or restrict step 1 to the contract schemas and defer it.
-2. Run step 0 now, on this VM, in a disposable container (it never touches the running service).
-3. Whether to keep OpenCADStudio as an alternate at all, given 105 minutes of build and a 365 MiB GPL
-   binary against no measured correctness advantage.
-4. Merge order and timing of PR #33 and PR #34: `main` deploys itself within about five minutes of a
-   merge (see below).
+| # | Requirement | Where it stands |
+| --- | --- | --- |
+| 1 | An untrusted converter cannot access another job's files, including in a worker container with a shared imports root | Harness probes P12 to P14. One shared root with one uid **fails**; per-attempt uid on the shared root and slot-per-worker **pass**. Re-run on the real worker image before any conversion (contract §9.1.3) |
+| 2 | Draco admission is consistent with contract v1.0 | One rule for output and new uploads (§5.3); implemented and tested in PR 1; saved items unaffected |
+| 3 | Decoded budgets from actual accessor and attribute sizes, including morph targets, skinning and extra attributes | Contract §5.2.1; implemented and tested in PR 1 |
+| 4 | Converter execution disabled until isolation is demonstrated on the target runtime | Nothing in steps 0 or 1 executes a converter; step 3+ is gated on a repeated gate with P11 |
+| 5 | No external service, extra database, Docker socket or application secret in the converter worker | Both candidate layouts have none; P2, P3 and P5 assert it from inside; the supervisor's lease lives application-side and talks through files |
 
-## What merging the two research PRs does to production
+## Decisions still needed from the owner
 
-Both PRs add documentation, research scripts, raw results and small images. PR #33 also carries the
-earlier Blender comparison prototype (`tools/model-import/`) and one added script entry in the root
-`package.json`; neither is reachable from the application. Nevertheless the deployment polls `main`
-and rebuilds and redeploys on any new commit (DEPLOYMENT.md), so each merge causes one rebuild and
-health-checked redeploy of an unchanged application. That is a routine cost of merging anything to
-this repository, not a risk specific to these PRs, but it should be chosen, not stumbled into.
+1. Merge order and timing of PR #33, PR #34 and the two implementation PRs: `main` deploys itself within
+   about five minutes of a merge (see below).
+2. Which separating layout PR #34 builds (per-attempt uid on a shared root, or slot per worker); the
+   harness measured both, and the choice changes how PR #34 stages and cleans up.
+3. Whether to run the gate against the real worker image once it exists (it must, before conversion).
+
+## What merging does to production
+
+The research PRs add documentation, research scripts, raw results and small images; PR #33 also carries
+the earlier Blender comparison prototype (`tools/model-import/`) and one added script entry in the root
+`package.json`. The harness PR adds only `tools/import-isolation-gate/`. The contract and admission PR
+changes `packages/core` and is the only one that alters behaviour of the running application: new
+uploads that fail the stricter check are rejected. The deployment polls `main` and rebuilds and
+redeploys on any new commit (DEPLOYMENT.md), so each merge causes one rebuild and health-checked
+redeploy; that is a routine cost of merging anything to this repository, but it should be chosen, not
+stumbled into.

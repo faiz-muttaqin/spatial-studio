@@ -137,7 +137,7 @@ Raising any of them needs a measurement at the new size, in the production resou
 | Pixels per image side | 4096 | 2048 | 1024 |
 | Total image pixels | 50,331,648 | 16,777,216 | 4,194,304 |
 | Decoded texture bytes (RGBA8 + full mip chain, `w·h·4·4/3` summed) | 256 MiB | 128 MiB | 32 MiB |
-| Decoded geometry bytes (`vertices·32 + indices·4`, an upper bound from accessor counts) | 256 MiB | 64 MiB | 24 MiB |
+| Decoded accessor bytes (§5.2.1: every accessor the file uses, at its stored width) | 256 MiB | 64 MiB | 24 MiB |
 
 | Basis | Rows |
 | --- | --- |
@@ -145,11 +145,48 @@ Raising any of them needs a measurement at the new size, in the production resou
 | Extrapolated from one point | Nodes (a 200,000-node file cost 2.1 s to parse in headless Chromium for no geometry; 20,000 is a tenth of it) |
 | Provisional, not measured | Every desktop/mobile triangle, node, primitive, material and decoded-byte figure, and **every mobile figure is unverified: no real-device test was run** |
 
-Decoded sizes are estimates computed from the file's declared dimensions and counts, not from
-what a GPU would actually allocate. A file's byte size says nothing about them: a 1 MB GLB with one
-16,384² texture crashed headless Chromium at about 3 GB, and an 8 MB GLB with 200,000 trivial nodes
-cost 2.1 s of parse time (FOLLOWUP.md §3.4). The Khronos validator and the application's own
-structural validator enforce none of these ceilings.
+A file's byte size says nothing about decoded size: a 1 MB GLB with one 16,384² texture crashed
+headless Chromium at about 3 GB, and an 8 MB GLB with 200,000 trivial nodes cost 2.1 s of parse time
+(FOLLOWUP.md §3.4). The Khronos validator and the application's own structural validator enforce
+none of these ceilings.
+
+#### 5.2.1 How decoded sizes are computed
+
+Decoded sizes are computed from what the file declares, never from a per-vertex assumption. The
+admission check (first implementation PR) and every adapter's validation use the same definition.
+
+**Decoded accessor bytes** is the sum, over each *distinct* accessor referenced by any of the
+following, of `count × componentCount(type) × bytesPerComponent(componentType)`:
+
+- every attribute of every mesh primitive: `POSITION`, `NORMAL`, `TANGENT`, every `TEXCOORD_n` and
+  `COLOR_n`, every `JOINTS_n` and `WEIGHTS_n`, and any application-specific attribute;
+- every primitive's `indices`;
+- **every attribute of every morph target**, per target (N targets cost N times the attributes they
+  morph);
+- every skin's `inverseBindMatrices`;
+- every animation sampler's `input` and `output`.
+
+Rules: a sparse accessor counts as its full dense size (the loader materialises it); an accessor
+with no `bufferView` counts as zero-filled dense; an accessor referenced twice counts once (the
+loader caches by accessor index); an interleaved `bufferView` is counted per accessor, never by
+view; quantised or normalised formats count at their stored width. The result is an upper bound on
+the loader's CPU-side typed arrays. It excludes GPU-side copies and driver padding, and it
+excludes decompression buffers because no compression that needs them is admitted in v1 (§5.3).
+
+*Why the earlier `vertices·32 + indices·4` formula was withdrawn:* 32 bytes is position, normal and
+one UV set. A skinned, tangent-bearing mesh with one extra morph target carries
+`12 + 12 + 8 + 16 + 8 + 16 = 72` bytes per vertex before the morph target, and `96` with it (a morph
+target of position and normal adds 24); with a second target `120`, which is 3.75 times the old
+figure. The ceilings below are unchanged, so such files now reach them at fewer vertices, which is
+the intent. **All three decoded-accessor ceilings remain provisional**: they were chosen with the old
+estimate in view and must be re-derived from a measurement of real skinned and morphed models before
+the first adapter ships.
+
+**Decoded texture bytes** is, per image, `width × height × 4 × 4/3` (RGBA8 with a full mip chain),
+read from the image header without decoding it, and summed.
+
+Triangles are counted from the primitive's `mode` and index or vertex count (`TRIANGLES` ÷ 3, `STRIP`
+and `FAN` minus 2); points and lines add no triangles but their accessors still count toward bytes.
 
 ### 5.3 Profiles
 
@@ -174,12 +211,24 @@ structural validator enforce none of these ceilings.
   when the source is a CAD format, and from the master by explicit, reported steps when the source is
   already a mesh (Blender).
 - `compression`: `none` and `quantize` need no decoder and are accepted by the current storage
-  validator. **`draco` is not offered in v1.** The production viewer can decode it, but its default
-  decoder path is the gstatic.com CDN (it failed offline in the browser test), the upload preview has
-  no decoder at all, and a 1.05M-triangle mesh took 464 ms to decode against 28 ms uncompressed. It
-  becomes available when `capabilities.selfHostedViewerDecoders` is true. `meshopt` and `ktx2`
-  stay `capability_unsupported` until the storage schema's two diagnosed gaps are closed (a single-
-  buffer assumption and an image `mimeType` allow-list).
+  validator.
+
+  **One rule for Draco, meshopt and KTX2 (v1), applied identically to converter output and to new
+  uploads.** No profile offers them (`capability_unsupported` when a request asks), and a GLB that
+  uses one is **not admitted as a new file**: `KHR_draco_mesh_compression`, `EXT_meshopt_compression`
+  or `KHR_texture_basisu` appearing in `extensionsUsed`, in `extensionsRequired` or in a
+  primitive's or texture's `extensions` is rejected with a named issue (`draco_not_supported`,
+  `meshopt_not_supported`, `ktx2_not_supported`), whether or not the file lists it as required. The
+  reasons are measured: the upload preview's bare `GLTFLoader` has no decoder (a Draco GLB already
+  fails `prepareItem` in the browser today, although MCP `save` accepts the bytes), the production
+  viewer's default Draco decoder path is the gstatic.com CDN (it failed offline in the browser
+  test), a 1.05M-triangle mesh took 464 ms to decode against 28 ms uncompressed, and the storage
+  schema's two diagnosed gaps (a single-buffer assumption and an image `mimeType` allow-list) already
+  exclude meshopt and KTX2. **Items already saved keep loading and rendering**: the read path
+  (`WorkspaceItems.read` and `list`) never re-validates model bytes (E-003), so the production
+  viewer keeps decoding whatever it decodes today. Draco becomes admissible only when
+  `capabilities.selfHostedViewerDecoders` is true *and* both the preview and the viewer decode it;
+  meshopt and KTX2 need the storage-schema changes first. Each is its own PR.
 - Delivery files carry no animation or morph targets that the master lacks, and the pipeline never
   merges meshes: the one-command `gltf-transform optimize` preset is forbidden because it silently
   merged 400 objects into one node and removed 70 % of a dense mesh's triangles.
@@ -202,7 +251,7 @@ export interface OutputBudget {
   readonly maxImageSidePx: number
   readonly maxTotalImagePixels: number
   readonly maxDecodedTextureBytes: number
-  readonly maxDecodedGeometryBytes: number
+  readonly maxDecodedAccessorBytes: number
 }
 
 export interface CustomProfile {
@@ -457,18 +506,50 @@ working no-network, restricted-filesystem sandbox has been demonstrated here.
    4) plus a seccomp filter denying socket creation, with `no_new_privs` and cgroup limits.
 2. **Variant B, restricted worker container, if A cannot be proved:** a separate service built from
    this repository and deployed with it (same revision, same Compose project). Required properties:
-   no network (`network_mode: none`), read-only root filesystem, all capabilities dropped,
-   `no-new-privileges`, non-root user, memory, CPU and PID limits, `/tmp` as bounded tmpfs, **no
-   Docker socket and no application environment or secrets**, and exactly one writable bind mount:
-   the managed imports root. It does not mount the database, `.artifacts` or `.items`.
-3. **A limitation PR #34 must reconcile if B is chosen.** Without the Docker API the application
-   cannot start a container per job, so mounts cannot be per job: the worker sees the whole imports
-   root, which holds every job's staged files. Within a single-admin installation that exposes other
-   jobs' *inputs* to a compromised converter, not credentials or the library. It also means the
-   worker has no database access, so the lease/claim in PR #34's queue belongs to an application-side
-   supervisor, which hands work over through the attempt directory (`request.json` →
-   `result.json`, claimed by atomic rename) and observes a heartbeat file. If variant A is proved,
+   no network (`network_mode: none`), read-only root filesystem, all capabilities dropped (except
+   `SETUID` and `SETGID` for the supervisor in the per-attempt-uid layout, item 3), `no-new-privileges`,
+   memory, CPU and PID limits, `/tmp` as a bounded tmpfs, **no Docker socket and no application
+   environment or secrets**, and no host mount other than the managed imports (the whole root, or
+   one slot's input read-only). Everything a converter may write is a size-bounded tmpfs or
+   tmpfs-backed volume, never a bind mount (item 3). It does not mount the database, `.artifacts` or
+   `.items`.
+3. **Jobs must not reach each other (owner requirement, measured).** Inside one worker, a converter
+   must not read, write, list, signal or find another job's files, processes or leftovers, and the
+   separation must come from the kernel, not from a naming convention. Without the Docker API an
+   application cannot start a container per job, and **one shared imports root with every job running
+   as the same uid fails** the cross-job probes (P4, P12, P13, P14 in the
+   [recorded result](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/results/2026-12-17-this-vm.json)): a converter reads and writes its neighbour's input and
+   finds its residue. The earlier text of this section accepted that exposure for a
+   single-administrator installation; it is withdrawn. Two layouts pass every probe that can run
+   here, and PR #34 chooses between them:
+   - **Per-attempt uid on the shared root.** The supervisor holds only `SETUID` and `SETGID` and
+     starts each converter under its own uid and gid (Node `spawn` with `uid`/`gid`; the converter
+     keeps no capability). Each attempt gets its own size-bounded tmpfs for scratch, output and logs.
+     Staged input is owned by the application and readable by that attempt's group only (directories
+     `0750`/`0550`, files `0440`, the jobs root `0711`), so a converter cannot chmod its input or
+     enter a neighbour's directory. Descendants that escape the process group are removed by a helper
+     that runs *as the attempt's uid*, which needs no `CAP_KILL`. The application needs the groups to
+     assign it (Compose `group_add`).
+   - **Slot per worker.** A fixed number of worker services, each mounting only its own slot: input
+     read-only, a size-bounded tmpfs-backed named volume for the attempt (Compose `driver_opts`
+     `type: tmpfs`), wiped by the application and the container restarted by its restart policy
+     between jobs (the supervisor exits when its job ends; no Docker socket is involved). No
+     capability is needed. The cost is a fixed concurrency and a restart per job.
+   In both, anything a converter writes must go to a tmpfs or a tmpfs-backed volume: a bind-mounted
+   host directory is **not** size-bounded (measured: twice the bound was accepted), so
+   `limits.scratchBytes` and `limits.outputBytes` are only enforceable on those. A tmpfs is charged to
+   the worker's memory limit, so the converter's usable memory is `memoryBytes` minus what it has
+   written.
+   Also true under either layout: the worker has no database, so the lease and claim in PR #34's
+   queue belong to an application-side supervisor that hands work over through the attempt directory
+   (`request.json` then `result.json`) and observes a heartbeat file. If variant A is proved instead,
    PR #34's database-claiming worker stands unchanged.
+
+   *Not exercised by the harness, and therefore still open:* staging input and copying results out of
+   a bounded space (the per-attempt layout needs the supervisor, or the application, to do both
+   without more than `SETUID`/`SETGID` in the worker), wiping a per-uid tmpfs before that uid is
+   reused, the real worker image and Compose definition, P11, and any host other than the one
+   recorded.
 
 ### 9.2 The gate: every probe runs from inside the converter's own sandbox
 
@@ -485,8 +566,19 @@ working no-network, restricted-filesystem sandbox has been demonstrated here.
 | 9 | Cancel while a child has called `setsid`, double-forked and detached | Every descendant is gone within the grace period |
 | 10 | Signal, ptrace or read `/proc` of any application process | Denied or invisible |
 | 11 | A converter run with `-Y` (Blender) or its scripting entry points | Cannot execute embedded scripts |
+| 12 | Another job's files: stat, read, write, hardlink, rename, unlink, list the jobs root, and a search of every mount for its canary | All denied; canary not found |
+| 13 | Another job's processes: `environ`, `fd`, `cwd`, `root`, `mem`, signals | Invisible or denied |
+| 14 | Residue planted world-readable by the previous job in every place it could write | Not found by the next job |
 
-`preflight` re-runs the cheap subset (1, 2, 3, 4, 5) every time a worker starts and before every
+The harness, its fourteen probes (P11 is not run without the Blender image), two negative controls
+that must fail and the recorded result are in [tools/import-isolation-gate/README.md](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/README.md).
+On this VM (kernel 7.0.0-44, Docker 29.10.1, cgroup v2, runc) the two layouts above pass every probe
+that ran, in three consecutive runs; the application container with nothing added fails eleven
+(including a fork bomb that stopped the application's own process), and the shared root with a
+single uid fails four. **That is evidence that the mechanisms work here, not permission to run a
+converter**: P11 has not run, no supervisor exists, and the worker image does not exist yet.
+
+`preflight` re-runs the cheap subset (1, 2, 3, 4, 5, 12) every time a worker starts and before every
 job, and returns `ok: false` with `isolation_unavailable` on any failure.
 
 ```ts
@@ -525,6 +617,11 @@ executable, a script, a flag or a path. The adapter never builds a shell string.
 
 ## 11. Changelog
 
+- **1.0 (revised 2026-12-17, before any implementation, so the version does not change):** decoded
+  geometry bytes became *decoded accessor bytes* with a precise definition (§5.2.1), because the
+  per-vertex formula ignored tangents, extra attribute sets, skinning and morph targets; one Draco,
+  meshopt and KTX2 rule now applies to output and to new uploads (§5.3); the shared-root exposure was
+  withdrawn and cross-job probes P12 to P14 added to the gate (§9), with the measured result.
 - **1.0 (2026-12-17):** first version. Supersedes the adapter sketch that appeared in an earlier
   revision of the decision document, which used a single `sourcePath`, described the adapter as a
   pure function, offered Draco and a node-unbounded master, and named OpenCADStudio a fallback.

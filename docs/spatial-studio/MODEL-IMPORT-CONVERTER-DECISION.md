@@ -9,6 +9,12 @@ the isolation gate are normative in the contract, not here.** Evidence is in
 [MODEL-IMPORT-BENCHMARK-FOLLOWUP.md](MODEL-IMPORT-BENCHMARK-FOLLOWUP.md). Nothing is implemented,
 deployed or merged by this document, and the running service was untouched throughout.
 
+**Owner direction, 2026-12-17.** Blender, acadrust and OCCT are the primary converters. OpenCADStudio,
+tus, Draco, meshopt and KTX2 are **deferred**: documented here, not integrated in the first
+implementation. Native streaming `PUT` is the initial upload mechanism. Stricter admission is
+approved for new uploads, existing saved assets are preserved, and current production byte limits
+stay unchanged.
+
 PR #34 owns upload, capabilities, staging, the queue, recovery, **retention, cleanup and
 publication policy**. This document and the contract own converter selection, fidelity and the
 adapter's shape, and nothing else.
@@ -20,7 +26,7 @@ adapter's shape, and nothing else.
 | Primary | Blender 5.0.1 CLI, headless, `-Y`, modifiers evaluated, a fixed adapter script that applies the unit scale and reports dependencies | `.blend` | Only tool that evaluates modifiers, Geometry Nodes, shape keys and animation. Readers (`@arcue/blend`, Assimp) cannot replace it |
 | Primary | acadrust 0.6.9 | `.dwg`, `.dxf` with `3DSOLID`, `REGION`, `BODY`, `SURFACE`, `MESH`, `3DFACE` | Library API (`export_document_by_entity` + `assemble_glb`) for per-entity nodes; the example CLI flattens |
 | Primary | OCCT 7.8.1 (`STEPCAFControl_Reader` → `BRepMesh_IncrementalMesh` → `RWGltf_CafWriter`) | `.step`, `.stp` | Keeps hierarchy, names, colours and pivots |
-| **Optional alternate, explicit only** | OpenCADStudio (+ Solidcore) → STEP → OCCT | `.dwg`, `.dxf` that OpenCADStudio can open | **Not a fallback.** See §1.1 |
+| **Deferred** (optional alternate, explicit only, if ever integrated) | OpenCADStudio (+ Solidcore) → STEP → OCCT | `.dwg`, `.dxf` that OpenCADStudio can open | **Not a fallback.** Not integrated in the first implementation by owner direction. See §1.1 |
 | Delivery steps | glTF-Transform: `quantize`, `dedup`, `resize`, `simplify` | GLB | Only as explicit, reported steps; never the `optimize` preset |
 | Unchanged | Existing browser-side GLB and STL import | self-contained `.glb`, `.stl` | Not routed through the converter contract in v1 |
 
@@ -97,9 +103,13 @@ each is reachable only through the contract, inside the isolation boundary in §
 
 ## 4. Remaining limits and blockers
 
-- **Isolation is unproven on this deployment** and gates everything (contract §9). Evidence in
-  hand argues against namespace sandboxing inside the existing container; the alternative needs a
-  restricted worker container and changes PR #34's queue design (contract §9.1).
+- **Isolation gates everything** (contract §9). The harness now exists and has been run on this VM:
+  the application container with nothing added fails eleven of the thirteen probes that can run (a
+  fork bomb even stops the application's process); a restricted worker with one shared root and one
+  uid fails the cross-job probes; two layouts that separate jobs pass everything that can run
+  (contract §9.1). P11 (Blender's scripting entry points), the supervisor and the worker image do
+  not exist yet, so **converter execution stays disabled** and the gate must be re-run on the real
+  worker image first.
 - **Mobile and real-device performance are unverified.** Every browser measurement was desktop
   headless Chromium with software rendering. No budget in the contract's mobile column may be
   presented as measured.
@@ -113,9 +123,10 @@ each is reachable only through the contract, inside the isolation boundary in §
   when authored leaves nothing behind.
 - **Only curved surface types present in the corpus were tested from DWG** (planes and one cone).
   Spheres, tori, cylinders and splines were exercised through STEP, not through a real AutoCAD DWG.
-- **KTX2, meshopt and Draco** each need work before delivery use (contract §5.3).
-- **The structural GLB validator** has three confirmed gaps and no unit tests of its own (node
-  cycles, unknown required extensions, accessor `bufferView` never dereferenced).
+- **KTX2, meshopt and Draco** are deferred and rejected at admission for new files; items already saved keep loading (contract §5.3).
+- **The structural GLB validator** had three confirmed gaps and no unit tests of its own (node
+  cycles, unknown required extensions, accessor `bufferView` never dereferenced); the first
+  implementation PR closes them and adds the tests.
 - Ground truth for a user's file does not exist; runtime fidelity checks are limited to delivery
   against master and, for Blender, a re-import comparison.
 
@@ -124,16 +135,19 @@ each is reachable only through the contract, inside the isolation boundary in §
 The first slice is scoped in
 [MODEL-IMPORT-FIRST-IMPLEMENTATION.md](MODEL-IMPORT-FIRST-IMPLEMENTATION.md). After it:
 
-1. **Isolation gate** (contract §9.2), on the real VM, deciding variant A or B. Nothing below ships
-   before it passes.
+1. **Isolation gate** (contract §9.2). The harness and a first result on this VM exist
+   (`tools/import-isolation-gate/`); it must pass again against the real worker image, with P11,
+   before anything below runs an untrusted file.
 2. **OCCT adapter** (STEP only): smallest licence and build risk, and it exercises the whole
    contract: manifest, roots, budgets, report, failure codes.
 3. **acadrust adapter**, with explicit tolerance and the entity-coverage ledger.
 4. **Blender adapter**, with the unit fix, dependency reporting and hidden-object disclosure.
 5. **Delivery steps** (quantize, dedup, reported resize and simplify) and delivery-vs-master
    fidelity.
-6. **OpenCADStudio alternate**, only if a STEP master is wanted enough to carry its cost.
-7. Deferred until the storage schema and viewer decoders change: Draco, meshopt, KTX2.
+6. **OpenCADStudio alternate**: deferred by owner direction; revisit only if a STEP master is wanted
+   enough to carry its cost.
+7. Deferred until the storage schema and viewer decoders change: Draco, meshopt, KTX2 (and tus for
+   uploads).
 
 ## 6. Acceptance tests
 
