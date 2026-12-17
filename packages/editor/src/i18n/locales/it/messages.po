@@ -333,569 +333,937 @@ msgstr "Rinomina progetto"
 msgid "app.editorNavbar.share"
 msgstr "Condividi"
 
-# English: "All imports"
 # Source-Hash: 59e27c0da8fb201a
 # Review: required
+# English: "All imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.back"
 msgstr "Tutte le importazioni"
 
-# English: "Cancel import"
 # Source-Hash: 4a06bf678debc8f2
 # Review: required
+# English: "Cancel import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.cancel"
 msgstr "Annulla importazione"
 
-# English: "Choose files"
 # Source-Hash: 16b1420460be6021
 # Review: required
+# English: "Choose files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.choose"
 msgstr "Scegli file"
 
-# English: "Choose other files"
 # Source-Hash: 03bb79b087097a84
 # Review: required
+# English: "Choose other files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.chooseAgain"
 msgstr "Scegli altri file"
 
-# English: "Clear"
 # Source-Hash: d0f86d2093269896
 # Review: required
+# English: "Clear"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.clear"
 msgstr "Cancella"
 
-# English: "Not received"
 # Source-Hash: d432339017a65295
 # Review: required
+# English: "Not received"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.notReceived"
 msgstr "Non ricevuto"
 
-# English: "Not received yet"
 # Source-Hash: 67bdcbfea7b56e18
 # Review: required
+# English: "Not received yet"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.notSent"
 msgstr "Non ancora ricevuto"
 
-# English: "Received"
 # Source-Hash: 3a2c9140010ee1d4
 # Review: required
+# English: "Received"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.received"
 msgstr "Ricevuto"
 
-# English: "Receiving {sent} of {total}"
 # Source-Hash: 52247e1b7bf19b6b
 # Review: required
+# English: "Receiving {sent} of {total}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.receiving"
 msgstr "Ricezione: {sent} di {total}"
 
-# English: "Removed"
 # Source-Hash: 647e98cce4691499
 # Review: required
+# English: "Removed"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.removed"
 msgstr "Rimosso"
 
-# English: "Try again"
 # Source-Hash: 514c63428de25cfb
 # Review: required
+# English: "Try again"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.retry"
 msgstr "Riprova"
 
-# English: "Sending {sent} of {total}"
 # Source-Hash: 9cd6a8691a45d043
 # Review: required
+# English: "Sending {sent} of {total}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.sending"
 msgstr "Invio: {sent} di {total}"
 
-# English: "Waiting to send"
 # Source-Hash: f4e58992238174f5
 # Review: required
+# English: "Waiting to send"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.file.waiting"
 msgstr "In attesa di invio"
 
-# English: "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
 # Source-Hash: 18ce53844576f57c
 # Review: required
+# English: "Upload a model and the files it needs, such as textures. Up to {count} files and {size} per import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.intro"
 msgstr "Carica un modello e i file che gli servono, come le texture. Fino a {count} file e {size} per importazione."
 
-# English: "Upload a model and the files it needs, such as textures."
 # Source-Hash: 9e1224e719eabecd
 # Review: required
+# English: "Upload a model and the files it needs, such as textures."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.introPlain"
 msgstr "Carica un modello e i file che gli servono, come le texture."
 
-# English: "Reading the import…"
 # Source-Hash: d22e3433ab4caf70
 # Review: required
+# English: "Reading the import…"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.loading"
 msgstr "Lettura dell’importazione…"
 
-# English: "Main model file"
 # Source-Hash: 4f3f67cde66ac2df
 # Review: required
+# English: "Main model file"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.mainFile"
 msgstr "File del modello principale"
 
-# English: "Import CAD or 3D files"
 # Source-Hash: 7f26faf40663339b
 # Review: required
+# English: "Import CAD or 3D files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.newTitle"
 msgstr "Importa file CAD o 3D"
 
-# English: "No imports yet."
 # Source-Hash: 5e358d34fccc7f60
 # Review: required
+# English: "No imports yet."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.none"
 msgstr "Ancora nessuna importazione."
 
-# English: "The files did not all arrive in time. Start a new import to try again."
+# English: "It had been added before, so it is listed once, not twice."
+# Source-Hash: 0eca7ba2a85090b3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.already"
+msgstr "Era già stato aggiunto, quindi compare una volta, non due."
+
 # Source-Hash: 3378699ac8a285c5
 # Review: required
+# English: "The files did not all arrive in time. Start a new import to try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.expired"
 msgstr "Non tutti i file sono arrivati in tempo. Avvia una nuova importazione per riprovare."
 
-# English: "The import failed ({code})."
 # Source-Hash: 93d16d3ca5aa8404
 # Review: required
+# English: "The import failed ({code})."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.failed"
 msgstr "L’importazione non è riuscita ({code})."
 
-# English: "The files on the server did not match what was sent. Start a new import."
 # Source-Hash: 115f66e0b65e92c1
 # Review: required
+# English: "The files on the server did not match what was sent. Start a new import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.mismatch"
 msgstr "I file sul server non corrispondono a quelli inviati. Avvia una nuova importazione."
 
-# English: "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
 # Source-Hash: 21b96894fd7643c5
 # Review: required
+# English: "Conversion is not yet available on this server. Your files arrived and passed their checks; nothing went wrong on your side."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.notConverted"
 msgstr "La conversione non è ancora disponibile su questo server. I tuoi file sono arrivati e hanno superato i controlli; non hai sbagliato nulla."
 
-# English: "Your files arrived and passed their checks."
+# English: "The model is in the workspace library. Place it in a project from there or here."
+# Source-Hash: d9040033ed0a3536
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.note.published"
+msgstr "Il modello è nella libreria dello spazio di lavoro. Posizionalo in un progetto da lì o da qui."
+
 # Source-Hash: 23eef4190b930798
 # Review: required
+# English: "Your files arrived and passed their checks."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.queued"
 msgstr "I tuoi file sono arrivati e hanno superato i controlli."
 
-# English: "The converted model is ready. Publishing it to the library is not available here yet."
-# Source-Hash: 13c71c90ae1b0ab2
+# English: "Check the converted model below, then add it to the workspace library."
+# Source-Hash: 6ccf9e75c245ad40
 # Review: required
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
-msgid "app.imports.note.reviewReady"
-msgstr "Il modello convertito è pronto. La pubblicazione nella libreria non è ancora disponibile qui."
+msgid "app.imports.note.review"
+msgstr "Controlla qui sotto il modello convertito, poi aggiungilo alla libreria dello spazio di lavoro."
 
-# English: "This file format cannot be converted."
 # Source-Hash: bc32a2a8ea83593d
 # Review: required
+# English: "This file format cannot be converted."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.note.unsupported"
 msgstr "Questo formato di file non può essere convertito."
 
-# English: "{name} has the same name as another file you chose."
+# English: "Place"
+# Source-Hash: 722741535b346e09
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.place"
+msgstr "Posiziona"
+
 # Source-Hash: dca5a9e18c0b2590
 # Review: required
+# English: "{name} has the same name as another file you chose."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.duplicateName"
 msgstr "{name} ha lo stesso nome di un altro file scelto."
 
-# English: "{name} is {size}; each file may be at most {max}."
 # Source-Hash: 377e7b0c082c340b
 # Review: required
+# English: "{name} is {size}; each file may be at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.fileTooLarge"
 msgstr "{name} occupa {size}; ogni file può occupare al massimo {max}."
 
-# English: "{name} has a name the server cannot store. Rename it first."
 # Source-Hash: 6164533052cfd149
 # Review: required
+# English: "{name} has a name the server cannot store. Rename it first."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.invalidName"
 msgstr "{name} ha un nome che il server non può salvare. Rinominalo prima."
 
-# English: "The files add up to {size}; one import takes at most {max}."
 # Source-Hash: 264a79676132fc39
 # Review: required
+# English: "The files add up to {size}; one import takes at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.jobTooLarge"
 msgstr "I file occupano in tutto {size}; un’importazione accetta al massimo {max}."
 
-# English: "You chose {count} files; one import takes at most {max}."
 # Source-Hash: a8bc0746dc3bcdcc
 # Review: required
+# English: "You chose {count} files; one import takes at most {max}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.problem.tooManyFiles"
 msgstr "Hai scelto {count} file; un’importazione ne accetta al massimo {max}."
 
-# English: "Conversion profile"
 # Source-Hash: 12ccc4a69c483853
 # Review: required
+# English: "Conversion profile"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profile"
 msgstr "Profilo di conversione"
 
-# English: "Balanced"
 # Source-Hash: dd70c6e91b381996
 # Review: required
+# English: "Balanced"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileBalanced"
 msgstr "Bilanciato"
 
-# English: "Keep detail"
 # Source-Hash: fdd3dfab1f43dd81
 # Review: required
+# English: "Keep detail"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileDetail"
 msgstr "Mantieni i dettagli"
 
-# English: "Light for phones"
 # Source-Hash: f4acab3035868ae3
 # Review: required
+# English: "Light for phones"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.profileMobile"
 msgstr "Leggero per telefoni"
 
-# English: "Recent imports"
+# English: "Publish to the library"
+# Source-Hash: 92e2444e276899fd
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.publish"
+msgstr "Pubblica nella libreria"
+
 # Source-Hash: 503b60370d279dec
 # Review: required
+# English: "Recent imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.recent"
 msgstr "Importazioni recenti"
 
-# English: "{state} · {when}"
 # Source-Hash: 88589275f8d6494d
 # Review: required
+# English: "{state} · {when}"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.recentLine"
 msgstr "{state} · {when}"
 
-# English: "Refresh imports"
 # Source-Hash: 0a1f30e034f3d0e1
 # Review: required
+# English: "Refresh imports"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refresh"
 msgstr "Aggiorna importazioni"
 
-# English: "Refresh this import"
 # Source-Hash: a2588b4b34919527
 # Review: required
+# English: "Refresh this import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refreshJob"
 msgstr "Aggiorna questa importazione"
 
-# English: "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
 # Source-Hash: e7519c8b6cf5c3a9
 # Review: required
+# English: "The server is busy (429). Try again in {seconds, plural, one {# second} other {# seconds}}."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.busy"
 msgstr "Il server è occupato (429). Riprova tra {seconds, plural, one {# secondo} many {# secondi} other {# secondi}}."
 
-# English: "The file changed after you chose it. Start a new import."
 # Source-Hash: ee273393aad2ac03
 # Review: required
+# English: "The file changed after you chose it. Start a new import."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.changed"
 msgstr "Il file è cambiato dopo che l’hai scelto. Avvia una nuova importazione."
 
-# English: "This import no longer takes files."
 # Source-Hash: 435015e89d740b53
 # Review: required
+# English: "This import no longer takes files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.closed"
 msgstr "Questa importazione non accetta più file."
 
-# English: "The files are over the server limit (413). Choose smaller files."
 # Source-Hash: eecf64f066b635b8
 # Review: required
+# English: "The files are over the server limit (413). Choose smaller files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.declaredTooLarge"
 msgstr "I file superano il limite del server (413). Scegli file più piccoli."
 
-# English: "The upload link expired or was already used. Try again to get a new one."
 # Source-Hash: 18e359cbc9548d5f
 # Review: required
+# English: "The upload link expired or was already used. Try again to get a new one."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.expired"
 msgstr "Il link di caricamento è scaduto o è già stato usato. Riprova per ottenerne uno nuovo."
 
-# English: "This file is still being received. Wait a moment, then try again."
 # Source-Hash: 49838bd3dc37522b
 # Review: required
+# English: "This file is still being received. Wait a moment, then try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.inProgress"
 msgstr "Questo file è ancora in ricezione. Attendi un momento, poi riprova."
 
-# English: "The upload was interrupted. Try again."
 # Source-Hash: 5b818de62e716ec9
 # Review: required
+# English: "The upload was interrupted. Try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.interrupted"
 msgstr "Il caricamento è stato interrotto. Riprova."
 
-# English: "The connection failed. Check your network, then try again."
+# English: "This item is no longer in the workspace library."
+# Source-Hash: fac303ab004984c7
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.itemMissing"
+msgstr "Questo elemento non è più nella libreria dello spazio di lavoro."
+
+# English: "The library could not be written ({code}). The import is still ready for review: try again."
+# Source-Hash: 0b7046bd548a782d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.libraryUnavailable"
+msgstr "Non è stato possibile scrivere nella libreria ({code}). L’importazione è ancora pronta per la revisione: riprova."
+
 # Source-Hash: 6d5717a10373782d
 # Review: required
+# English: "The connection failed. Check your network, then try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.network"
 msgstr "La connessione non è riuscita. Controlla la rete, poi riprova."
 
-# English: "This import can no longer be cancelled."
 # Source-Hash: 0e693b11e5254ee7
 # Review: required
+# English: "This import can no longer be cancelled."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.notCancellable"
 msgstr "Questa importazione non può più essere annullata."
 
-# English: "This import no longer exists."
 # Source-Hash: 78dfc1c280452c17
 # Review: required
+# English: "This import no longer exists."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.notFound"
 msgstr "Questa importazione non esiste più."
 
-# English: "The server refused the request ({code}, {status})."
+# English: "Only an import ready for review can be added to the library. This one is: {state}."
+# Source-Hash: 0a62ef200560ca61
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.notPublishable"
+msgstr "Solo un’importazione pronta per la revisione può essere aggiunta alla libreria. Questa è: {state}."
+
 # Source-Hash: a4c28a46b38b5558
 # Review: required
+# English: "The server refused the request ({code}, {status})."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.other"
 msgstr "Il server ha rifiutato la richiesta ({code}, {status})."
 
-# English: "The upload stopped because no data arrived for too long (408). Try again."
+# English: "Another request is already adding this model to the library. This page shows the result when it ends."
+# Source-Hash: cbef086a9cc7bee4
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishInProgress"
+msgstr "Un’altra richiesta sta già aggiungendo questo modello alla libreria. Questa pagina mostra il risultato quando termina."
+
+# English: "The converted files changed or were refused when read again ({code}), so the import failed and was not added. Start a new import."
+# Source-Hash: 93974615ee3dac7c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.refusal.publishRefused"
+msgstr "I file convertiti sono cambiati o sono stati rifiutati alla rilettura ({code}), quindi l’importazione non è riuscita e non è stata aggiunta. Avvia una nuova importazione."
+
 # Source-Hash: 678ea535c37f1260
 # Review: required
+# English: "The upload stopped because no data arrived for too long (408). Try again."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.stalled"
 msgstr "Il caricamento si è fermato perché non sono arrivati dati per troppo tempo (408). Riprova."
 
-# English: "Stopped."
 # Source-Hash: de55916dafc95842
 # Review: required
+# English: "Stopped."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.stopped"
 msgstr "Interrotto."
 
-# English: "The server is short of disk space (507). Try again later."
 # Source-Hash: e021230a55051015
 # Review: required
+# English: "The server is short of disk space (507). Try again later."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.storage"
 msgstr "Il server ha poco spazio su disco (507). Riprova più tardi."
 
-# English: "The server refused the file as too large (413)."
 # Source-Hash: 93fe6ee2b736f773
 # Review: required
+# English: "The server refused the file as too large (413)."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.tooLarge"
 msgstr "Il server ha rifiutato il file perché troppo grande (413)."
 
-# English: "Too many files for one import. Choose fewer files."
 # Source-Hash: bd1016b4677995e4
 # Review: required
+# English: "Too many files for one import. Choose fewer files."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.tooManyFiles"
 msgstr "Troppi file per un’importazione. Scegline meno."
 
-# English: "You are not signed in, or your session ended. Sign in again, then retry."
 # Source-Hash: 57fe7e5e740b7fc0
 # Review: required
+# English: "You are not signed in, or your session ended. Sign in again, then retry."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.refusal.unauthorized"
 msgstr "Non hai effettuato l’accesso o la sessione è terminata. Accedi di nuovo, poi riprova."
 
-# English: "{size} KiB"
+# English: "What was converted"
+# Source-Hash: 8444cc913ccb3798
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverage"
+msgstr "Cosa è stato convertito"
+
+# English: "{kind}: {count}, {accounting}"
+# Source-Hash: fe111a827d541f98
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.coverageLine"
+msgstr "{kind}: {count}, {accounting}"
+
+# English: "left out, as reported"
+# Source-Hash: 92fe1129e31d7589
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.dropped"
+msgstr "escluso, come segnalato"
+
+# English: "assumed: check the size"
+# Source-Hash: ad1c1eea65d5f599
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceAssumed"
+msgstr "presunte: controlla le dimensioni"
+
+# English: "read from the file"
+# Source-Hash: 226b607343756eaa
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceFile"
+msgstr "lette dal file"
+
+# English: "set by hand"
+# Source-Hash: c1d2e3b31edbd63a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.evidenceOverride"
+msgstr "impostate a mano"
+
+# English: "One part per top-level object"
+# Source-Hash: 4ce5a234f5262bcf
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyEntities"
+msgstr "Una parte per ogni oggetto di primo livello"
+
+# English: "One single part"
+# Source-Hash: f94a90dd706064a6
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchyNone"
+msgstr "Un’unica parte"
+
+# English: "The source file's own structure"
+# Source-Hash: 7225b04011c33cc8
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.hierarchySource"
+msgstr "La struttura propria del file di origine"
+
+# English: "kept"
+# Source-Hash: 4cb7a5ce5c08a575
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.kept"
+msgstr "mantenuto"
+
+# English: "The conversion report is not available."
+# Source-Hash: 461add913d373a93
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.missing"
+msgstr "Il rapporto di conversione non è disponibile."
+
+# English: "The converter listed nothing by kind."
+# Source-Hash: e4635115e0b9e82e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noCoverage"
+msgstr "Il convertitore non ha elencato nulla per tipo."
+
+# English: "not visible by nature"
+# Source-Hash: c787f0031eca1fdc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.nonVisual"
+msgstr "non visibile per natura"
+
+# English: "Corrected {kind}: {value}"
+# Source-Hash: da04864ff412459a
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.normalization"
+msgstr "{kind} corretto: {value}"
+
+# English: "No warnings."
+# Source-Hash: 59b961e2a1005f48
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.noWarnings"
+msgstr "Nessun avviso."
+
+# English: "Serious"
+# Source-Hash: 38329e64620f128e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityBlock"
+msgstr "Grave"
+
+# English: "Note"
+# Source-Hash: a267073a51431756
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityInfo"
+msgstr "Nota"
+
+# English: "Check"
+# Source-Hash: 25b62665d5983328
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.severityReview"
+msgstr "Da controllare"
+
+# English: "Structure"
+# Source-Hash: a20c89205a4448d2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.structure"
+msgstr "Struttura"
+
+# English: "The report is long; only its first entries are shown."
+# Source-Hash: 4cf6e7ce63c4ef58
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.truncated"
+msgstr "Il rapporto è lungo; sono mostrate solo le prime voci."
+
+# English: "not accounted for"
+# Source-Hash: ca303e07e47fd0a1
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unaccounted"
+msgstr "non giustificato"
+
+# English: "{system}, 1 unit = {length} ({evidence})"
+# Source-Hash: 2f6734b2a9511ab2
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.units"
+msgstr "{system}, 1 unità = {length} ({evidence})"
+
+# English: "Units"
+# Source-Hash: b404dded35241274
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsLabel"
+msgstr "Unità"
+
+# English: "{system} ({evidence})"
+# Source-Hash: 5543edd653b9b8ad
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.unitsPlain"
+msgstr "{system} ({evidence})"
+
+# English: "{severity}: {message} ({code})"
+# Source-Hash: 2cbed1c697536285
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warningLine"
+msgstr "{severity}: {message} ({code})"
+
+# English: "Warnings"
+# Source-Hash: 7e1647f9ce51509e
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.report.warnings"
+msgstr "Avvisi"
+
+# English: "Width {width}, height {height}, depth {depth}"
+# Source-Hash: 8860b198ac91c74d
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.dimensions"
+msgstr "Larghezza {width}, altezza {height}, profondità {depth}"
+
+# English: "{size} · {triangles, plural, one {# triangle} other {# triangles}} · {materials, plural, one {# material} other {# materials}}"
+# Source-Hash: 481570027b49f6de
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.facts"
+msgstr "{size} · {triangles, plural, one {# triangolo} many {# triangoli} other {# triangoli}} · {materials, plural, one {# materiale} many {# materiali} other {# materiali}}"
+
+# English: "Goes into the library"
+# Source-Hash: a6f210ae46d8788c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.listed"
+msgstr "Va nella libreria"
+
+# English: "The preview picture could not be drawn, so the library shows this one."
+# Source-Hash: 60bae8db669eb3dc
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewMissing"
+msgstr "Non è stato possibile disegnare l’immagine di anteprima, quindi la libreria mostra questa."
+
+# English: "This server does not draw preview pictures yet, so the library shows this one."
+# Source-Hash: f0558cf7bd6bc012
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewNoRenderer"
+msgstr "Questo server non disegna ancora immagini di anteprima, quindi la libreria mostra questa."
+
+# English: "A preview picture was drawn; the library uses it as the item's picture."
+# Source-Hash: 0fb66eda7841e826
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.previewReady"
+msgstr "È stata disegnata un’immagine di anteprima; la libreria la usa come immagine dell’elemento."
+
+# English: "Model for desktops"
+# Source-Hash: ed50afb4f2d9d40f
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleDesktop"
+msgstr "Modello per computer"
+
+# English: "Full-detail model"
+# Source-Hash: a445bdb4b03247d3
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMaster"
+msgstr "Modello a pieno dettaglio"
+
+# English: "Model for phones"
+# Source-Hash: 6c3410c2b638066c
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.roleMobile"
+msgstr "Modello per telefoni"
+
+# English: "Converted model"
+# Source-Hash: f777d758e015b369
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.review.title"
+msgstr "Modello convertito"
+
+# English: "Show in Workspace"
+# Source-Hash: 475afa065a217542
+# Review: required
+#: apps/editor/components/model-imports.tsx
+#, fuzzy
+msgid "app.imports.showItem"
+msgstr "Mostra in Spazio di lavoro"
+
 # Source-Hash: f468d43d2abae1cd
 # Review: required
+# English: "{size} KiB"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.sizeKiB"
 msgstr "{size} KiB"
 
-# English: "{size} MiB"
 # Source-Hash: aacb82ce80fc2c5a
 # Review: required
+# English: "{size} MiB"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.sizeMiB"
 msgstr "{size} MiB"
 
-# English: "Start import"
 # Source-Hash: 92f61b3d16ff05d2
 # Review: required
+# English: "Start import"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.start"
 msgstr "Avvia importazione"
 
-# English: "Cancelled"
 # Source-Hash: 5818a573ef661fa0
 # Review: required
+# English: "Cancelled"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.cancelled"
 msgstr "Annullata"
 
-# English: "Expired"
 # Source-Hash: 410f271708e0c3d5
 # Review: required
+# English: "Expired"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.expired"
 msgstr "Scaduta"
 
-# English: "Failed"
 # Source-Hash: a4364c1ff0695334
 # Review: required
+# English: "Failed"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.failed"
 msgstr "Non riuscita"
 
-# English: "Not converted"
 # Source-Hash: f88cc6ea10f768cc
 # Review: required
+# English: "Not converted"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.notConverted"
 msgstr "Non convertita"
 
-# English: "In the library"
 # Source-Hash: 9190cf99349e610a
 # Review: required
+# English: "In the library"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.published"
 msgstr "Nella libreria"
 
-# English: "Adding to the library"
 # Source-Hash: 035c342db8690663
 # Review: required
+# English: "Adding to the library"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.publishing"
 msgstr "Aggiunta alla libreria"
 
-# English: "Waiting to convert"
 # Source-Hash: dab8182ef6268f5b
 # Review: required
+# English: "Waiting to convert"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.queued"
 msgstr "In attesa di conversione"
 
-# English: "Ready for review"
 # Source-Hash: 23d64b84f8ab3134
 # Review: required
+# English: "Ready for review"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.reviewReady"
 msgstr "Pronta per la revisione"
 
-# English: "Converting"
 # Source-Hash: 22de3030d3d67df6
 # Review: required
+# English: "Converting"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.running"
 msgstr "Conversione in corso"
 
-# English: "Uploading"
 # Source-Hash: 760282e4e0e235ab
 # Review: required
+# English: "Uploading"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.uploading"
 msgstr "Caricamento in corso"
 
-# English: "Checking files"
 # Source-Hash: d4a83491bc86b4b3
 # Review: required
+# English: "Checking files"
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.state.validating"
 msgstr "Controllo dei file"
 
-# English: "Conversion is not yet available on this server: uploads are received and checked, but not converted."
 # Source-Hash: 1f185c3daecf8dcb
 # Review: required
+# English: "Conversion is not yet available on this server: uploads are received and checked, but not converted."
 #: apps/editor/components/model-imports.tsx
 #, fuzzy
 msgid "app.imports.unavailable"
@@ -951,9 +1319,9 @@ msgstr "Aggiungi un modello fino a 16 MiB per riutilizzarlo in qualsiasi progett
 msgid "app.items.failure"
 msgstr "Impossibile aggiornare la biblioteca. Riprova."
 
-# English: "Imports"
 # Source-Hash: f88faa5f43c9f164
 # Review: required
+# English: "Imports"
 #: apps/editor/components/workspace-items.tsx
 #, fuzzy
 msgid "app.items.imports"

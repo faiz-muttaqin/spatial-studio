@@ -1,13 +1,31 @@
 'use client'
 
-import { formatNumber, type PascalI18n, useLocale, usePascalI18n } from '@pascal-app/core'
-import { ArrowLeft, FileUp, LoaderCircle, RefreshCw, RotateCcw, X } from 'lucide-react'
+import {
+  type AssetInput,
+  formatLength,
+  formatNumber,
+  type PascalI18n,
+  useLocale,
+  usePascalI18n,
+} from '@pascal-app/core'
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileUp,
+  LoaderCircle,
+  MousePointerClick,
+  PackagePlus,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   CANCELLABLE_STATES,
   cancelImport,
   canRetryUpload,
   declareImport,
+  findWorkspaceItem,
   getImportJob,
   type ImportJobState,
   type ImportJobSummary,
@@ -15,8 +33,10 @@ import {
   type ImportLimits,
   type ImportProfile,
   type ImportRefusal,
+  type ImportReviewView,
   listImports,
   manifestPathOf,
+  publishImport,
   type SelectionProblem,
   selectionProblems,
 } from '@/lib/import-client'
@@ -97,9 +117,13 @@ function stateNote(i18n: PascalI18n, job: ImportJobView): string | null {
     })
   if (job.state === 'review_ready')
     return i18n._({
-      id: 'app.imports.note.reviewReady',
-      message:
-        'The converted model is ready. Publishing it to the library is not available here yet.',
+      id: 'app.imports.note.review',
+      message: 'Check the converted model below, then add it to the workspace library.',
+    })
+  if (job.state === 'published')
+    return i18n._({
+      id: 'app.imports.note.published',
+      message: 'The model is in the workspace library. Place it in a project from there or here.',
     })
   if (job.state === 'expired')
     return i18n._({
@@ -217,6 +241,40 @@ function refusalText(i18n: PascalI18n, refusal: ImportRefusal): string {
       })
     case 'cancelled':
       return i18n._({ id: 'app.imports.refusal.stopped', message: 'Stopped.' })
+    case 'not_publishable':
+      return i18n._({
+        id: 'app.imports.refusal.notPublishable',
+        message:
+          'Only an import ready for review can be added to the library. This one is: {state}.',
+        values: {
+          state: stateLabel(i18n, { state: refusal.detail as ImportJobState, error: null }),
+        },
+      })
+    case 'publish_in_progress':
+      return i18n._({
+        id: 'app.imports.refusal.publishInProgress',
+        message:
+          'Another request is already adding this model to the library. This page shows the result when it ends.',
+      })
+    case 'publish_failed':
+      return refusal.detail === 'failed'
+        ? i18n._({
+            id: 'app.imports.refusal.publishRefused',
+            message:
+              'The converted files changed or were refused when read again ({code}), so the import failed and was not added. Start a new import.',
+            values: { code: refusal.cause ?? refusal.code },
+          })
+        : i18n._({
+            id: 'app.imports.refusal.libraryUnavailable',
+            message:
+              'The library could not be written ({code}). The import is still ready for review: try again.',
+            values: { code: refusal.cause ?? refusal.code },
+          })
+    case 'item_missing':
+      return i18n._({
+        id: 'app.imports.refusal.itemMissing',
+        message: 'This item is no longer in the workspace library.',
+      })
     default:
       return i18n._({
         id: 'app.imports.refusal.other',
@@ -276,12 +334,19 @@ function useImportUploads() {
   )
 }
 
+export interface ModelImportsPanelProps {
+  /** Opens the Workspace items view on this item. */
+  onShowItem: (itemId: string) => void
+  /** Starts placing this item, exactly as clicking it in the Workspace items view does. */
+  onPlaceItem: (item: AssetInput) => void
+}
+
 /**
  * The model import screen: pick files and start a job, watch each file upload, follow the job and
- * cancel it while it still takes files, and see recent imports. Publishing a converted model is
- * not offered yet; `review_ready` is shown as a state only.
+ * cancel it while it still takes files, review a converted model, publish it to the workspace
+ * library and place it, and see recent imports.
  */
-export function ModelImportsPanel() {
+export function ModelImportsPanel({ onShowItem, onPlaceItem }: ModelImportsPanelProps) {
   const i18n = usePascalI18n()
   const locale = useLocale()
   const uploads = useImportUploads()
@@ -355,6 +420,8 @@ export function ModelImportsPanel() {
           setOpenJobId(null)
           void refresh()
         }}
+        onShowItem={onShowItem}
+        onPlaceItem={onPlaceItem}
       />
     )
 
@@ -558,18 +625,23 @@ function ImportJobDetail({
   jobId,
   local,
   onBack,
-}: {
+  onShowItem,
+  onPlaceItem,
+}: ModelImportsPanelProps & {
   jobId: string
   local: readonly LocalUpload[] | undefined
   onBack: () => void
 }) {
   const i18n = usePascalI18n()
-  const locale = useLocale()
   const [job, setJob] = useState<ImportJobView | null>(null)
   const [readRefusal, setReadRefusal] = useState<ImportRefusal | null>(null)
   const [actionRefusal, setActionRefusal] = useState<ImportRefusal | null>(null)
   const [cancelling, setCancelling] = useState(false)
+  const [publishing, setPublishing] = useState(false)
+  const [published, setPublished] = useState<{ itemId: string; already: boolean } | null>(null)
+  const [placing, setPlacing] = useState(false)
   const refreshButton = useRef<HTMLButtonElement>(null)
+  const placeButton = useRef<HTMLButtonElement>(null)
   // Read again at once when this page's last file lands, rather than at the next poll.
   const allSent = !!local?.length && local.every((file) => file.status === 'received')
   const [generation, setGeneration] = useState(0)
@@ -601,6 +673,32 @@ function ImportJobDetail({
     setGeneration((n) => n + 1)
   }
 
+  async function publish() {
+    setPublishing(true)
+    setActionRefusal(null)
+    const result = await publishImport(jobId)
+    setPublishing(false)
+    if (result.ok) setPublished({ itemId: result.job.itemId, already: result.already })
+    else setActionRefusal(result)
+    // Read the job again whatever the answer: a request that failed on the way back may still
+    // have published it, and the page shows the server's state rather than a guess.
+    setGeneration((n) => n + 1)
+  }
+  // The publish button goes away with the state; keep keyboard focus on the next step.
+  useEffect(() => {
+    if (published) placeButton.current?.focus()
+  }, [published])
+
+  async function place(itemId: string) {
+    setPlacing(true)
+    setActionRefusal(null)
+    const found = await findWorkspaceItem(itemId)
+    setPlacing(false)
+    if (!found.ok) setActionRefusal(found)
+    else if (!found.item) setActionRefusal({ ok: false, code: 'item_missing', status: 404 })
+    else onPlaceItem(found.item)
+  }
+
   const files =
     job?.files.map((file) => ({
       id: file.id,
@@ -617,9 +715,17 @@ function ImportJobDetail({
       local: entry,
     })) ??
     []
-  const state = job?.state ?? 'uploading'
-  const note = job ? stateNote(i18n, job) : null
+  // While this page publishes, the job is `publishing` on the server; once answered, `published`
+  // until the next read confirms it.
+  const state: ImportJobState = publishing
+    ? 'publishing'
+    : published && job?.state === 'review_ready'
+      ? 'published'
+      : (job?.state ?? 'uploading')
+  const shown = job && { ...job, state }
+  const note = shown ? stateNote(i18n, shown) : null
   const primaryPath = job?.files.find((file) => file.role === 'primary')?.path ?? files[0]?.path
+  const itemId = job?.review?.publishedItemId ?? published?.itemId ?? null
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
@@ -630,9 +736,9 @@ function ImportJobDetail({
       <div className="space-y-1">
         <h3 className="truncate font-medium">{primaryPath}</h3>
         <p aria-live="polite" className="flex h-5 items-center gap-1.5">
-          {job ? (
+          {shown ? (
             <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium">
-              {stateLabel(i18n, job)}
+              {stateLabel(i18n, shown)}
             </span>
           ) : (
             <span className="text-muted-foreground">
@@ -642,12 +748,23 @@ function ImportJobDetail({
           {job && <span className="text-muted-foreground">{profileLabel(i18n, job.profile)}</span>}
         </p>
         {note && <p className="text-muted-foreground">{note}</p>}
+        {published?.already && (
+          <p className="text-muted-foreground">
+            {i18n._({
+              id: 'app.imports.note.already',
+              message: 'It had been added before, so it is listed once, not twice.',
+            })}
+          </p>
+        )}
         {(readRefusal ?? actionRefusal) && (
           <p role="alert" className="text-destructive">
             {refusalText(i18n, (actionRefusal ?? readRefusal) as ImportRefusal)}
           </p>
         )}
       </div>
+      {job?.review && (state === 'review_ready' || state === 'publishing') && (
+        <ImportReview review={job.review} />
+      )}
       <ul className="space-y-2">
         {files.map((file) => (
           <ImportFileRow
@@ -672,6 +789,48 @@ function ImportJobDetail({
             <X className="size-4" aria-hidden />
             {i18n._({ id: 'app.imports.cancel', message: 'Cancel import' })}
           </button>
+        )}
+        {(state === 'review_ready' || state === 'publishing') && (
+          <button
+            type="button"
+            className={action}
+            disabled={state === 'publishing'}
+            aria-busy={state === 'publishing'}
+            onClick={() => void publish()}
+          >
+            {state === 'publishing' ? (
+              <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <PackagePlus className="size-4" aria-hidden />
+            )}
+            {i18n._({ id: 'app.imports.publish', message: 'Publish to the library' })}
+          </button>
+        )}
+        {state === 'published' && itemId && (
+          <>
+            <button
+              ref={placeButton}
+              type="button"
+              className={action}
+              disabled={placing}
+              onClick={() => void place(itemId)}
+            >
+              {placing ? (
+                <LoaderCircle className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <MousePointerClick className="size-4" aria-hidden />
+              )}
+              {i18n._({ id: 'app.imports.place', message: 'Place' })}
+            </button>
+            <button
+              type="button"
+              className={`${control} flex items-center gap-1.5`}
+              onClick={() => onShowItem(itemId)}
+            >
+              {i18n._({ id: 'app.imports.showItem', message: 'Show in Workspace' })}
+              <ArrowRight className="size-4" aria-hidden />
+            </button>
+          </>
         )}
         <button
           ref={refreshButton}
@@ -778,5 +937,256 @@ function ImportFileRow({
         )}
       </div>
     </li>
+  )
+}
+
+type ReviewOutput = ImportReviewView['outputs'][number]
+type ReviewReport = NonNullable<ImportReviewView['report']>
+
+function roleLabel(i18n: PascalI18n, role: ReviewOutput['role']): string {
+  if (role === 'delivery-desktop')
+    return i18n._({ id: 'app.imports.review.roleDesktop', message: 'Model for desktops' })
+  if (role === 'delivery-mobile')
+    return i18n._({ id: 'app.imports.review.roleMobile', message: 'Model for phones' })
+  return i18n._({ id: 'app.imports.review.roleMaster', message: 'Full-detail model' })
+}
+
+function previewText(i18n: PascalI18n, preview: ReviewOutput['preview']): string {
+  if (preview.state === 'ready')
+    return i18n._({
+      id: 'app.imports.review.previewReady',
+      message: "A preview picture was drawn; the library uses it as the item's picture.",
+    })
+  if (preview.reason === 'renderer_unavailable')
+    return i18n._({
+      id: 'app.imports.review.previewNoRenderer',
+      message: 'This server does not draw preview pictures yet, so the library shows this one.',
+    })
+  return i18n._({
+    id: 'app.imports.review.previewMissing',
+    message: 'The preview picture could not be drawn, so the library shows this one.',
+  })
+}
+
+function unitsText(i18n: PascalI18n, locale: string, units: ReviewReport['units']): string {
+  const evidence =
+    units.evidence === 'file-header'
+      ? i18n._({ id: 'app.imports.report.evidenceFile', message: 'read from the file' })
+      : units.evidence === 'override'
+        ? i18n._({ id: 'app.imports.report.evidenceOverride', message: 'set by hand' })
+        : i18n._({ id: 'app.imports.report.evidenceAssumed', message: 'assumed: check the size' })
+  if (units.metresPerUnit === null)
+    return i18n._({
+      id: 'app.imports.report.unitsPlain',
+      message: '{system} ({evidence})',
+      values: { system: units.system, evidence },
+    })
+  return i18n._({
+    id: 'app.imports.report.units',
+    message: '{system}, 1 unit = {length} ({evidence})',
+    values: {
+      system: units.system,
+      length: formatLength(units.metresPerUnit, 'm', { locale, max: 6 }),
+      evidence,
+    },
+  })
+}
+
+function hierarchyText(i18n: PascalI18n, hierarchy: ReviewReport['hierarchy']): string {
+  if (hierarchy === 'top-level-entities')
+    return i18n._({
+      id: 'app.imports.report.hierarchyEntities',
+      message: 'One part per top-level object',
+    })
+  if (hierarchy === 'source-structure')
+    return i18n._({
+      id: 'app.imports.report.hierarchySource',
+      message: "The source file's own structure",
+    })
+  return i18n._({ id: 'app.imports.report.hierarchyNone', message: 'One single part' })
+}
+
+function accountingText(
+  i18n: PascalI18n,
+  accounting: ReviewReport['coverage'][number]['accounting'],
+): string {
+  if (accounting === 'in-output') return i18n._({ id: 'app.imports.report.kept', message: 'kept' })
+  if (accounting === 'reported-dropped')
+    return i18n._({ id: 'app.imports.report.dropped', message: 'left out, as reported' })
+  if (accounting === 'expected-non-visual')
+    return i18n._({ id: 'app.imports.report.nonVisual', message: 'not visible by nature' })
+  return i18n._({ id: 'app.imports.report.unaccounted', message: 'not accounted for' })
+}
+
+function severityText(
+  i18n: PascalI18n,
+  severity: ReviewReport['warnings'][number]['severity'],
+): string {
+  if (severity === 'block')
+    return i18n._({ id: 'app.imports.report.severityBlock', message: 'Serious' })
+  if (severity === 'review')
+    return i18n._({ id: 'app.imports.report.severityReview', message: 'Check' })
+  return i18n._({ id: 'app.imports.report.severityInfo', message: 'Note' })
+}
+
+/** What admission accepted and what the converter reported, for a person to check before publishing. */
+function ImportReview({ review }: { review: ImportReviewView }) {
+  const i18n = usePascalI18n()
+  const locale = useLocale()
+  const { report } = review
+  const length = (metres: number) => formatLength(metres, 'm', { locale })
+  return (
+    <section className="space-y-3" aria-labelledby="model-import-review">
+      <h4 id="model-import-review" className="font-medium">
+        {i18n._({ id: 'app.imports.review.title', message: 'Converted model' })}
+      </h4>
+      <ul className="space-y-2">
+        {review.outputs.map((output) => {
+          const [x0, y0, z0] = output.bounds.min
+          const [x1, y1, z1] = output.bounds.max
+          return (
+            <li key={`${output.role}-${output.sha256}`} className="flex gap-3">
+              <img
+                src="/icons/cube.webp"
+                alt=""
+                className="size-16 shrink-0 rounded-lg bg-muted object-contain p-2"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-medium">{roleLabel(i18n, output.role)}</span>
+                  {output.publishes && (
+                    <span className="rounded-md bg-muted px-1.5 text-[11px]">
+                      {i18n._({
+                        id: 'app.imports.review.listed',
+                        message: 'Goes into the library',
+                      })}
+                    </span>
+                  )}
+                </p>
+                <p className="text-muted-foreground tabular-nums">
+                  {i18n._({
+                    id: 'app.imports.review.facts',
+                    message:
+                      '{size} · {triangles, plural, one {# triangle} other {# triangles}} · {materials, plural, one {# material} other {# materials}}',
+                    values: {
+                      size: formatBytes(i18n, locale, output.bytes),
+                      triangles: output.measured.maxTriangles,
+                      materials: output.measured.maxMaterials,
+                    },
+                  })}
+                </p>
+                <p className="text-muted-foreground tabular-nums">
+                  {i18n._({
+                    id: 'app.imports.review.dimensions',
+                    message: 'Width {width}, height {height}, depth {depth}',
+                    values: {
+                      width: length(x1 - x0),
+                      height: length(y1 - y0),
+                      depth: length(z1 - z0),
+                    },
+                  })}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {previewText(i18n, output.preview)}
+                </p>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {report ? (
+        <div className="space-y-2">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <dt className="text-muted-foreground">
+              {i18n._({ id: 'app.imports.report.unitsLabel', message: 'Units' })}
+            </dt>
+            <dd>{unitsText(i18n, locale, report.units)}</dd>
+            <dt className="text-muted-foreground">
+              {i18n._({ id: 'app.imports.report.structure', message: 'Structure' })}
+            </dt>
+            <dd>{hierarchyText(i18n, report.hierarchy)}</dd>
+          </dl>
+          {report.units.normalizations.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+              {report.units.normalizations.map((step, index) => (
+                <li key={index}>
+                  {i18n._({
+                    id: 'app.imports.report.normalization',
+                    message: 'Corrected {kind}: {value}',
+                    values: { kind: step.kind, value: step.value },
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h5 className="font-medium">
+            {i18n._({ id: 'app.imports.report.coverage', message: 'What was converted' })}
+          </h5>
+          {report.coverage.length ? (
+            <ul className="space-y-0.5">
+              {report.coverage.map((entry, index) => (
+                <li key={index} className="tabular-nums">
+                  {i18n._({
+                    id: 'app.imports.report.coverageLine',
+                    message: '{kind}: {count}, {accounting}',
+                    values: {
+                      kind: entry.kind,
+                      count: formatNumber(entry.count, { locale, useGrouping: true }),
+                      accounting: accountingText(i18n, entry.accounting),
+                    },
+                  })}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">
+              {i18n._({
+                id: 'app.imports.report.noCoverage',
+                message: 'The converter listed nothing by kind.',
+              })}
+            </p>
+          )}
+          <h5 className="font-medium">
+            {i18n._({ id: 'app.imports.report.warnings', message: 'Warnings' })}
+          </h5>
+          {report.warnings.length ? (
+            <ul className="space-y-1">
+              {report.warnings.map((warning, index) => (
+                <li key={index}>
+                  {i18n._({
+                    id: 'app.imports.report.warningLine',
+                    message: '{severity}: {message} ({code})',
+                    values: {
+                      severity: severityText(i18n, warning.severity),
+                      message: warning.message,
+                      code: warning.code,
+                    },
+                  })}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">
+              {i18n._({ id: 'app.imports.report.noWarnings', message: 'No warnings.' })}
+            </p>
+          )}
+          {report.truncated && (
+            <p className="text-muted-foreground">
+              {i18n._({
+                id: 'app.imports.report.truncated',
+                message: 'The report is long; only its first entries are shown.',
+              })}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="text-muted-foreground">
+          {i18n._({
+            id: 'app.imports.report.missing',
+            message: 'The conversion report is not available.',
+          })}
+        </p>
+      )}
+    </section>
   )
 }

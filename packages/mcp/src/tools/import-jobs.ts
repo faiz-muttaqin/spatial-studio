@@ -172,7 +172,7 @@ const NEXT: Partial<Record<JobState, string>> = {
   validating: 'Every file has arrived and is being checked; call again in a few seconds.',
   queued: QUEUED,
   running: 'The worker is converting it; call again in a few seconds.',
-  review_ready: `Check \`review.outputs\`: each model's role, size, and whether its preview was drawn (\`preview.state\`, with the reason when \`missing\`). The output with \`publishes: true\` is the one the library lists. ${PUBLISH}`,
+  review_ready: `Check \`review.outputs\`: each model's role, size, triangle count (\`measured.maxTriangles\`), bounds in metres, and whether its preview was drawn (\`preview.state\`, with the reason when \`missing\`). The output with \`publishes: true\` is the one the library lists. \`review.report\` holds the converter's units, structure, coverage and warnings. ${PUBLISH}`,
   publishing: 'It is being published; call again in a few seconds.',
   published:
     'It is in the workspace library as `review.publishedItemId`: find it with search_assets ("workspace"), look at it with view_assets and place it with place_items.',
@@ -308,7 +308,7 @@ export function registerImportTools(server: McpServer, host: ImportToolsHost): v
     'get_import_job',
     {
       title: 'Get import job',
-      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). From review on, \`review\` holds the published item's id and the converted models: per model its path, role, bytes, SHA-256, whether publication lists it, and its preview (\`ready\`, or \`missing\` with the reason). Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. ${QUEUED} Refusals: not_found, ${STORE_REFUSALS}.`,
+      description: `Read a model import job: its state, profile, error, the source manifest's SHA-256 once queued, and per file its path, role, bytes, state and latest upload (state, received bytes, expiry). From review on, \`review\` holds the published item's id and the converted models: per model its path, role, bytes, SHA-256, whether publication lists it, what admission measured, its bounds in metres and its preview (\`ready\`, or \`missing\` with the reason); and the converter report's units, hierarchy, coverage and warnings, bounded. Never returns a capability or a disk path. States: uploading, validating, queued, then the queue's (running, review_ready, publishing, published); cancelled and expired are final, and failed is final unless the queue retries the job. ${QUEUED} Refusals: not_found, ${STORE_REFUSALS}.`,
       inputSchema: z.strictObject({ jobId: JobIdSchema }),
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
     },

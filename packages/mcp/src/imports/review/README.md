@@ -46,8 +46,11 @@ which the editor's image does not have.
 ## The view (`view.ts`)
 
 `importReview` is what `get_import_job` and `GET /api/imports/<job>` show as `review` once a job
-reached review: the published item's id, and per model its path, role, size, hash, whether
-publication lists it and its preview's state, never a path on disk. The models are empty once
+reached review: the published item's id; per model its path, role, size, hash, whether
+publication lists it, what admission measured, its bounds and its preview's state; and a summary
+of the converter's report (`result.json`, read back against its recorded hash): its units, the
+structure it kept, its coverage and its warnings, at most 50 entries a list and 300 characters a
+text, with absolute paths masked. Never a path on disk. The models and the report are empty once
 retention has released them.
 
 ## The record (`record.ts`)

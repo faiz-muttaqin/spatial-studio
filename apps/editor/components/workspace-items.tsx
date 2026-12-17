@@ -25,6 +25,9 @@ export function EditorItemsPanel() {
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // An item the import screen asked to show: marked, and focused once when it is listed.
+  const [shownItemId, setShownItemId] = useState<string | null>(null)
+  const focusShown = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const failed = i18n._({
     id: 'app.items.failure',
@@ -134,7 +137,10 @@ export function EditorItemsPanel() {
             type="button"
             aria-pressed={view === id}
             disabled={busy}
-            onClick={() => setView(id)}
+            onClick={() => {
+              setView(id)
+              setShownItemId(null)
+            }}
             className="flex-1 rounded-lg py-1.5 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
           >
             {label}
@@ -146,7 +152,15 @@ export function EditorItemsPanel() {
           <ItemsPanel showSourceFilter={false} showTagFilters={false} />
         </div>
       ) : view === 'imports' ? (
-        <ModelImportsPanel />
+        <ModelImportsPanel
+          onShowItem={(itemId) => {
+            setQuery('')
+            setShownItemId(itemId)
+            focusShown.current = true
+            setView('workspace')
+          }}
+          onPlaceItem={activateCatalogItem}
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
           {error && (
@@ -297,7 +311,18 @@ export function EditorItemsPanel() {
                   <div key={item.id} className="flex items-center gap-1 py-1">
                     <button
                       type="button"
-                      className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left hover:bg-muted"
+                      ref={
+                        item.id === shownItemId
+                          ? (element) => {
+                              if (!element || !focusShown.current) return
+                              focusShown.current = false
+                              element.scrollIntoView({ block: 'nearest' })
+                              element.focus()
+                            }
+                          : undefined
+                      }
+                      aria-current={item.id === shownItemId || undefined}
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:bg-muted"
                       onClick={() => activateCatalogItem(item)}
                     >
                       <img

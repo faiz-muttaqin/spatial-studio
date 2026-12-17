@@ -157,8 +157,9 @@ bytes pass through it.
   (`already: true`), and a crash part way is finished by publishing again once housekeeping has
   returned the job to review (30 minutes). The editor's `POST /api/imports/<job>/publish` is the
   same operation with the same refusals. From review on, `get_import_job` shows `review`: the
-  converted models, each preview's state (`ready`, or `missing` with its reason) and the published
-  item's id.
+  converted models (what admission measured, their bounds, each preview's state: `ready`, or
+  `missing` with its reason), a bounded summary of the converter's report (units, structure,
+  coverage, warnings) and the published item's id.
 
 Limits are the editor's: 64 files and 16 MiB per file and per job. A queued job is processed only
 while the editor runs the import worker, and stays `queued` without one. Conversion runs only where

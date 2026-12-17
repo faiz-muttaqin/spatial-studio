@@ -2,10 +2,12 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import {
   canRetryUpload,
   declareImport,
+  findWorkspaceItem,
   type ImportLimits,
   type ImportRefusal,
   type IssuedUploadWithUrl,
   listImports,
+  publishImport,
   reissueUpload,
   selectionProblems,
   uploadFile,
@@ -183,6 +185,128 @@ describe('the JSON routes', () => {
     }) as unknown as typeof fetch
     restore = () => (globalThis.fetch = previous)
     expect(await listImports()).toEqual({ ok: false, code: 'network', status: 0 })
+  })
+})
+
+describe('publishing a reviewed job', () => {
+  const jobId = 'jobpppppppppppp0'
+  const PUBLISHED = { job: { id: jobId, state: 'published', itemId: 'item-1' }, already: false }
+
+  test('POSTs to the job publish route once and reads the item and whether it was there already', async () => {
+    const routed = routeFetch([() => json(PUBLISHED)])
+    restore = routed.restore
+    expect(await publishImport(jobId)).toEqual({ ok: true, ...PUBLISHED })
+    expect(routed.calls.map((call) => [call.method, new URL(call.url).pathname])).toEqual([
+      ['POST', `/api/imports/${jobId}/publish`],
+    ])
+  })
+
+  test('a double click sends one request; a later retry sends another and shows already', async () => {
+    let answer!: (response: Response) => void
+    const routed = routeFetch([
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+      () => json({ ...PUBLISHED, already: true }),
+    ])
+    restore = routed.restore
+    const first = publishImport(jobId)
+    const second = publishImport(jobId)
+    expect(second).toBe(first)
+    await Promise.resolve()
+    expect(routed.calls).toHaveLength(1)
+    answer(json(PUBLISHED))
+    expect(await first).toEqual({ ok: true, ...PUBLISHED })
+    // The first route answers each call; the next request is a new one and the server says so.
+    restore()
+    const again = routeFetch([() => json({ ...PUBLISHED, already: true })])
+    restore = again.restore
+    expect(await publishImport(jobId)).toEqual({ ok: true, ...PUBLISHED, already: true })
+    expect(again.calls).toHaveLength(1)
+  })
+
+  const refusals: [string, number, unknown, Record<string, string>, Partial<ImportRefusal>][] = [
+    ['an unknown job', 404, { error: 'not_found' }, {}, { code: 'not_found' }],
+    [
+      'a job not in review',
+      409,
+      { error: 'not_publishable', detail: 'queued' },
+      {},
+      { code: 'not_publishable', detail: 'queued' },
+    ],
+    [
+      'a publication already running',
+      409,
+      { error: 'publish_in_progress' },
+      {},
+      { code: 'publish_in_progress' },
+    ],
+    [
+      'files refused when read again',
+      422,
+      { error: 'publish_failed', detail: 'failed', cause: 'converter_output_invalid' },
+      {},
+      { code: 'publish_failed', detail: 'failed', cause: 'converter_output_invalid' },
+    ],
+    [
+      'a library that could not be written',
+      503,
+      { error: 'publish_failed', detail: 'review_ready', cause: 'internal_error' },
+      {},
+      { code: 'publish_failed', detail: 'review_ready', cause: 'internal_error' },
+    ],
+    ['no session', 401, { error: 'unauthorized' }, {}, { code: 'unauthorized' }],
+    [
+      'the rate limit',
+      429,
+      { error: 'rate_limited' },
+      { 'retry-after': '30' },
+      { code: 'rate_limited', retryAfterSeconds: 30 },
+    ],
+    ['a proxy error page', 502, '<html>bad gateway</html>', {}, { code: 'server_error' }],
+  ]
+  for (const [what, status, answer, headers, expected] of refusals)
+    test(`reads ${what} (${status})`, async () => {
+      const routed = routeFetch([
+        () =>
+          typeof answer === 'string'
+            ? new Response(answer, { status, headers })
+            : json(answer, status, headers),
+      ])
+      restore = routed.restore
+      expect(await publishImport(jobId)).toEqual({
+        ok: false,
+        status,
+        ...expected,
+      } as ImportRefusal)
+    })
+
+  test('a dropped connection is a network refusal, and the next call sends again', async () => {
+    const routed = routeFetch([
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ])
+    restore = routed.restore
+    expect(await publishImport(jobId)).toEqual({ ok: false, code: 'network', status: 0 })
+    restore()
+    const again = routeFetch([() => json({ ...PUBLISHED, already: true })])
+    restore = again.restore
+    expect(await publishImport(jobId)).toMatchObject({ ok: true, already: true })
+  })
+
+  test('finds the published item in the workspace library, or says it is not there', async () => {
+    const item = { id: 'item-1', name: 'Synthetic cube', src: 'artifact://x' }
+    const routed = routeFetch([() => json({ items: [{ id: 'other' }, item] })])
+    restore = routed.restore
+    expect(await findWorkspaceItem('item-1')).toEqual({ ok: true, item } as never)
+    expect(await findWorkspaceItem('gone')).toEqual({ ok: true, item: null })
+    expect(new URL(routed.calls[0]!.url).pathname).toBe('/api/workspace-items')
+    restore()
+    restore = routeFetch([() => json({ error: 'unauthorized' }, 401)]).restore
+    expect(await findWorkspaceItem('item-1')).toEqual({
+      ok: false,
+      code: 'unauthorized',
+      status: 401,
+    })
   })
 })
 
