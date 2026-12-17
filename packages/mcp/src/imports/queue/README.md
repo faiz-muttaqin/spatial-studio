@@ -27,7 +27,8 @@ on leaving `running` and `expires_at` where it means nothing.
   same question without extending it; the supervisor asks it again right before starting anything.
 - `markRunning(lease)`: attempt `leased → running`, fenced the same way.
 - `complete(lease, outcome)`: `running → review_ready` with the attempt's files recorded
-  (`output`, `preview`, `report`, `log`, keyed `attempts/<attempt>/<path>`), or
+  (`output`, `preview`, `report`, `log`, keyed `attempts/<attempt>/<path>`; the server's own
+  `review.json` and `previews/` among them), or
   `running → failed` with a converter-contract failure code. Either sets `expires_at` to now plus
   the retention (`finishedRetentionMs`, 24 h). Fenced.
 - `retry(jobId)`: `failed` or `review_ready` back to `queued`, while

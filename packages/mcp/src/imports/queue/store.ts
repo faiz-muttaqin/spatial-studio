@@ -181,13 +181,16 @@ export interface CancelSignal {
 }
 
 const WORKER_ID = /^[A-Za-z0-9._:-]{1,128}$/
-/** `result.json`, or a file below `output/` or `logs/`, with no empty, `.` or `..` component. */
+/**
+ * `result.json`, the server's `review.json`, or a file below `output/`, `logs/` or the server's
+ * `previews/`, with no empty, `.` or `..` component.
+ */
 export function isRecordablePath(relativePath: string): boolean {
-  if (relativePath === 'result.json') return true
+  if (relativePath === 'result.json' || relativePath === 'review.json') return true
   const parts = relativePath.split('/')
   return (
     parts.length >= 2 &&
-    (parts[0] === 'output' || parts[0] === 'logs') &&
+    (parts[0] === 'output' || parts[0] === 'logs' || parts[0] === 'previews') &&
     parts.every(
       (p) => p !== '' && p !== '.' && p !== '..' && !p.includes('\0') && !p.includes('\\'),
     )

@@ -267,15 +267,16 @@ describe('result collection (test runners; no converter runs)', () => {
       'logs/converter.log',
       'output/model.glb',
       'result.json',
+      'review.json',
     ])
-    expect(readFileSync(join(root, 'output', 'model.glb'), 'utf8')).toBe(MODEL_BYTES)
+    expect(new Uint8Array(readFileSync(join(root, 'output', 'model.glb')))).toEqual(MODEL_BYTES)
     expect(
       queue
         .listFiles(jobId)
         .filter((f) => f.attempt_id)
         .map((f) => f.role)
         .sort(),
-    ).toEqual(['log', 'output', 'report'])
+    ).toEqual(['log', 'output', 'report', 'report'])
     expect(consistencyProblems(queue, Date.now())).toEqual([])
   })
 
@@ -303,7 +304,7 @@ describe('result collection (test runners; no converter runs)', () => {
       expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: code })
       // Never an output recorded on failure, and nothing outside touched.
       expect(queue.listFiles(jobId).filter((f) => f.role === 'output')).toEqual([])
-      expect(readFileSync(outside, 'utf8')).toBe(MODEL_BYTES)
+      expect(new Uint8Array(readFileSync(outside))).toEqual(MODEL_BYTES)
       expect(consistencyProblems(queue, Date.now())).toEqual([])
     })
 

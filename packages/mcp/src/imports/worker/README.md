@@ -45,6 +45,10 @@ for its attempts.
    with no result is `converter_output_invalid`. `logs/` is walked iteratively, never through a
    link, within 8 levels, 5,000 entries, 1,000 files and `logBytes` (`resource_limit_exceeded`
    past any of them); names the queue cannot record are left out (housekeeping removes them).
+8. Review the outputs ([`../review`](../review/README.md)): every model output is admitted with
+   core's hardened GLB check, a refused one failing the attempt; each admitted model is drawn to a
+   preview by the worker's `preview` renderer, if it has one, else recorded missing; and
+   `review.json` records both. Only then can the job reach `review_ready`.
 
 Limits are the contract's process limits, at most its maxima. The supervisor enforces wall time,
 output and log bytes itself; memory, CPU, PIDs, open files and bounded scratch belong to the runner's
