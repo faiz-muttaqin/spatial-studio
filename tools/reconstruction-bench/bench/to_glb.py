@@ -199,7 +199,7 @@ def main():
     glb.write(o.out, v, n, f, labels, prov.NAMES, extras, uv=uv, jpeg=jpeg, colors=colors)
     print(json.dumps(dict(triangles_in=before, triangles=len(f), vertices=len(v), simplify_s=round(t1 - t0, 2), unwrap_s=round(t2 - t1, 2),
                           bake_s=round(t3 - t2, 2), textured_share=texture and round(1 - texture["texelsWithoutPhoto"], 3),
-                          glb_mb=round(o.out.stat().st_size / 1e6, 2), size_m=(hi - lo).round(3).tolist(), provenance=classes)))
+                          glb_mb=round(o.out.stat().st_size / 1e6, 2), size_m=[round(float(x), 3) for x in hi - lo], provenance=classes)))
 
 
 if __name__ == "__main__":

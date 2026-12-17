@@ -16,29 +16,11 @@ import numpy as np
 import torch
 
 import provenance
-from scene import Scene, resample
+from scene import Scene, fill, sensor_on_rgb
 
 REFS = Path("/lab/refs")
 if not hasattr(torch.jit, "script"):  # removed from recent PyTorch; DA3 uses it only to speed up a helper
     torch.jit.script = lambda f: f
-
-
-def sensor_on_rgb(s, f, wh, conf):
-    """Sensor depth warped to the RGB camera at size wh; 0 stays missing."""
-    k = [f["k"][0] * wh[0] / f["wh"][0], f["k"][1] * wh[1] / f["wh"][1],
-         (f["k"][2] + .5) * wh[0] / f["wh"][0] - .5, (f["k"][3] + .5) * wh[1] / f["wh"][1] - .5]
-    return resample(s.depth(f, min_conf=conf, max_depth=8.0), f["depth_k"], k, wh), k
-
-
-def fill(d):
-    """PromptDA normalises by the prompt's min and max and expects no holes: nearest valid value."""
-    hole = (d <= 0).astype(np.uint8)
-    if hole.all():
-        return None
-    _, lab = cv2.distanceTransformWithLabels(hole, cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
-    values = np.zeros(lab.max() + 1, np.float32)
-    values[lab[hole == 0]] = d[hole == 0]
-    return values[lab]
 
 
 def size_for(f, px, patch=14):

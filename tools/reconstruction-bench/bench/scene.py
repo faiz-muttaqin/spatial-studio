@@ -72,6 +72,24 @@ def resample(image, k_src, k_dst, dst_wh, interpolation=cv2.INTER_NEAREST):
     return cv2.remap(image, mx.astype(np.float32), my.astype(np.float32), interpolation, borderValue=0)
 
 
+def sensor_on_rgb(s, f, wh, conf):
+    """Sensor depth warped to the RGB camera at size wh; 0 stays missing."""
+    k = [f["k"][0] * wh[0] / f["wh"][0], f["k"][1] * wh[1] / f["wh"][1],
+         (f["k"][2] + .5) * wh[0] / f["wh"][0] - .5, (f["k"][3] + .5) * wh[1] / f["wh"][1] - .5]
+    return resample(s.depth(f, min_conf=conf, max_depth=8.0), f["depth_k"], k, wh), k
+
+
+def fill(d):
+    """PromptDA normalises by the prompt's min and max and expects no holes: nearest valid value."""
+    hole = (d <= 0).astype(np.uint8)
+    if hole.all():
+        return None
+    _, lab = cv2.distanceTransformWithLabels(hole, cv2.DIST_L2, 3, labelType=cv2.DIST_LABEL_PIXEL)
+    values = np.zeros(lab.max() + 1, np.float32)
+    values[lab[hole == 0]] = d[hole == 0]
+    return values[lab]
+
+
 def write_depth(path, metres):
     path.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(path), np.clip(np.nan_to_num(metres) * 1000.0 + 0.5, 0, 65535).astype(np.uint16))

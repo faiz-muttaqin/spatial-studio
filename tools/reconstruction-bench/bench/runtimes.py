@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 import provenance
-from scene import Scene
+from scene import Scene, fill, sensor_on_rgb
 
 a = argparse.ArgumentParser()
 a.add_argument("scene")
@@ -83,8 +83,6 @@ else:
     c = ov.Core().compile_model(path, "CPU", {"INFERENCE_NUM_THREADS": o.threads, "PERFORMANCE_HINT": "LATENCY"})
     run = lambda x, p: c([x, p])[0]  # noqa: E731
 load = time.time() - t0
-from models import fill, sensor_on_rgb  # noqa: E402
-
 scene, took = Scene(o.scene).subset(o.frames), []
 for f in scene.frames:
     x = cv2.resize(scene.rgb(f), (W, H), interpolation=cv2.INTER_AREA).astype(np.float32).transpose(2, 0, 1)[None] / 255
