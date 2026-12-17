@@ -108,13 +108,15 @@ export type MeasurementSummary = {
 }
 
 export function summarizeMeasurements(measurements: ManualMeasurements): MeasurementSummary {
+  const openings = (kind: ManualMeasurements['openings'][number]['kind']) =>
+    measurements.openings.filter((opening) => opening.kind === kind).length
   return {
-    doors: measurements.openings.filter((opening) => opening.kind === 'door').length,
+    doors: openings('door'),
     height: measurements.room.height,
     length: measurements.room.length,
     notes: measurements.notes.trim(),
     width: measurements.room.width,
-    windows: measurements.openings.filter((opening) => opening.kind === 'window').length,
+    windows: openings('window'),
   }
 }
 

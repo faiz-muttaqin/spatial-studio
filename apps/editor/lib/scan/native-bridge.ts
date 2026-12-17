@@ -1,4 +1,4 @@
-import { NativeCapabilitiesSchema, Sha256HexSchema } from '@pascal-app/core/capture'
+import { NativeCapabilitiesSchema, randomId, Sha256HexSchema } from '@pascal-app/core/capture'
 import { z } from 'zod'
 
 /**
@@ -196,7 +196,7 @@ export function createNativeBridgeClient(
   options: { timeoutMs?: number; newId?: () => string } = {},
 ): NativeBridgeClient {
   const defaultTimeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-  const newId = options.newId ?? (() => crypto.randomUUID())
+  const newId = options.newId ?? (() => randomId())
   const pending = new Map<string, Pending>()
   const listeners = new Set<{ event: BridgeEventName | '*'; listener: (e: BridgeEvent) => void }>()
   let disposed = false

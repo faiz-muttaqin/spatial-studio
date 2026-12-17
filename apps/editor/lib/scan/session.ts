@@ -1,6 +1,8 @@
+import { randomId } from '@pascal-app/core/capture'
+
 /** A capture session id: unique, opaque, safe in URLs and file names. */
 export function newCaptureSessionId(): string {
-  return `capture_${crypto.randomUUID().replaceAll('-', '')}`
+  return `capture_${randomId(32)}`
 }
 
 /**

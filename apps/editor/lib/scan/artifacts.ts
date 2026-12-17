@@ -1,4 +1,4 @@
-import { CAPTURE_MAX_ARTIFACT_BYTES } from '@pascal-app/core/capture'
+import { CAPTURE_MAX_ARTIFACT_BYTES, sha256Hex } from '@pascal-app/core/capture'
 
 /** One content-addressed artifact, ready for `PUT /api/artifacts/{sha256}`. */
 export type PreparedArtifact = {
@@ -9,7 +9,7 @@ export type PreparedArtifact = {
 }
 
 export class ArtifactError extends Error {
-  readonly code: 'insecure_context' | 'too_large' | 'upload_failed' | 'rate_limited'
+  readonly code: 'too_large' | 'upload_failed' | 'rate_limited'
   readonly status?: number
 
   constructor(code: ArtifactError['code'], message: string, status?: number) {
@@ -24,13 +24,7 @@ export function artifactUri(sha256: string): string {
   return `/api/artifacts/${sha256}`
 }
 
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const subtle = globalThis.crypto?.subtle
-  // WebCrypto only exists in a secure context (HTTPS or localhost).
-  if (!subtle) throw new ArtifactError('insecure_context', 'SHA-256 needs a secure context.')
-  const digest = await subtle.digest('SHA-256', bytes as BufferSource)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
+export { sha256Hex }
 
 export async function prepareArtifact(
   data: Blob | Uint8Array | string,

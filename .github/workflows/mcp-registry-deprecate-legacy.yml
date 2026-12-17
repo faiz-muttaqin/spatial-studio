@@ -25,6 +25,7 @@ jobs:
       id-token: write
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Install MCP Registry publisher
         run: |

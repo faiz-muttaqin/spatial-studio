@@ -2,6 +2,7 @@ import {
   CAPTURE_MAX_SPLAT_ARTIFACT_BYTES,
   describeSplatPly,
   SplatPlyError,
+  sha256Hex,
   withGaussianSplatStream,
 } from '@pascal-app/core/capture'
 
@@ -10,7 +11,6 @@ export type SplatAttachErrorCode =
   | 'invalid_file'
   | 'manifest_unreadable'
   | 'upload_failed'
-  | 'insecure_context'
 
 export class SplatAttachError extends Error {
   readonly code: SplatAttachErrorCode
@@ -30,13 +30,6 @@ export type SplatAttachResult = {
 }
 
 const ARTIFACT_PATH = /^\/api\/artifacts\/[0-9a-f]{64}$/
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const subtle = globalThis.crypto?.subtle
-  if (!subtle) throw new SplatAttachError('insecure_context', 'SHA-256 needs a secure context.')
-  const digest = await subtle.digest('SHA-256', bytes as BufferSource)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
 
 /**
  * Stores a trained splat PLY as an artifact and writes a new manifest that carries it as the

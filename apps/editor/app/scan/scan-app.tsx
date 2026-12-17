@@ -4,6 +4,7 @@ import {
   type BrowserCapabilities,
   CAPTURE_MAX_KEYFRAMES,
   type DeviceCapabilities,
+  randomId,
 } from '@pascal-app/core/capture'
 import { usePascalI18n } from '@pascal-app/core/i18n'
 import { CheckCircle2, ExternalLink, RotateCcw } from 'lucide-react'
@@ -185,7 +186,7 @@ export function ScanApp({ appVersion }: { appVersion: string }) {
         const { blob, width, height } = await downscaleToJpeg(file)
         const artifact = await prepareArtifact(blob, 'image/jpeg')
         const item: PhotoItem = {
-          id: crypto.randomUUID(),
+          id: randomId(),
           previewUrl: URL.createObjectURL(blob),
           width,
           height,
