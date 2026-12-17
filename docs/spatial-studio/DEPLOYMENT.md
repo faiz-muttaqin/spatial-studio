@@ -235,8 +235,8 @@ It is Node 22 on Debian trixie-slim (both base images pinned by digest), the wor
 three converters: Blender 5.0.1 from the official release (pinned by SHA-256) with its adapter for
 `.blend` files, acadrust with its adapter for `.dwg` and `.dxf`, and Open3D TSDF fusion for capture
 bundles (`.scanbundle`, below). It
-is linux/amd64 only, because Blender publishes no other Linux build, and about 1.6 GB unpacked (Blender
-is 1.2 GB of it; about 700 MB compressed). It runs as
+is linux/amd64 only, because Blender publishes no other Linux build, and about 2.0 GB unpacked (Blender
+is 1.2 GB of it and the reconstruction packages 378 MB; measured 2026-12-17 in OrbStack). It runs as
 1000:1000, has no package manager, and its `node` is execute-only so that PID 1 cannot be traced by a
 converter of the same uid. The Debian libraries Blender links against come from the distribution at
 build time, unpinned beyond the base image.

@@ -93,12 +93,13 @@ LABEL org.opencontainers.image.title="Spatial Studio import worker" \
 # so node must be exec'd by a process of the worker's own uid: hence the shell in the entrypoint.
 #
 # Blender's own shared libraries are in its release; these are the system ones it links against
-# (found with ldd), with no recommended extras. Python 3.13 and libgomp run the reconstruction
-# route; Open3D's wheel links libGL and libX11, which Blender needs too.
+# (found with ldd), with no recommended extras. Python 3.13 runs the reconstruction route; Open3D's
+# library also links libEGL, libidn2 and libusb (found with ldd) and libGL and libX11, as Blender
+# does, and uses libgomp.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 \
-      python3 libgomp1 \
+      python3 libegl1 libgomp1 libidn2-0 libusb-1.0-0 \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
