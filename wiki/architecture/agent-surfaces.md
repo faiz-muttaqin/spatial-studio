@@ -79,7 +79,7 @@ Hosted service tools have public contracts in `core/agent-tools` and a shared re
 - **Loop control** — step caps, progress ledgers, prompt injection. The chat owns its loop; MCP clients own theirs.
 - **Session and file operations** of the MCP (scenes, units, templates, export) have no chat counterpart unless the chat needs them.
 - **UI-bound chat tools** (current selection, clarification questions) get an MCP counterpart only when external agents need the same information.
-- **Model import** (`create_import_job`, `get_import_job`, `cancel_import_job`, `reissue_import_upload`, `publish_import_job`) is MCP-only: the data plane is HTTP, and the chat cannot send a file's bytes. See [Model import capability parity](#model-import-capability-parity).
+- **Model import** (`create_import_job`, `get_import_job`, `cancel_import_job`, `reissue_import_upload`, `publish_import_job`) is MCP-only: the data plane is HTTP, and the chat cannot send a file's bytes. **Scan reconstruction** (`reconstruct_scan`, `attach_scan_reconstruction`) is MCP-only for the same reason: it drives the same import store and queue. See [Model import capability parity](#model-import-capability-parity).
 
 ## Tells that parity is broken
 
@@ -116,6 +116,8 @@ The import tools are MCP-only. They are not scene capabilities: they drive the e
 | `cancel_import_job` | None: MCP-only | `ImportUploadStore.cancelImportJob`, as `DELETE /api/imports/<job>` | Destructive; from `uploading` or `validating` only | None |
 | `reissue_import_upload` | None: MCP-only | `ImportUploadStore.reissueUpload`, as `POST /api/imports/<job>/uploads` | Destructive; revokes the file's earlier capabilities | None |
 | `publish_import_job` | None: MCP-only | `publishImportJob`, as `POST /api/imports/<job>/publish` | Additive and idempotent: lists a `review_ready` job's model in the workspace library once, answers a published job's item again | None: the chat has the library already and imports nothing |
+| `reconstruct_scan` | None: MCP-only (`packages/mcp/src/tools/scan-reconstruction.ts`) | `packCaptureBundle` (core), then `ImportUploadStore.createImportJob` and `receiveUpload` in process | Registered when the host passes `imports` and `captureArtifacts`; additive: queues a job, changes no scene | None: the chat has no import store |
+| `attach_scan_reconstruction` | None: MCP-only | `updateNode` on the scan's `url` | Destructive and idempotent: replaces the scan's model layer with a published reconstruction of its own capture | None |
 
 The `pascal-3d` skill describes the workflow ([tool workflows](../../skills/pascal-3d/references/tool-workflows.md)); the details, including where the upload address comes from, are in the [MCP README](../../packages/mcp/README.md#model-import-uploads-create_import_job).
 

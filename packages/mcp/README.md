@@ -231,6 +231,32 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`
 }
 ```
 
+### Scan reconstruction (`reconstruct_scan`)
+
+`reconstruct_scan` and `attach_scan_reconstruction` (described here, not in the tool table below)
+are registered when the host passes both the import store and the capture artifact store, as
+`pascal-mcp` does. A scan's stored capture becomes a textured GLB through the model import pipeline
+([RECONSTRUCTION.md](../../docs/spatial-studio/RECONSTRUCTION.md)):
+
+- `reconstruct_scan` packs the scan's capture from the artifact store into one `.scanbundle` (the
+  tracked, posed keyframes with depth, as many as fit the 16 MiB job limit, evenly along the scan),
+  declares a job with the `balanced` profile and hands the bundle to the upload store in this
+  process, through the same staging, checks and handoff as an uploaded file. The capability never
+  leaves the process and nothing leaves the server. It returns the job (`queued`) and what was packed:
+  keyframes packed, usable and listed, left out for size, skipped by reason. An optional
+  `depthRangeFactor` (0.8 to 1.2) is a device's measured range bias.
+- The import worker fuses the bundle (route `open3d-tsdf`) where the deployment's worker image has
+  that route. Follow it, review it and publish it with `get_import_job` and `publish_import_job`, as
+  any import; every reconstruction is `review_required`.
+- `attach_scan_reconstruction` sets the scan node's `url` to the published model, so it draws as the
+  scan's model layer in the scan's own transform, aligned with the capture. It refuses a job that is
+  not published, a model that is not a reconstruction, and a reconstruction of another capture (the
+  GLB's scene extras name the capture manifest it was made from). A model the scan had is replaced
+  and named in `replaced`; undo restores it.
+
+Like the scan tools, the reconstruction itself is an estimate: it creates no walls, and rebuilding
+the editable scene against it is the agent's work with the person.
+
 ### Claude Code
 
 Via the CLI:
