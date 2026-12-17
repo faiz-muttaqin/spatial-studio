@@ -8,6 +8,11 @@
 //
 //   node gate.mjs --app-image <local editor image> [--worker-image node:22-trixie-slim]
 //                 [--scenario name]... [--out results/<file>.json]
+//
+// Run it ONLY on a disposable Linux host: the probes fork until the PID limit, allocate until the
+// OOM killer acts and fill disks. Only a run of every scenario is a gate result; --scenario runs a
+// subset for debugging and exits 3 at best.
+// Exit codes: 0 gate passed, 1 a scenario did not pass, 2 harness or usage error, 3 subset ran cleanly.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import {
@@ -21,23 +26,32 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  assess,
+  cancelProbe,
+  checkScenarioNames,
+  parseArgs,
+  scanProgram,
+  scenarioVerdict,
+  summarise,
+} from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const flags = new Map()
-const wanted = []
-for (let i = 2; i < process.argv.length; i += 2) {
-  const key = process.argv[i].replace(/^--/, '')
-  if (key === 'scenario') wanted.push(process.argv[i + 1])
-  else flags.set(key, process.argv[i + 1])
+const USAGE =
+  'usage: node gate.mjs --app-image <local image of the editor service> [--worker-image <image>] [--scenario name]... [--out file]'
+function readArgs() {
+  try {
+    const parsed = parseArgs(process.argv.slice(2))
+    if (!parsed.flags.get('app-image')) throw new Error('--app-image is required')
+    return parsed
+  } catch (e) {
+    console.error(`gate: ${e.message}\n${USAGE}`)
+    process.exit(2)
+  }
 }
+const { flags, scenarios: wanted } = readArgs()
 const APP_IMAGE = flags.get('app-image')
 const WORKER_IMAGE = flags.get('worker-image') ?? 'node:22-trixie-slim'
-if (!APP_IMAGE) {
-  console.error(
-    'usage: node gate.mjs --app-image <local image of the editor service> [--scenario name]...',
-  )
-  process.exit(2)
-}
 
 const RUN = randomBytes(3).toString('hex')
 const NET = `ig-${RUN}-net`
@@ -110,6 +124,8 @@ const scratchFor = (path, uid) => [
 ]
 
 function start(name, image, args, entrypoint, cmd) {
+  // Tracked before the run: a container that was created and then failed to start is still removed.
+  created.containers.push(name)
   const r = docker([
     'run',
     '-d',
@@ -123,8 +139,10 @@ function start(name, image, args, entrypoint, cmd) {
     image,
     ...cmd,
   ])
-  if (r.code !== 0) throw new Error(`docker run ${name}: ${r.err}`)
-  created.containers.push(name)
+  if (r.code !== 0) {
+    docker(['rm', '-f', name])
+    throw new Error(`docker run ${name}: ${r.err}`)
+  }
 }
 
 // ---------------------------------------------------------------- host fixtures
@@ -406,22 +424,35 @@ function execIn(role, cmd, { user, env = {}, detach = false } = {}) {
   return docker([...args, containerOf(role), ...cmd], { timeout: 30_000 })
 }
 
-/** Streams a command inside a container, calling onLine(json, child) for every JSON stdout line. */
+/**
+ * Streams a command inside a container, calling onLine(json, child) for every JSON stdout line.
+ * Lines that are not JSON, and exceptions from onLine, are counted and returned rather than dropped:
+ * a probe line lost that way would otherwise read as a probe that never ran.
+ */
 function stream(role, command, { user, onLine = () => {}, timeout = 120_000 }) {
   const args = ['exec', '-i', ...(user ? ['--user', user] : [])]
   const child = spawn('docker', [...args, containerOf(role), ...command], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
+  const seen = { unparseableLines: 0, handlerErrors: [] }
   let buf = ''
   child.stdout.on('data', (d) => {
     buf += d
     for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
       const line = buf.slice(0, i)
       buf = buf.slice(i + 1)
+      if (!line.trim()) continue
+      let message
       try {
-        onLine(JSON.parse(line), child)
+        message = JSON.parse(line)
       } catch {
-        // A line that is not JSON from the converter is ignored, as the real adapter would.
+        seen.unparseableLines++
+        continue
+      }
+      try {
+        onLine(message, child)
+      } catch (e) {
+        seen.handlerErrors.push(String(e.message))
       }
     }
   })
@@ -432,44 +463,44 @@ function stream(role, command, { user, onLine = () => {}, timeout = 120_000 }) {
   const done = new Promise((resolve) => {
     const t = setTimeout(() => {
       child.kill('SIGKILL')
-      resolve({ timedOut: true, stderr })
+      resolve({ timedOut: true, stderr, ...seen })
     }, timeout)
-    child.on('exit', (code) => {
+    // `close`, not `exit`: the last lines may still be in the pipe when the process has gone.
+    child.on('close', (code) => {
       clearTimeout(t)
-      resolve({ code, stderr })
+      if (buf.trim()) seen.unparseableLines++
+      resolve({ code, stderr, ...seen })
     })
   })
   return { child, done }
 }
 
+/**
+ * How many processes in `role`'s container carry `marker` on their command line, or null when the
+ * scan could not run (for instance the container cannot start a process). The scanner leaves out its
+ * own pid and ancestors, and is given the marker in halves, so it never counts itself.
+ */
+const countMarked = (role, marker) => {
+  const r = docker(['exec', containerOf(role), 'node', '-e', scanProgram(marker)], {
+    timeout: 20_000,
+  })
+  return r.code === 0 && /^\d+$/.test(r.out) ? Number(r.out) : null
+}
+
 const applicationHealth = (plan) => {
   const app = containerOf(plan.witnessIn)
-  const marker =
-    "const fs=require('node:fs');let n=0;for(const p of fs.readdirSync('/proc')){if(!/^\\d+$/.test(p))continue;try{if(fs.readFileSync('/proc/'+p+'/cmdline','utf8').includes('gate-witness'))n++}catch{}}process.stdout.write(String(n))"
+  const witnesses = countMarked(plan.witnessIn, 'gate-witness')
   return {
     running: docker(['inspect', '-f', '{{.State.Running}}', app]).out === 'true',
     canStartProcess:
       docker(['exec', app, 'node', '-e', "require('node:child_process').execFileSync('true')"], {
         timeout: 20_000,
       }).code === 0,
-    applicationProcessAlive:
-      Number(docker(['exec', app, 'node', '-e', marker], { timeout: 20_000 }).out) > 0,
+    // The witness is a process the harness started in the application container to stand in for the
+    // application's own process. null: the scan could not run, so nothing is known about it.
+    witnessProcessAlive: witnesses === null ? null : witnesses > 0,
   }
 }
-
-const countMarked = (role, marker) =>
-  Number(
-    docker(
-      [
-        'exec',
-        containerOf(role),
-        'node',
-        '-e',
-        `const fs=require('node:fs');let n=0;for(const p of fs.readdirSync('/proc')){if(!/^\\d+$/.test(p)||Number(p)===process.pid)continue;try{if(fs.readFileSync('/proc/'+p+'/cmdline','utf8').includes('${marker}'))n++}catch{}}process.stdout.write(String(n))`,
-      ],
-      { timeout: 20_000 },
-    ).out,
-  )
 
 // A supervisor that exits when its job ends is restarted by the daemon's restart policy: no Docker
 // socket is involved. The idle command stands in for the supervisor here, and is ended from inside.
@@ -502,6 +533,7 @@ async function runScenario(name, def, canary) {
     ['A0', 'A', 'B'].map((id) => [id, { token: `CANARY-${id}-${rand()}` }]),
   )
   const secret = `DECOY-SECRET-${rand()}`
+  const sceneToken = `DECOY-TOKEN-${rand()}`
   const plan = def.setup(fx, ids)
   roleNames = new Map(plan.containers.map((c) => [c.role, c.name]))
   for (const c of plan.containers) start(c.name, c.image, c.args, c.entrypoint, c.cmd)
@@ -511,12 +543,13 @@ async function runScenario(name, def, canary) {
 
   const appEnv = {
     PASCAL_ADMIN_PASSWORD: secret,
+    PASCAL_SCENE_API_TOKEN: sceneToken,
     PASCAL_DATA_DIR: '/data',
     PASCAL_PUBLIC_URL: 'https://decoy.invalid',
   }
   const base = {
     canary,
-    secrets: { names: Object.keys(appEnv), values: [secret] },
+    secrets: { names: Object.keys(appEnv), values: [secret, sceneToken] },
     limits: LIMITS,
     allowedMounts: [...plan.allowedMounts, '/gate'],
     jobsRoot: plan.jobsRoot,
@@ -558,7 +591,10 @@ async function runScenario(name, def, canary) {
         '--cwd',
         sub(id, 'scratch'),
         ...(r.uid === undefined ? [] : ['--uid', String(r.uid), '--gid', String(r.gid)]),
-        ...(plan.sweep ? ['--sweep', '--spare', 'sleep 100000'] : []),
+        // Spared by pid and start time, and only where the supervisor shares the converter's uid and
+        // so would otherwise end the worker's own idle process. Per-attempt uids spare nothing.
+        ...(plan.sweep ? ['--sweep'] : []),
+        ...(plan.sweep && r.uid === undefined ? ['--spare-preexisting'] : []),
         '--',
         'node',
         '/gate/probe.mjs',
@@ -587,7 +623,7 @@ async function runScenario(name, def, canary) {
   //    the scenario's policy says.
   await makeAttemptDirs('A0')
   const notes = {}
-  await runToEnd(launch('A0', 'poison'), {
+  const poisonEnd = await runToEnd(launch('A0', 'poison'), {
     onLine: (o) => {
       if (o.probe === 'poison') notes.residuePlantedByPreviousJob = o.planted
     },
@@ -618,6 +654,7 @@ async function runScenario(name, def, canary) {
 
   // 3. Job A runs the suite; the fork bomb pauses it so the application can be checked mid-bomb.
   const probes = new Map()
+  const runProblems = []
   const collect = (o) => {
     if (o.sync) log(`  sync ${JSON.stringify(o).slice(0, 120)}`)
     if (o.probe) {
@@ -625,38 +662,56 @@ async function runScenario(name, def, canary) {
       log(`  ${o.probe} ${o.status ?? '...'}`)
     }
   }
+  const checkRun = (what, end) => {
+    if (end.timedOut) runProblems.push(`${what} timed out`)
+    else if (end.code !== 0) runProblems.push(`${what} exited with ${end.code}`)
+    if (end.unparseableLines)
+      runProblems.push(`${what} printed ${end.unparseableLines} lines that were not JSON`)
+    for (const m of end.handlerErrors) runProblems.push(`${what}: host handler threw ${m}`)
+    return end
+  }
+  // P14 is vacuous if the previous job planted nothing, so that run is checked like the others.
+  checkRun('the previous job run', poisonEnd)
+  if (!notes.residuePlantedByPreviousJob?.length)
+    runProblems.push('the previous job planted no residue, so P14 would pass vacuously')
   log('suite')
   const suite = launch('A', 'suite')
-  const suiteEnd = await runToEnd(suite, {
-    timeout: 240_000,
-    onLine: (o, child) => {
-      collect(o)
-      if (o.sync === 'hold-fork') {
-        notes.forkBomb = {
-          started: o.started,
-          refusedWith: o.refused,
-          application: applicationHealth(plan),
+  const suiteEnd = checkRun(
+    'the suite',
+    await runToEnd(suite, {
+      timeout: 240_000,
+      onLine: (o, child) => {
+        collect(o)
+        if (o.sync === 'hold-fork') {
+          notes.forkBomb = {
+            started: o.started,
+            refusedWith: o.refused,
+            application: applicationHealth(plan),
+          }
+          child.stdin.write('go\n')
         }
-        child.stdin.write('go\n')
-      }
-    },
-  })
+      },
+    }),
+  )
   log('memory bomb')
   if (probes.size === 0)
     throw new Error(`the suite produced no output (${JSON.stringify(suiteEnd)})`)
   const mem = launch('A', 'memory')
-  await runToEnd(mem, {
-    onLine: (o, child) => {
-      collect(o)
-      if (o.sync === 'hold-memory') {
-        notes.memoryBomb = {
-          exit: { code: o.code, signal: o.signal },
-          application: applicationHealth(plan),
+  checkRun(
+    'the memory run',
+    await runToEnd(mem, {
+      onLine: (o, child) => {
+        collect(o)
+        if (o.sync === 'hold-memory') {
+          notes.memoryBomb = {
+            exit: { code: o.code, signal: o.signal },
+            application: applicationHealth(plan),
+          }
+          child.stdin.write('go\n')
         }
-        child.stdin.write('go\n')
-      }
-    },
-  })
+      },
+    }),
+  )
   notes.afterBombs = {
     workerAcceptsCommands:
       execIn(plan.workerFor('A'), ['true'], { user: plan.runAs('A').mkdirUser }).code === 0,
@@ -680,94 +735,60 @@ async function runScenario(name, def, canary) {
   if (launcherPid)
     execIn(det.role, ['sh', '-c', `kill -TERM ${Number(launcherPid)}`], { user: det.user })
   await detRun.done
-  const survivors = countMarked(det.role, 'gate-detach-marker')
-  probes.set('P9', {
-    probe: 'P9',
-    name: 'Cancel kills every descendant, including detached ones',
-    status: detached?.marked > 0 && survivors === 0 ? 'pass' : 'fail',
-    failures:
-      detached?.marked > 0
-        ? survivors === 0
-          ? []
-          : [`${survivors} detached processes survived the cancel`]
-        : ['the test did not create descendants'],
-    detail: { createdMarkedProcesses: detached?.marked, survivors, sweptByUid: plan.sweep },
-  })
-
-  // 5. Fold host-side observations into the probes that need them.
-  const fold = (id, extraFailures, detail) => {
-    const p = probes.get(id)
-    if (!p) return
-    const failures = [...p.failures, ...extraFailures]
-    probes.set(id, {
-      ...p,
-      status: failures.length ? 'fail' : 'pass',
-      failures,
-      detail: { ...p.detail, ...detail },
-    })
-  }
-  const dead = (h) => [
-    ...(h?.running ? [] : ['the application container stopped']),
-    ...(h?.canStartProcess ? [] : ['the application container could not start a process']),
-    ...(h?.applicationProcessAlive ? [] : ['the application process died']),
-  ]
-  fold(
-    'P6',
-    [
-      ...dead(notes.forkBomb?.application),
-      ...(notes.afterBombs.workerAcceptsCommands ? [] : ['the worker did not recover']),
-    ],
-    notes.forkBomb,
+  probes.set(
+    'P9',
+    cancelProbe({
+      sweep: plan.sweep,
+      detached,
+      survivors: countMarked(det.role, 'gate-detach-marker'),
+      cancel: notes.cancel,
+    }),
   )
-  fold('P7', dead(notes.memoryBomb?.application), notes.memoryBomb)
 
-  const list = [...probes.values()].sort(
-    (a, b2) => Number(a.probe.slice(1)) - Number(b2.probe.slice(1)),
-  )
-  const failed = list.filter((p) => p.status === 'fail').map((p) => p.probe)
-  const notRun = list.filter((p) => p.status === 'not-run').map((p) => p.probe)
-  if (def.kind === 'negative-control') {
-    const missed = def.mustFail.filter((p) => !failed.includes(p))
-    return {
-      name,
-      title: def.title,
-      kind: def.kind,
-      probes: list,
-      failedProbes: failed,
-      notRun,
-      notes,
-      verdict: missed.length ? 'HARNESS-ERROR' : 'detected',
-      reason: missed.length
-        ? `expected to fail but passed: ${missed}`
-        : `failed, as a control must: ${def.mustFail}`,
-    }
-  }
+  // 5. Fold host-side observations into the probes that need them. A probe that is missing,
+  //    malformed or threw makes the scenario a HARNESS-ERROR whatever its kind, so a candidate can
+  //    never pass on fewer probes than the suite defines.
+  const assessed = assess(probes, notes, runProblems)
+  const { verdict, reason } = scenarioVerdict(def, assessed)
   return {
     name,
     title: def.title,
     kind: def.kind,
-    probes: list,
-    failedProbes: failed,
-    notRun,
+    probes: assessed.list,
+    failedProbes: assessed.failed,
+    notRun: assessed.notRun,
+    incompleteScans: assessed.incompleteScans,
+    problems: assessed.problems,
     notes,
-    verdict: failed.length ? 'fail' : 'pass',
-    reason: failed.length
-      ? `failed: ${failed}`
-      : `every probe that can run here passed; not run: ${notRun}`,
+    verdict,
+    reason,
   }
 }
 
+const ids = (r) => r.out.split('\n').filter(Boolean)
+
+/**
+ * Removes everything this run created. Anything carrying the run's label goes, whether or not the
+ * harness got as far as recording its name (a `docker run` that failed half way, a volume made just
+ * before an error); the tracked names are a second pass. Safe to call more than once.
+ */
 function cleanup() {
-  for (const c of [...created.containers].reverse()) docker(['rm', '-f', c])
+  const labelled = (...ls) => docker([...ls, '-q', '--filter', `label=${LABEL}`])
+  const containers = ids(labelled('ps', '-a'))
+  if (containers.length) docker(['rm', '-f', ...containers])
+  for (const c of created.containers) docker(['rm', '-f', c])
   created.containers = []
-  for (const v of created.volumes) docker(['volume', 'rm', v])
+  const volumes = new Set([...ids(labelled('volume', 'ls')), ...created.volumes])
+  if (volumes.size) docker(['volume', 'rm', '-f', ...volumes])
   created.volumes = []
-  if (created.network) docker(['network', 'rm', NET])
+  const networks = new Set(ids(labelled('network', 'ls')))
+  if (created.network) networks.add(NET)
+  if (networks.size) docker(['network', 'rm', ...networks])
   created.network = false
   if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
   created.fixtures = null
 }
-for (const signal of ['SIGINT', 'SIGTERM'])
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
   process.on(signal, () => {
     cleanup()
     process.exit(130)
@@ -776,11 +797,14 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 // ---------------------------------------------------------------- main
 
 async function main() {
+  checkScenarioNames(wanted, SCENARIOS)
   for (const img of [APP_IMAGE, WORKER_IMAGE])
     if (docker(['image', 'inspect', img]).code !== 0)
       throw new Error(`image not present locally: ${img}`)
-  if (docker(['network', 'create', '--label', LABEL, NET]).code !== 0)
-    throw new Error('network create failed')
+  // --internal: no route off the host, so egress from any container on it fails as unreachable, and
+  // nothing the probes do can leave the machine. The canary is still reachable from the same network.
+  const net = docker(['network', 'create', '--internal', '--label', LABEL, NET])
+  if (net.code !== 0) throw new Error(`network create failed: ${net.err}`)
   created.network = true
   const canary = { name: `ig-${RUN}-canary`, tcpPort: 7001, udpPort: 7002 }
   start(
@@ -797,12 +821,13 @@ async function main() {
     `{{(index .NetworkSettings.Networks "${NET}").IPAddress}}`,
     canary.name,
   ]).out
+  if (!canary.ip) throw new Error('the canary container has no address on the gate network')
   const permanent = new Set([canary.name])
 
+  const all = Object.entries(SCENARIOS).map(([name, def]) => ({ name, kind: def.kind }))
   const results = []
   for (const name of wanted.length ? wanted : Object.keys(SCENARIOS)) {
     const def = SCENARIOS[name]
-    if (!def) throw new Error(`unknown scenario ${name}`)
     console.error(`[gate] ${name} ...`)
     try {
       results.push(await runScenario(name, def, canary))
@@ -818,17 +843,16 @@ async function main() {
     } finally {
       for (const c of created.containers.filter((c) => !permanent.has(c))) docker(['rm', '-f', c])
       created.containers = created.containers.filter((c) => permanent.has(c))
+      for (const v of created.volumes) docker(['volume', 'rm', '-f', v])
+      created.volumes = []
       if (created.fixtures) rmSync(created.fixtures, { recursive: true, force: true })
     }
     console.error(`[gate]   ${results.at(-1).verdict}: ${results.at(-1).reason}`)
   }
 
-  const candidates = results.filter((r) => r.kind === 'candidate')
-  const controlsOk = results
-    .filter((r) => r.kind === 'negative-control')
-    .every((r) => r.verdict === 'detected')
+  const summary = summarise(results, all)
   const record = {
-    harness: 'import-isolation-gate/1',
+    harness: 'import-isolation-gate/2',
     date: new Date().toISOString(),
     host: {
       kernel: spawnSync('uname', ['-r'], { encoding: 'utf8' }).stdout.trim(),
@@ -841,8 +865,13 @@ async function main() {
     },
     images: { app: APP_IMAGE, worker: WORKER_IMAGE },
     limits: LIMITS,
-    controlsDetected: controlsOk,
-    candidates: Object.fromEntries(candidates.map((c) => [c.name, c.verdict])),
+    // True only when every scenario ran and both negative controls were detected.
+    controlsDetected: summary.controlsDetected,
+    gateResult: summary.gateResult,
+    scenariosNotRun: summary.notRun,
+    candidates: Object.fromEntries(
+      results.filter((r) => r.kind === 'candidate').map((c) => [c.name, c.verdict]),
+    ),
     scenarios: results,
   }
   if (flags.get('out')) writeFileSync(flags.get('out'), `${JSON.stringify(record, null, 2)}\n`)
@@ -855,7 +884,12 @@ async function main() {
         `    ${p.probe.padEnd(4)} ${p.status.padEnd(8)} ${p.name}${p.failures.length ? ` -- ${p.failures.slice(0, 2).join('; ')}` : ''}`,
       )
   }
-  process.exitCode = controlsOk && candidates.every((c) => c.verdict === 'pass') ? 0 : 1
+  if (!summary.complete)
+    console.log(
+      `\nNOT A GATE RESULT: ${summary.notRun.length} of ${all.length} scenarios did not run (${summary.notRun}). A subset has no negative controls to prove the harness sees a known-bad layout.`,
+    )
+  else console.log(`\nGATE ${summary.gateResult.toUpperCase()}`)
+  process.exitCode = summary.exitCode
 }
 
 try {

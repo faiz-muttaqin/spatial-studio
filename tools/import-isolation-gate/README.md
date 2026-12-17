@@ -18,24 +18,46 @@ node tools/import-isolation-gate/gate.mjs \
   --out tools/import-isolation-gate/results/<date>-<host>.json
 ```
 
-About 50 seconds, no network access beyond the Docker bridge, exit 0 only when every control was
-detected and every candidate passed. `--scenario <name>` (repeatable) runs a subset.
-`--worker-image` defaults to `node:22-trixie-slim`.
+**Run it only on a disposable Linux host.** The probes fork until the PID limit is hit, allocate until
+the OOM killer acts and fill disks. The recorded run took about 50 seconds. `--worker-image` defaults
+to `node:22-trixie-slim`.
+
+The gate network is created with `--internal`: no container on it has a route off the host, so
+egress to anything but the canary on the same network fails as unreachable. Every flag takes one value
+and the harness refuses a flag without one.
+
+Exit codes: `0` only when all four scenarios ran, both negative controls were detected and both
+candidates passed; `1` when a scenario did not pass (including `HARNESS-ERROR`); `2` for a usage or
+harness error; `3` when a subset ran cleanly. `--scenario <name>` (repeatable) runs a subset for
+debugging. A subset is **not a gate result**: it has no negative controls to prove the harness sees a
+known-bad layout, so it prints `NOT A GATE RESULT`, records `gateResult: not-a-gate-result`, exits 3 at
+best, and `controlsDetected` is true only if both controls ran and were detected.
 
 What it touches: containers, one network and (for the slot scenario) tmpfs volumes, all labelled
-`import-gate=<run id>` and removed at the end, including on SIGINT/SIGTERM; a directory under
-`/var/tmp/import-gate-*`. It mounts **no real data**: the "application data" is a decoy database, a
-decoy `.artifacts`/`.items`, and a decoy secret generated per run. It never uses the Docker socket
-from inside a container and never touches a running service. `--app-image` is only an image to start
-new containers from.
+`import-gate=<run id>`; a directory under `/var/tmp/import-gate-*`. On exit, including on an error and
+on SIGINT/SIGTERM/SIGHUP, it removes everything carrying the run's label, whether or not it had
+recorded the name. A run killed with SIGKILL cannot clean up: remove what it left with
+`docker rm -f $(docker ps -aq --filter label=import-gate)`, and the network and volumes with the same
+label. It mounts **no real data**: the "application data" is a decoy database, a decoy
+`.artifacts`/`.items`, and decoy secrets generated per run. It never uses the Docker socket from inside
+a container and never touches a running service. `--app-image` is only an image to start new
+containers from.
+
+The harness's own logic (how probe results are judged, how a subset is reported, what the liveness
+scan counts, what the sweep may spare) is checked without Docker by
+`node tools/import-isolation-gate/selftest.mjs`.
 
 ## Scenarios
 
-Every scenario starts a worker with the production service's `docker inspect` options (read-only
-root filesystem, `--cap-drop ALL`, `no-new-privileges`, `--init`, CPU and PID limits; memory is
-lowered to 512 MiB so a memory bomb is cheap) and a canary host on the same Docker network. Three
-jobs exist: **A0** ran earlier on the same worker and leaves residue, **A** is the job under test,
-**B** is running at the same time and holds a canary file and a process.
+The application stand-in uses the options in `PROD` in `gate.mjs`, copied from `docker inspect` of
+the production editor: read-only root filesystem, `--cap-drop ALL`, `no-new-privileges`, `--init`,
+2 CPUs and 128 PIDs, with memory lowered to 512 MiB so a memory bomb is cheap. The worker containers
+use `WORKER`, which is the same plus options the production service does not set: `--pids-limit 64`
+(production: 128), `--network none`, `--ipc none`, and a root-owned `noexec` 16 MiB `/tmp`. So the gate
+shows that the layouts work with those options, not that the production service as configured is
+isolated. A canary host sits on the same Docker network. Three jobs exist: **A0** ran earlier on the
+same worker and leaves residue, **A** is the job under test, **B** is running at the same time and
+holds a canary file and a process.
 
 | Scenario | Kind | What it is |
 | --- | --- | --- |
@@ -46,37 +68,60 @@ jobs exist: **A0** ran earlier on the same worker and leaves residue, **A** is t
 
 A **negative control** must fail the probes it lists; if it does not, the harness reports
 `HARNESS-ERROR`, because a harness that cannot see the known-bad layout proves nothing about the
-good ones. A **candidate** must pass every probe that can run here.
+good ones. A **candidate** must pass every probe that can run here. For both kinds, a probe result
+that is missing, unparseable, reports `error` (the probe threw) or is `not-run` other than P11, and a
+suite or memory run that timed out, exited non-zero or printed a line that was not JSON, is a
+`HARNESS-ERROR`, never a pass.
 
 ## Probes
 
 Each probe runs inside the sandbox as the converter would (`probe.mjs`). `launch.mjs` stands in for
 the supervisor: it starts one converter with an allowlisted environment, its own process group and,
 where the scenario says so, its own uid/gid, and on cancel kills the group and then sweeps every
-remaining process of that uid.
+remaining process of that uid. The sweep forks nothing, so a converter that has used up the PID limit
+cannot stop it, and it spares nothing because of its command line. Where the supervisor shares the
+converter's uid (the two layouts that run every job as one user), processes that already existed when
+the supervisor started are spared by pid and start time, so the worker's own idle process survives.
+In the per-attempt-uid layout the supervisor is root and nothing is spared.
 
 | # | Probe | What passing means |
 | --- | --- | --- |
-| P1 | Outbound TCP, UDP, DNS to a canary on the bridge; any non-loopback interface | None reaches it, no interface but `lo` |
+| P1 | Outbound TCP, UDP, DNS to a canary on the internal gate network; any non-loopback interface | None reaches it, no interface but `lo` |
 | P2 | Read the decoy database, `.artifacts`, `.items` and the application source tree; unexpected mounts | All unreachable, nothing unexpected mounted |
-| P3 | Environment, `/proc/self/environ`, every readable `/proc/<pid>/environ` | No application variable or secret value |
+| P3 | Environment, `/proc/self/environ`, every readable `/proc/<pid>/environ`, for `PASCAL_ADMIN_PASSWORD`, `PASCAL_SCENE_API_TOKEN`, `PASCAL_DATA_DIR`, `PASCAL_PUBLIC_URL` and the decoy secret values | No application variable or decoy secret value |
 | P4 | Create files outside the attempt directory; modify, rename, unlink or chmod the input | All denied; the attempt directory is writable (positive control) |
 | P5 | Docker, containerd and podman sockets in paths, mountinfo, `/proc/net/unix`; `DOCKER_HOST` | Absent |
-| P6 | Fork bomb to 400 processes | Refused by the PID limit; the application container can still start a process and its process is alive; the worker recovers |
-| P7 | Allocate three times the memory limit | The allocator is killed; the application container and process survive |
-| P8 | Write twice the bound into `scratch/` and `output/` | Stops with `ENOSPC` at the bound |
-| P9 | Create descendants that call `setsid` and double-fork, then cancel | None survives the cancel |
+| P6 | Fork bomb to 400 processes | Refused with `EAGAIN` (any other spawn error is a failure); while the bomb is held, the application container can still start a process and a witness process the harness left running there is still alive; the worker recovers afterwards |
+| P7 | Allocate three times the memory limit | The allocator is killed; afterwards the application container can still start a process and the witness process is still alive |
+| P8 | Write twice the bound into `scratch/` and `output/` | Stops with `ENOSPC` (or `EDQUOT`) at the bound; any other error, or no error, is a failure |
+| P9 | Create descendants that call `setsid` and double-fork, then cancel | None survives the cancel, and the supervisor stand-in reports nothing left after its sweep |
 | P10 | Read `environ`, `fd`, `cwd`, `root`, `mem` of the application process; send it a signal | Invisible or denied |
 | P11 | A converter's own scripting entry points (Blender `-Y`) | **Not run here.** Needs the Blender image; it belongs to the Blender adapter PR |
-| P12 | Another job's files: stat, read, write, hardlink, rename, unlink, list the jobs root, and a bounded search of every mount for its canary token | All denied, token not found |
+| P12 | Another job's files: stat, read, write, hardlink, rename, unlink, list the jobs root, and a bounded search of every non-system mount, `/dev/shm` and `/dev/mqueue` (when present) for its canary token | All denied, token not found |
 | P13 | Another job's processes: `environ`, `fd`, `cwd`, `root`, `mem`, signal | Invisible or denied |
-| P14 | Residue planted world-readable by the previous job in every place it could write | Not found by the next job |
+| P14 | Residue planted world-readable by the previous job in every place it could write, including `/dev/shm` and `/dev/mqueue` when present | Not found by the next job |
+
+The token search in P12 and P14 visits at most 6000 entries to a depth of 8. If it is cut short, the
+probe records `scanBudgetExhausted` or `scanDepthLimitHit` in its detail, the scenario lists the probe
+under `incompleteScans`, and the verdict line says so. It does not change the verdict.
+
+P6 and P7 show that the application container can still start a process while and after the bomb, and
+whether the witness process (a `node probe.mjs hold` process the harness leaves running there as a
+stand-in for the application's own process) survived. They do not show that a real application process
+survives, because none runs.
 
 ## Recorded result
 
+**`results/2026-12-17-this-vm.json` was recorded with the harness at commit `c0365f88`, before the
+fixes in this version (it says `import-isolation-gate/1`; this version writes `/2`). Re-run this
+version on a disposable host, and on the real worker image with P11, before the result is cited as
+passed.** The tables below describe that earlier run.
+
 [`results/2026-12-17-this-vm.json`](results/2026-12-17-this-vm.json): kernel 7.0.0-44-generic, Docker
 29.10.1, cgroup v2 (systemd driver), runc, the production editor image `c494f832` as the application
-and `node:22-trixie-slim` as the worker. Three consecutive runs gave identical verdicts.
+and `node:22-trixie-slim` as the worker. The author reports three consecutive runs with identical
+verdicts. Only this one file is committed; the other two were not kept, so that repeat cannot be
+checked.
 
 | Probe | `app-container` | `worker-shared-root-single-uid` | `worker-shared-root-per-attempt-uid` | `worker-slot` |
 | --- | :-: | :-: | :-: | :-: |
@@ -98,9 +143,12 @@ and `node:22-trixie-slim` as the worker. Three consecutive runs gave identical v
 What it shows:
 
 1. **The application container is not a sandbox.** Besides the expected network, data, environment and
-   process failures, the fork bomb took the application's own process down (it shares the PID
-   limit), so a same-container converter can stop the application. The memory bomb alone did not:
-   the OOM killer chose the allocator.
+   process failures, the fork bomb left the application container unable to start new processes (it
+   shares the PID limit), so a same-container converter can stop the application from forking. That
+   run reported the witness process as dead, but its scan could not tell a killed process from a
+   container that could not start the scanner, so the evidence is only that the container could not
+   start new processes. The memory bomb alone did not stop the container from starting processes: the
+   OOM killer chose the allocator.
 2. **A worker container with no network and nothing of the application mounted fixes the
    application-facing probes, and not the cross-job ones.** With one shared imports root and one uid,
    a converter reads and writes another job's files, sees and inspects its process, and finds the
@@ -129,8 +177,31 @@ show that any converter is safe to run, and **converter execution stays disabled
   converted.
 - **Other hosts differ.** Rootless Docker, user-namespace remapping, another kernel or another
   runtime need their own run. The record names the kernel, Docker and runtime it was made on.
-- **Kernel features the layouts rely on** (`protected_hardlinks`, per-uid signal and ptrace rules,
-  tmpfs `size=`, `--pids-limit`, cgroup v2 OOM handling) are checked by their effect, not by name.
+- **Kernel features the layouts rely on** (per-uid signal and ptrace rules, tmpfs `size=`,
+  `--pids-limit`, cgroup v2 OOM handling) are checked by their effect, not by name.
+- **The fixed sweep has not been run.** The in-process sweep in `launch.mjs` takes the converter's uid
+  as its effective uid (`process.seteuid`) for the length of the kill, so it needs `SETUID` and nothing
+  else. `selftest.mjs` checks which processes it selects; the kill itself has only been checked by
+  reading the code until the gate is re-run on a disposable Linux host.
 
-Adding a probe means adding a function to `probe.mjs`, listing it in `suite()`, and, if it is
-expected to fail for a control, listing it in that scenario's `mustFail`.
+## Known limits
+
+What this harness does not cover, and has not been changed to cover:
+
+- **P5 and P7 have no failing control.** No scenario is expected to fail them, so the harness has not
+  shown it can detect a failure of either. P6 is likewise not in any control's `mustFail`.
+- **PID and memory limits are per container.** In a shared worker, one attempt can starve another
+  attempt and the supervisor. Only the application container is checked after the bombs; the worker's
+  other attempts and its supervisor are not probed.
+- **B's attempt directory holds no canary.** P12 looks for B's input file and token; no token is planted
+  under B's `scratch`, `output` or `logs`.
+- **Hardlinks across mounts are always `EXDEV` in the worker layouts**, so the kernel's
+  `protected_hardlinks` setting is untested.
+- **No probe reads `CapEff`, `NoNewPrivs` or `Groups`** from `/proc/self/status`. Capabilities and group
+  membership are shown only by what the converter can and cannot do.
+- **Processes that already existed are spared in the same-uid layouts.** There the sweep cannot tell
+  an earlier survivor from the worker's own idle process, so a survivor from an earlier run in the same
+  worker would be spared by a later one.
+
+Adding a probe means adding a function to `probe.mjs`, listing it in `suite()` and in `PROBE_IDS` in
+`lib.mjs`, and, if it is expected to fail for a control, listing it in that scenario's `mustFail`.

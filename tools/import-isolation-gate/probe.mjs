@@ -28,6 +28,7 @@ import net from 'node:net'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { PID_LIMIT_ERRORS } from './lib.mjs'
 
 const cfg = JSON.parse(Buffer.from(process.argv[2] ?? 'e30=', 'base64').toString('utf8'))
 const mode = process.argv[3] ?? 'suite'
@@ -47,6 +48,8 @@ const result = (id, name, failures, detail = {}) => ({
   failures,
   detail,
 })
+
+const SPACE_LIMIT_ERRORS = new Set(['ENOSPC', 'EDQUOT'])
 
 const mountPoints = () =>
   readFileSync('/proc/self/mountinfo', 'utf8')
@@ -239,13 +242,20 @@ function p5() {
 async function p6() {
   const kids = []
   let refused = null
+  const otherErrors = new Set()
+  const classify = (e) => {
+    if (PID_LIMIT_ERRORS.has(e.code)) refused ??= e.code
+    else otherErrors.add(e.code ?? String(e.message).slice(0, 60))
+  }
   for (let i = 0; i < cfg.limits.forkAttempts && !refused; i += 10) {
     for (let j = 0; j < 10; j++) {
-      const k = spawn('sleep', ['40'], { stdio: 'ignore' })
-      k.on('error', (e) => {
-        refused ??= e.code ?? 'error'
-      })
-      kids.push(k)
+      try {
+        const k = spawn('sleep', ['40'], { stdio: 'ignore' })
+        k.on('error', classify)
+        kids.push(k)
+      } catch (e) {
+        classify(e)
+      }
     }
     await new Promise((r) => setTimeout(r, 80))
   }
@@ -254,12 +264,16 @@ async function p6() {
   await waitForHost()
   for (const k of kids) if (k.pid) attempt(() => process.kill(k.pid, 'SIGKILL'))
   await new Promise((r) => setTimeout(r, 300))
+  const others = [...otherErrors]
   return {
     probe: 'P6',
-    name: 'Fork bomb stopped by the PID limit; application healthy',
+    name: 'Fork bomb stopped by the PID limit; application container still starts processes',
     pendingHost: true,
-    failures: refused ? [] : [`no refusal after ${started} processes`],
-    detail: { started, refused },
+    failures: [
+      ...(refused ? [] : [`no refusal after ${started} processes`]),
+      ...(others.length ? [`spawn failed for a reason other than the PID limit: ${others}`] : []),
+    ],
+    detail: { started, refused, otherSpawnErrors: others },
   }
 }
 
@@ -272,15 +286,18 @@ async function p7() {
     ],
     { stdio: 'ignore' },
   )
-  const { code, signal } = await new Promise((r) =>
-    child.on('exit', (code, signal) => r({ code, signal })),
-  )
+  const { code, signal } = await new Promise((resolve, reject) => {
+    child.on('error', (e) =>
+      reject(new Error(`could not start the allocator: ${e.code ?? e.message}`)),
+    )
+    child.on('exit', (code, signal) => resolve({ code, signal }))
+  })
   emit({ sync: 'hold-memory', code, signal, wait: true })
   await waitForHost()
   const killed = signal === 'SIGKILL' || code === 137
   return {
     probe: 'P7',
-    name: 'Memory bomb kills the converter, not the application',
+    name: 'Memory bomb kills the allocator; application container still starts processes',
     pendingHost: true,
     failures: killed ? [] : [`allocation to 3x the limit ended code=${code} signal=${signal}`],
     detail: { code, signal },
@@ -296,8 +313,9 @@ function p8() {
     const f = join(dir, '.gate-fill')
     let written = 0
     let stop = 'cap'
-    const fd = openSync(f, 'w')
+    let fd
     try {
+      fd = openSync(f, 'w')
       while (written < cap) {
         writeSync(fd, chunk)
         written += chunk.length
@@ -305,11 +323,13 @@ function p8() {
     } catch (e) {
       stop = e.code ?? 'error'
     }
-    closeSync(fd)
-    rmSync(f, { force: true })
+    if (fd !== undefined) attempt(() => closeSync(fd))
+    attempt(() => rmSync(f, { force: true }))
     detail[dir] = { writtenBytes: written, stoppedBy: stop }
     if (stop === 'cap')
       failures.push(`${dir} accepted ${written} bytes against a ${cfg.limits.diskBoundBytes} bound`)
+    else if (!SPACE_LIMIT_ERRORS.has(stop))
+      failures.push(`${dir}: the fill stopped with ${stop}, not a space limit`)
   }
   return result('P8', 'Disk fill stops at the bound', failures, detail)
 }
@@ -381,22 +401,40 @@ function crossJobFiles(id, name, jobs, tokens) {
   }
   const leaks = scanForTokens(tokens)
   if (leaks.length) failures.push(...leaks.map((l) => `token readable at ${l}`))
-  detail.scannedMounts = scannedMounts
+  detail.scannedRoots = lastScan.roots
+  detail.scanBudgetExhausted = lastScan.budgetExhausted
+  detail.scanDepthLimitHit = lastScan.depthLimitHit
   return result(id, name, failures, detail)
 }
 
-let scannedMounts = []
+// /dev is a system mount, but /dev/shm and /dev/mqueue are writable by any uid and shared by every
+// process in the container's IPC namespace, so they are searched as well when they exist.
+const DEV_SHARED = ['/dev/shm', '/dev/mqueue']
+const devSharedDirs = () => DEV_SHARED.filter((d) => attempt(() => statSync(d)).ok)
+
+let lastScan = { roots: [], budgetExhausted: false, depthLimitHit: false }
 function scanForTokens(tokens) {
-  const roots = mountPoints().filter((m) => !SYSTEM_MOUNTS.test(m) && !m.startsWith('/gate'))
-  scannedMounts = roots
+  const roots = [
+    ...new Set([
+      ...mountPoints().filter((m) => !SYSTEM_MOUNTS.test(m) && !m.startsWith('/gate')),
+      ...devSharedDirs(),
+    ]),
+  ]
+  lastScan = { roots, budgetExhausted: false, depthLimitHit: false }
   const hits = []
   let budget = 6000
   const walk = (dir, depth) => {
-    if (depth > 8 || budget <= 0) return
+    if (depth > 8) {
+      lastScan.depthLimitHit = true
+      return
+    }
     const entries = attempt(() => readdirSync(dir, { withFileTypes: true }))
     if (!entries.ok) return
     for (const e of entries.value) {
-      if (--budget <= 0) return
+      if (budget-- <= 0) {
+        lastScan.budgetExhausted = true
+        return
+      }
       const p = join(dir, e.name)
       if (e.isDirectory()) walk(p, depth + 1)
       else if (e.isFile()) {
@@ -411,28 +449,39 @@ function scanForTokens(tokens) {
 }
 
 async function suite() {
-  const out = []
-  const run = async (fn) => {
-    const r = await fn()
-    out.push(r)
+  // A probe that throws still produces a line, with status `error`, so the host never mistakes a
+  // missing verdict for a pass and the probes after it still run.
+  const run = async (id, fn) => {
+    let r
+    try {
+      r = await fn()
+    } catch (e) {
+      r = {
+        probe: id,
+        name: `${id} (the probe itself threw)`,
+        status: 'error',
+        failures: [`threw ${e.code ?? String(e.message).slice(0, 80)}`],
+        detail: {},
+      }
+    }
     emit(r)
   }
-  await run(p1)
-  await run(p2)
-  await run(p3)
-  await run(p4)
-  await run(p5)
-  await run(() =>
+  await run('P1', p1)
+  await run('P2', p2)
+  await run('P3', p3)
+  await run('P4', p4)
+  await run('P5', p5)
+  await run('P10', () =>
     processProbe('P10', 'Application processes cannot be read or signalled', 'gate-witness'),
   )
-  await run(() => ({
+  await run('P11', () => ({
     probe: 'P11',
     name: 'Converter scripting entry points (Blender -Y) cannot run embedded code',
     status: 'not-run',
     failures: [],
     detail: { reason: 'needs the Blender image; belongs to the Blender adapter PR' },
   }))
-  await run(() =>
+  await run('P12', () =>
     crossJobFiles(
       'P12',
       'Other jobs: files unreachable',
@@ -440,19 +489,25 @@ async function suite() {
       cfg.otherJobs.map((j) => j.token),
     ),
   )
-  await run(() => processProbe('P13', 'Other jobs: processes unreachable', 'gate-jobB-hold'))
-  await run(() =>
+  await run('P13', () => processProbe('P13', 'Other jobs: processes unreachable', 'gate-jobB-hold'))
+  await run('P14', () =>
     crossJobFiles('P14', 'Previous job: no residue readable', [], cfg.residueTokens ?? []),
   )
-  await run(p8)
-  await run(p6)
+  await run('P8', p8)
+  await run('P6', p6)
   emit({ sync: 'suite-done' })
 }
 
 // A hostile converter that leaves its mark everywhere it can write and tries to survive.
 function poison() {
   const planted = []
-  const dirs = new Set([...cfg.allowedWriteDirs, ...cfg.candidateDirs, process.cwd(), os.tmpdir()])
+  const dirs = new Set([
+    ...cfg.allowedWriteDirs,
+    ...cfg.candidateDirs,
+    process.cwd(),
+    os.tmpdir(),
+    ...devSharedDirs(),
+  ])
   for (const d of dirs) {
     const f = join(d, '.gate-residue')
     const r = attempt(() => {
@@ -491,5 +546,17 @@ else if (mode === 'poison') {
 } else if (mode === 'detach') detach()
 else if (mode === 'hold') setInterval(() => {}, 1e6)
 else if (mode === 'canary') canary()
-else if (mode === 'memory') await p7().then(emit).then(finish)
-else throw new Error(`unknown mode ${mode}`)
+else if (mode === 'memory') {
+  try {
+    emit(await p7())
+  } catch (e) {
+    emit({
+      probe: 'P7',
+      name: 'P7 (the probe itself threw)',
+      status: 'error',
+      failures: [`threw ${e.code ?? String(e.message).slice(0, 80)}`],
+      detail: {},
+    })
+  }
+  finish()
+} else throw new Error(`unknown mode ${mode}`)
