@@ -1,7 +1,8 @@
 # Model import converter contract (v1.0)
 
-Status: contract v1.0 proposed 2026-12-17. **Research only: no implementation exists**, and nothing
-here is a safety guarantee. This is the one normative description of what a converter adapter
+Status: contract v1.0 proposed 2026-12-17. Its schemas and the GLB admission check are implemented
+(`@pascal-app/core/import-contract`, `packages/core/src/lib/workspace-glb.ts`); **no converter, worker
+or queue exists**, and nothing here is a safety guarantee. This is the one normative description of what a converter adapter
 receives and returns. [MODEL-IMPORT-CONVERTER-DECISION.md](MODEL-IMPORT-CONVERTER-DECISION.md) says
 which converters sit behind it and why;
 [ASSET-IMPORT-LIFECYCLE.md / ASSET-IMPORT-REVIEW.md](https://github.com/faiz-muttaqin/spatial-studio/pull/34)
@@ -138,12 +139,14 @@ Raising any of them needs a measurement at the new size, in the production resou
 | Total image pixels | 50,331,648 | 16,777,216 | 4,194,304 |
 | Decoded texture bytes (RGBA8 + full mip chain, `w·h·4·4/3` summed) | 256 MiB | 128 MiB | 32 MiB |
 | Decoded accessor bytes (§5.2.1: every accessor the file uses, at its stored width) | 256 MiB | 64 MiB | 24 MiB |
+| Animation channels (over every animation) | 40,000 | 10,000 | 4,000 |
+| Loader array bytes (§5.2.1: decoded accessor bytes plus every copy the loader makes) | 256 MiB | 64 MiB | 24 MiB |
 
 | Basis | Rows |
 | --- | --- |
 | Measured | Master bytes (two concurrent 64 MiB uploads peaked at 811 MiB inside the 2 GiB production limit; 256 MiB OOM-killed it); master triangles (the triangle count of that measured 64 MiB tier); desktop bytes (today's cap); the 4096² image side and the 3 × 4096² pixel total (the 4K-texture fixture) |
 | Extrapolated from one point | Nodes (a 200,000-node file cost 2.1 s to parse in headless Chromium for no geometry; 20,000 is a tenth of it) |
-| Provisional, not measured | Every desktop/mobile triangle, node, primitive, material and decoded-byte figure, and **every mobile figure is unverified: no real-device test was run** |
+| Provisional, not measured | Every desktop/mobile triangle, node, primitive, material and decoded-byte figure; the channel ceilings (twice each tier's node ceiling); the loader-array ceilings (the decoded-accessor ceilings, applied to the larger figure); and **every mobile figure is unverified: no real-device test was run** |
 
 A file's byte size says nothing about decoded size: a 1 MB GLB with one 16,384² texture crashed
 headless Chromium at about 3 GB, and an 8 MB GLB with 200,000 trivial nodes cost 2.1 s of parse time
@@ -183,13 +186,31 @@ animation track output alone was a 32-byte `Float32Array`. Repeated channels can
 output arrays even when they refer to one accessor. This is a demonstrated underestimate, not a
 measured production-memory ceiling.
 
-**Implementation gate:** before the stricter admission change ships, account for loader-created
-animation arrays and repeated channel references under an additional conservative decoded-memory
-budget, enforce an explicit channel count bound, and test a normalized integer output, many
-channels sharing an output, sparse and interleaved inputs, and boundary/overflow cases against the
-actual loader. Preserve the distinct-accessor metric above for contract reporting, but do not rely
-on it alone for resource safety. This bound still cannot guarantee total process or GPU memory;
-retain independent device/worker resource limits and preview isolation.
+**Loader array bytes** (the implementation gate above, met in the admission PR) is the decoded
+accessor bytes plus every copy Three.js 0.187.0's `GLTFLoader` makes while loading, read from its
+source:
+
+- the BIN chunk, once;
+- every `bufferView` it loads, **whole and once each**, whatever part of it an accessor uses (the
+  loader slices each view into its own `ArrayBuffer`); image views and sparse index and value views
+  included;
+- a sparse accessor in a view whose `byteStride` differs from its element size, over its whole
+  interleaved slice (the loader copies the slice, not the elements);
+- a normalized animation output, as a new `Float32Array` **for every channel** that uses it, shared
+  accessor or not, over the whole slice when the output is interleaved;
+- a `Matrix4` (16 doubles) and a row of bone matrices (16 floats) for every joint of every skin,
+  repeats included.
+
+It is never smaller than decoded accessor bytes, and both are reported. Animation channels are
+counted over every animation and bounded separately. A sampler input must be float scalars and an
+output float or normalized, as glTF 2.0 requires, so that no other conversion copy is possible.
+
+The view copy was found while meeting the gate, and it is the larger gap: 64 one-element accessors,
+each in its own view over the same 32 KiB, declare 292 bytes and load to 2.1 MB, and 2,000 such
+views over 1 MiB would, by the same rule, load to about 2 GB from a 1 MiB file. Tests load every case above with the
+real loader and check that the figure is never below what the result holds; the declared figure
+alone fails seven of those nine cases. This bound is still not total process or GPU memory: retain
+independent device and worker resource limits and preview isolation.
 
 *Why the earlier `vertices·32 + indices·4` formula was withdrawn:* 32 bytes is position, normal and
 one UV set. A skinned, tangent-bearing mesh with one extra morph target carries
@@ -270,6 +291,8 @@ export interface OutputBudget {
   readonly maxTotalImagePixels: number
   readonly maxDecodedTextureBytes: number
   readonly maxDecodedAccessorBytes: number
+  readonly maxAnimationChannels: number
+  readonly maxLoaderArrayBytes: number
 }
 
 export interface CustomProfile {
@@ -591,10 +614,15 @@ working no-network, restricted-filesystem sandbox has been demonstrated here.
 The harness, its fourteen probes (P11 is not run without the Blender image), two negative controls
 that must fail and the recorded result are in [tools/import-isolation-gate/README.md](https://github.com/faiz-muttaqin/spatial-studio/blob/c0365f88e89cde404366f21454a785f009f2a4e7/tools/import-isolation-gate/README.md).
 On this VM (kernel 7.0.0-44, Docker 29.10.1, cgroup v2, runc) the two layouts above pass every probe
-that ran, in three consecutive runs; the application container with nothing added fails eleven
-(including a fork bomb that stopped the application's own process), and the shared root with a
-single uid fails four. **That is evidence that the mechanisms work here, not permission to run a
-converter**: P11 has not run, no supervisor exists, and the worker image does not exist yet.
+that ran, in three consecutive runs (one result file is kept); the application container with
+nothing added fails eleven (including a fork bomb after which the application container could not
+start a new process), and the shared root with a single uid fails four. **That is evidence that the
+mechanisms work here, not permission to run a converter**: P11 has not run, no supervisor exists, and
+the worker image does not exist yet. An independent review of the harness (PR #36) found that its
+application-liveness check could not report the application process as dead, that the sweep spared
+processes by command line, and that a candidate missing a probe was not reported as an error; the
+recorded result predates those fixes, so the gate must be re-run with the fixed harness, on a
+disposable host and on the real worker image with P11, before it is cited as passed.
 
 `preflight` re-runs the cheap subset (1, 2, 3, 4, 5, 12) every time a worker starts and before every
 job, and returns `ok: false` with `isolation_unavailable` on any failure.
@@ -635,6 +663,10 @@ executable, a script, a flag or a path. The adapter never builds a shell string.
 
 ## 11. Changelog
 
+- **1.0 (revised again 2026-12-17, in the admission PR, before any producer or consumer shipped, so
+  the version does not change):** the loader allocation gate of §5.2.1 is met: two output ceilings
+  were added, animation channels and loader array bytes, with their definition; animation sampler
+  input and output types and skin joint references are now checked.
 - **1.0 (revised 2026-12-17, before any implementation, so the version does not change):** decoded
   geometry bytes became *decoded accessor bytes* with a precise definition (§5.2.1), because the
   per-vertex formula ignored tangents, extra attribute sets, skinning and morph targets; one Draco,

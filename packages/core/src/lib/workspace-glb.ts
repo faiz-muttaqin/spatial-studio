@@ -37,6 +37,10 @@ const TYPE_COMPONENTS = {
   MAT4: 16,
 } as const
 
+const FLOAT = 5126
+// A skin joint costs three's loader a Matrix4 (16 doubles) and a row of the skeleton's Float32Array.
+const SKIN_JOINT_LOADER_BYTES = 16 * 8 + 16 * 4
+
 const index = z.number().int().nonnegative()
 const extensions = z.record(z.string(), z.unknown()).optional()
 const embedded = z.object({ uri: z.never().optional() })
@@ -53,6 +57,7 @@ const accessor = z.object({
   bufferView: index.optional(),
   byteOffset: index.default(0),
   componentType,
+  normalized: z.boolean().default(false),
   count: z.number().int().positive().max(MAX_ACCESSOR_COUNT),
   type: z.enum(['SCALAR', 'VEC2', 'VEC3', 'VEC4', 'MAT2', 'MAT3', 'MAT4']),
   sparse: z
@@ -102,9 +107,18 @@ const document = z.object({
       }),
     )
     .nonempty(),
-  skins: z.array(z.object({ inverseBindMatrices: index.optional() })).optional(),
+  skins: z
+    .array(z.object({ inverseBindMatrices: index.optional(), joints: z.array(index).nonempty() }))
+    .optional(),
   animations: z
-    .array(z.object({ samplers: z.array(z.object({ input: index, output: index })).default([]) }))
+    .array(
+      z.object({
+        channels: z.array(
+          z.object({ sampler: index, target: z.object({ node: index.optional() }) }),
+        ),
+        samplers: z.array(z.object({ input: index, output: index })),
+      }),
+    )
     .optional(),
   accessors: z.array(accessor).nonempty(),
   bufferViews: z
@@ -150,6 +164,57 @@ export interface GlbInspection {
   readonly measured: OutputBudget | null
 }
 
+type GlbDocument = z.infer<typeof document>
+type GlbAccessor = GlbDocument['accessors'][number]
+
+/**
+ * The copies three's GLTFLoader (0.187) makes beyond the declared accessors (contract §5.2.1, loader
+ * allocation gate), so that the loader-array figure bounds what loading really builds:
+ * - the BIN chunk, once;
+ * - every bufferView it loads, whole and once each, whatever part of it an accessor uses (images
+ *   and sparse index and value views included);
+ * - a sparse accessor in a view whose byteStride differs from its element size, over its whole
+ *   interleaved slice (the dense copy itself is already in the declared bytes);
+ * - a normalized animation output, as a new Float32Array for every channel that uses it, even when
+ *   channels share one accessor, over the whole slice when the output is interleaved;
+ * - a Matrix4 and a row of bone matrices for every joint of every skin.
+ */
+function loaderCopyBytes(model: GlbDocument, used: ReadonlySet<number>, binLength: number): number {
+  const strideOf = (a: GlbAccessor) => {
+    const v = a.bufferView === undefined ? undefined : model.bufferViews[a.bufferView]
+    const packed = TYPE_COMPONENTS[a.type] * COMPONENT_BYTES[a.componentType]
+    return v?.byteStride !== undefined && v.byteStride !== packed ? v.byteStride : undefined
+  }
+  let copies = binLength
+  const views = new Set<number>()
+  for (const image of model.images ?? []) views.add(image.bufferView)
+  for (const id of used) {
+    const a = model.accessors[id]
+    if (!a) continue
+    if (a.bufferView !== undefined) views.add(a.bufferView)
+    if (!a.sparse) continue
+    views.add(a.sparse.indices.bufferView)
+    views.add(a.sparse.values.bufferView)
+    const stride = strideOf(a)
+    if (stride !== undefined)
+      copies += a.count * (stride - TYPE_COMPONENTS[a.type] * COMPONENT_BYTES[a.componentType])
+  }
+  for (const v of views) copies += model.bufferViews[v]?.byteLength ?? 0
+  for (const animation of model.animations ?? [])
+    for (const channel of animation.channels) {
+      const output = model.accessors[animation.samplers[channel.sampler]?.output ?? -1]
+      if (!output?.normalized) continue
+      const stride = strideOf(output)
+      const elements =
+        stride === undefined
+          ? output.count * TYPE_COMPONENTS[output.type]
+          : (output.count * stride) / COMPONENT_BYTES[output.componentType]
+      copies += elements * 4
+    }
+  for (const skin of model.skins ?? []) copies += skin.joints.length * SKIN_JOINT_LOADER_BYTES
+  return copies
+}
+
 const elementBytes = (type: keyof typeof TYPE_COMPONENTS, component: number) => {
   // Matrix columns are padded to 4 bytes (glTF 2.0, 3.6.2.4).
   if (type === 'MAT2' && component === 1) return 8
@@ -163,7 +228,8 @@ const elementBytes = (type: keyof typeof TYPE_COMPONENTS, component: number) => 
  * container, that every accessor really lies inside its view and the buffer, that the node graph
  * is a forest, which extensions are required, that no compression the preview cannot decode is
  * present, and the budget's ceilings, computing decoded sizes from every accessor the file uses
- * (contract §5.2.1). It is not isolation and not a fidelity check.
+ * and adding the copies three's loader makes (contract §5.2.1). It is not isolation and not a
+ * fidelity check.
  */
 export function inspectEmbeddedGlb(
   bytes: Uint8Array,
@@ -298,11 +364,28 @@ export function inspectEmbeddedGlb(
   })
   model.skins?.forEach((s, i) => {
     if (s.inverseBindMatrices !== undefined) useAccessor(s.inverseBindMatrices, `skin ${i}`)
+    for (const joint of s.joints)
+      if (joint >= model.nodes.length)
+        fail('reference', `skin ${i} uses joint ${joint}, which does not exist`)
   })
+  let animationChannels = 0
   model.animations?.forEach((a, i) => {
     for (const s of a.samplers) {
       useAccessor(s.input, `animation ${i} sampler input`)
       useAccessor(s.output, `animation ${i} sampler output`)
+      const input = model.accessors[s.input]
+      const output = model.accessors[s.output]
+      if (input && (input.componentType !== FLOAT || input.normalized || input.type !== 'SCALAR'))
+        fail('accessor', `animation ${i}: a sampler input must be float scalars`)
+      if (output && output.componentType !== FLOAT && !output.normalized)
+        fail('accessor', `animation ${i}: a sampler output must be float or normalized`)
+    }
+    animationChannels += a.channels.length
+    for (const c of a.channels) {
+      if (c.sampler >= a.samplers.length)
+        fail('reference', `animation ${i} uses sampler ${c.sampler}, which does not exist`)
+      if (c.target.node !== undefined && c.target.node >= model.nodes.length)
+        fail('reference', `animation ${i} targets node ${c.target.node}, which does not exist`)
     }
   })
   let decodedAccessorBytes = 0
@@ -312,6 +395,7 @@ export function inspectEmbeddedGlb(
     // A sparse accessor is counted dense: the loader materialises it.
     decodedAccessorBytes += a.count * TYPE_COMPONENTS[a.type] * COMPONENT_BYTES[a.componentType]
   }
+  const loaderArrayBytes = decodedAccessorBytes + loaderCopyBytes(model, used, binLength)
 
   // The node graph must be a forest.
   const nodes = model.nodes
@@ -400,6 +484,8 @@ export function inspectEmbeddedGlb(
     maxTotalImagePixels: pixels,
     maxDecodedTextureBytes: decodedTextureBytes,
     maxDecodedAccessorBytes: decodedAccessorBytes,
+    maxAnimationChannels: animationChannels,
+    maxLoaderArrayBytes: loaderArrayBytes,
   }
   for (const e of exceededBudgets(budget, measured))
     fail('budget_exceeded', `${e.dimension}: ${e.measured} > ${e.allowed}`)

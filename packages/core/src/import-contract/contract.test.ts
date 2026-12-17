@@ -43,6 +43,8 @@ describe('budgets are the contract table', () => {
       maxTotalImagePixels: 50_331_648,
       maxDecodedTextureBytes: 256 * MiB,
       maxDecodedAccessorBytes: 256 * MiB,
+      maxAnimationChannels: 40_000,
+      maxLoaderArrayBytes: 256 * MiB,
     })
     expect(DESKTOP_DELIVERY_BUDGET).toEqual({
       maxBytes: 16 * MiB,
@@ -54,6 +56,8 @@ describe('budgets are the contract table', () => {
       maxTotalImagePixels: 16_777_216,
       maxDecodedTextureBytes: 128 * MiB,
       maxDecodedAccessorBytes: 64 * MiB,
+      maxAnimationChannels: 10_000,
+      maxLoaderArrayBytes: 64 * MiB,
     })
     expect(MOBILE_DELIVERY_BUDGET.maxBytes).toBe(8 * MiB)
     expect(MOBILE_DELIVERY_BUDGET.maxImageSidePx).toBe(1024)

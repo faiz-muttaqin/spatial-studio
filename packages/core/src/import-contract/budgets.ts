@@ -20,6 +20,14 @@ export const OutputBudgetSchema = z.strictObject({
   maxDecodedTextureBytes: count,
   /** Contract §5.2.1: every accessor the file uses, at its stored width. */
   maxDecodedAccessorBytes: count,
+  /** Contract §5.2.1, loader allocation gate: channels over every animation. */
+  maxAnimationChannels: count,
+  /**
+   * Contract §5.2.1, loader allocation gate: the declared accessors plus every copy three's
+   * GLTFLoader makes while loading (the BIN chunk, each loaded bufferView whole, a Float32Array per
+   * channel for a normalized output, skin matrices). Never smaller than the decoded accessor bytes.
+   */
+  maxLoaderArrayBytes: count,
 })
 export type OutputBudget = z.infer<typeof OutputBudgetSchema>
 
@@ -33,6 +41,8 @@ export const MASTER_BUDGET: OutputBudget = {
   maxTotalImagePixels: 50_331_648,
   maxDecodedTextureBytes: 256 * MiB,
   maxDecodedAccessorBytes: 256 * MiB,
+  maxAnimationChannels: 40_000,
+  maxLoaderArrayBytes: 256 * MiB,
 }
 
 export const DESKTOP_DELIVERY_BUDGET: OutputBudget = {
@@ -45,6 +55,8 @@ export const DESKTOP_DELIVERY_BUDGET: OutputBudget = {
   maxTotalImagePixels: 16_777_216,
   maxDecodedTextureBytes: 128 * MiB,
   maxDecodedAccessorBytes: 64 * MiB,
+  maxAnimationChannels: 10_000,
+  maxLoaderArrayBytes: 64 * MiB,
 }
 
 /** Every figure in this tier is unverified: no real-device test was run. */
@@ -58,6 +70,8 @@ export const MOBILE_DELIVERY_BUDGET: OutputBudget = {
   maxTotalImagePixels: 4_194_304,
   maxDecodedTextureBytes: 32 * MiB,
   maxDecodedAccessorBytes: 24 * MiB,
+  maxAnimationChannels: 4_000,
+  maxLoaderArrayBytes: 24 * MiB,
 }
 
 export type DeliveryTier = 'desktop' | 'mobile'

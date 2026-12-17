@@ -408,7 +408,12 @@ describe('decoded accessor bytes come from every accessor the file uses (contrac
     const b = GlbBuilder.triangle()
     const input = b.accessor({ type: 'SCALAR', count: 60 })
     const output = b.accessor({ type: 'VEC3', count: 60 })
-    b.json.animations = [{ samplers: [{ input, output }] }]
+    b.json.animations = [
+      {
+        channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+        samplers: [{ input, output }],
+      },
+    ]
     expect(measure(b)).toBe(3 * 12 + 60 * 4 + 60 * 12)
   })
 
@@ -521,6 +526,105 @@ describe('the other ceilings', () => {
     const b = GlbBuilder.triangle()
     for (let i = 0; i < 200; i++) b.node({ mesh: 99 })
     expect(inspectEmbeddedGlb(b.build()).issues.length).toBe(20)
+  })
+})
+
+describe('the loader allocation gate (contract 5.2.1)', () => {
+  const tight = (over: Partial<OutputBudget>): OutputBudget => ({ ...ADMISSION_BUDGET, ...over })
+  const animated = (channels: number, output: Record<string, unknown> = {}) => {
+    const b = GlbBuilder.triangle()
+    const input = b.accessor({ type: 'SCALAR', count: 2 })
+    const out = b.accessor({ type: 'VEC4', componentType: 5121, count: 2, ...output })
+    b.json.accessors[out].normalized = true
+    b.json.animations = [
+      {
+        channels: Array.from({ length: channels }, () => ({
+          sampler: 0,
+          target: { node: 0, path: 'rotation' },
+        })),
+        samplers: [{ input, output: out }],
+      },
+    ]
+    return b
+  }
+
+  test('each channel of a normalized output adds its Float32Array, shared accessor or not', () => {
+    const one = inspectEmbeddedGlb(animated(1).build()).measured!
+    const many = inspectEmbeddedGlb(animated(10).build()).measured!
+    expect(many.maxDecodedAccessorBytes).toBe(one.maxDecodedAccessorBytes)
+    expect(many.maxLoaderArrayBytes - one.maxLoaderArrayBytes).toBe(9 * 2 * 4 * 4)
+  })
+
+  test('the loader ceiling is inclusive', () => {
+    const b = animated(3)
+    const at = inspectEmbeddedGlb(b.build()).measured!.maxLoaderArrayBytes
+    expect(codes(b.build(), tight({ maxLoaderArrayBytes: at }))).toEqual([])
+    expect(codes(b.build(), tight({ maxLoaderArrayBytes: at - 1 }))).toEqual(['budget_exceeded'])
+  })
+
+  test('the channel ceiling is inclusive and counts every animation', () => {
+    const b = animated(4)
+    b.json.animations.push(structuredClone(b.json.animations[0]))
+    expect(inspectEmbeddedGlb(b.build()).measured?.maxAnimationChannels).toBe(8)
+    expect(codes(b.build(), tight({ maxAnimationChannels: 8 }))).toEqual([])
+    expect(codes(b.build(), tight({ maxAnimationChannels: 7 }))).toEqual(['budget_exceeded'])
+    expect(ADMISSION_BUDGET.maxAnimationChannels).toBe(2 * ADMISSION_BUDGET.maxNodes)
+  })
+
+  test('huge totals stay exact integers and are refused, never wrapped', () => {
+    // One zero-filled 4 M-element normalized output, shared by 10,001 channels: about 640 GB.
+    const b = animated(10_001, { count: 4_000_000, bufferView: null })
+    const bytes = b.build()
+    expect(bytes.byteLength).toBeLessThan(MAX_ITEM_BYTES)
+    const r = inspectEmbeddedGlb(bytes)
+    const loader = r.measured!.maxLoaderArrayBytes
+    expect(Number.isSafeInteger(loader)).toBe(true)
+    expect(loader).toBeGreaterThan(10_001 * 4_000_000 * 16)
+    const detail = r.issues.map((i) => i.detail).join(' ')
+    expect(detail).toContain('maxAnimationChannels: 10001 > 10000')
+    expect(detail).toContain(`maxLoaderArrayBytes: ${loader} > ${64 * 1024 * 1024}`)
+  })
+
+  test('small accessors over one large view are refused for the copies the loader makes', () => {
+    // 2,000 one-element accessors, each in its own view over the same 1 MiB: 1 MiB on disk,
+    // 8 kB declared, about 2 GB once three copies every view.
+    const b = new GlbBuilder()
+    const region = b.data(new Uint8Array(1024 * 1024))
+    const attributes: Record<string, number> = { POSITION: b.accessor({ type: 'VEC3', count: 3 }) }
+    for (let i = 0; i < 2000; i++)
+      attributes[`_A${i}`] = b.accessor({
+        type: 'SCALAR',
+        count: 1,
+        bufferView: b.view(region, 1024 * 1024),
+      })
+    b.node({ mesh: b.mesh([{ attributes }]) })
+    const bytes = b.build()
+    expect(bytes.byteLength).toBeLessThan(2 * 1024 * 1024)
+    const r = inspectEmbeddedGlb(bytes)
+    expect(r.measured!.maxDecodedAccessorBytes).toBeLessThan(10_000)
+    expect(r.measured!.maxLoaderArrayBytes).toBeGreaterThan(2000 * 1024 * 1024)
+    expect(r.issues.map((i) => i.code)).toEqual(['budget_exceeded'])
+  })
+
+  test('animation and skin references and types follow glTF 2.0', () => {
+    const intInput = animated(1)
+    intInput.json.accessors[intInput.json.animations[0].samplers[0].input].componentType = U16
+    refused(intInput, 'accessor')
+    const rawOutput = animated(1)
+    rawOutput.json.accessors[rawOutput.json.animations[0].samplers[0].output].normalized = false
+    refused(rawOutput, 'accessor')
+    const badSampler = animated(1)
+    badSampler.json.animations[0].channels[0].sampler = 5
+    refused(badSampler, 'reference')
+    const badNode = animated(1)
+    badNode.json.animations[0].channels[0].target.node = 9
+    refused(badNode, 'reference')
+    const noChannels = animated(1)
+    delete noChannels.json.animations[0].channels
+    refused(noChannels, 'schema')
+    const badJoint = GlbBuilder.triangle()
+    badJoint.json.skins = [{ joints: [7] }]
+    refused(badJoint, 'reference')
   })
 })
 
