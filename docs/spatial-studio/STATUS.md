@@ -1,5 +1,7 @@
 # Development status and handoff
 
+2026-12-17 reconstruction benchmark, server side, no phone. Report: [RECONSTRUCTION-BENCHMARK-RESULTS.md](RECONSTRUCTION-BENCHMARK-RESULTS.md); harness: `tools/reconstruction-bench/`. Measured on the VM with ARKitScenes (three held-out homes), TUM RGB-D and synthetic rooms. Posed RGB-D keyframes become a textured 0.9 MB GLB in 11 s on three cores with Open3D TSDF and no model. One depth factor fitted on a fourth home cut iPad depth error from 2.44 to 1.56 cm (PromptDA-small: 1.76 cm). On ARCore-like depth PromptDA-small raised 5 cm completeness from 61% to 82% and lowered precision from 99% to 87%. The existing `proposeRoom` got 0/6 rectangular rooms right without a floor plane and 6/6 with one. No production code, contract, dependency or deployment setting changed, and no engine is selected. Next: the Android session listed in the report. Not tested: ARCore captures, real glass or mirrors, any GPU pipeline.
+
 2026-12-17 model import, wiring and MCP tools. Built in parallel by two sessions, integrated here.
 - **#48 (`69e0592f`), the editor's worker.** The editor's Node server starts the import worker loop and reconciler once per process, in the Node runtime only and never during the build.
   - `PASCAL_IMPORT_WORKER=off` turns it off.
