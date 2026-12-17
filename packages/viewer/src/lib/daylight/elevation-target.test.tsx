@@ -29,6 +29,7 @@ let previous: ReturnType<typeof useViewer.getState>
 let graph: ReturnType<typeof useScene.getState>
 let interactive: ReturnType<typeof useInteractive.getState>
 let frames: Map<number, FrameRequestCallback>
+let tasks: { callback: () => void; signal: AbortSignal }[]
 let timestamp: number
 let reduce: boolean
 let restore: () => void
@@ -40,6 +41,16 @@ function frame(at: number) {
   for (const callback of pending) callback(at)
 }
 
+// Room builds are event-loop tasks: they run here, never by wall-clock time, so the rooms a
+// reading sees do not depend on how fast the machine is.
+function runTasks() {
+  for (let turns = 0; tasks.length; turns++) {
+    if (turns > 100) throw new Error('Daylight tasks did not become idle')
+    const task = tasks.shift()!
+    if (!task.signal.aborted) task.callback()
+  }
+}
+
 beforeEach(() => {
   previous = useViewer.getState()
   graph = useScene.getState()
@@ -49,11 +60,13 @@ beforeEach(() => {
     'requestAnimationFrame',
     'cancelAnimationFrame',
     'IS_REACT_ACT_ENVIRONMENT',
+    'scheduler',
   ] as const
   const descriptors = keys.map(
     (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
   )
   frames = new Map()
+  tasks = []
   timestamp = 0
   reduce = false
   let nextFrame = 0
@@ -65,6 +78,12 @@ beforeEach(() => {
     },
     cancelAnimationFrame: (id: number) => frames.delete(id),
     IS_REACT_ACT_ENVIRONMENT: true,
+    scheduler: {
+      postTask(callback: () => void, { signal }: { signal: AbortSignal }) {
+        tasks.push({ callback, signal })
+        return Promise.resolve()
+      },
+    },
   })
   const clock = spyOn(performance, 'now').mockImplementation(() => timestamp)
   setSystemTime(day)
@@ -232,18 +251,25 @@ test('a resting -2.5 degree sun keeps lamps on and exposure settles with the liv
       <Probe />
     </>,
   )
+  // This scene's rooms build after a producer frame and publish on the next frame (until then
+  // the meter reads whatever rooms an earlier mount left); exposure then eases to their meter.
+  const settle = async () => {
+    await renderer.advanceFrames(1, 1 / 30)
+    runTasks()
+    await renderer.advanceFrames(300, 1 / 30)
+  }
   try {
     expect(useInteractive.getState().lampDefault).toBe(true)
     expect(daylightUniforms.lampLevel.value).toBeGreaterThan(0.8)
     const direction = source!.sunDirection.clone()
-    await renderer.advanceFrames(300, 1 / 30)
+    await settle()
     const exposure = source!.exposure
     expect(Number.isFinite(exposure)).toBe(true)
     const switches = spyOn(useInteractive.getState(), 'setLampDefault')
     try {
       setSystemTime(new Date(day.getTime() + 10 * 60_000))
       await act(async () => useViewer.setState({ timeOfDay: 'night' }))
-      await renderer.advanceFrames(300, 1 / 30)
+      await settle()
       expect(source!.sunDirection.distanceTo(direction)).toBeLessThan(1e-10)
       expect(source!.exposure).toBeCloseTo(exposure, 6)
       expect(useViewer.getState()).toMatchObject({ timeOfDayMinutes: minutes, skyLive: false })
