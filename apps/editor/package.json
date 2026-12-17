@@ -10,7 +10,7 @@
     "smoke": "bun scripts/smoke-production-server.ts",
     "lint": "biome lint",
     "check-types": "next typegen && tsc --noEmit",
-    "test": "bun test lib --path-ignore-patterns='lib/scene-store-server.test.ts' && bun test ./lib/scene-store-server.test.ts && bun test proxy.test.ts"
+    "test": "bun test lib --path-ignore-patterns='lib/scene-store-server.test.ts' && bun test ./lib/scene-store-server.test.ts && bun test proxy.test.ts && bun test ./app/api/imports"
   },
   "dependencies": {
     "@iconify/react": "^6.0.5",

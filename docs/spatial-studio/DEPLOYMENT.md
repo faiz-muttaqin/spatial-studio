@@ -102,6 +102,74 @@ The page loads only its own files, the artifacts and the assets source: every ot
 
 The `mcp-stdio` launcher was removed in the move to Compose. Use the HTTP endpoint, directly or through an SSH tunnel: `ssh -N -L 14311:127.0.0.1:4311 <vm>`, then `http://127.0.0.1:14311/mcp`.
 
+### Model import upload
+
+Status: the editor has the routes (model import phase 2). Nothing on the VM changes for them, and the Nginx location below is a proposal that has **not** been applied. The owner decides.
+
+**The routes.**
+- `POST /api/imports` declares a job. It takes the admin session or the scene API token.
+- The answer holds one upload capability per file, shown once. Each one is good for 15 minutes, for one file, for its exact size.
+- `PUT /api/imports/uploads/<upload>` sends that file's bytes with `Authorization: Bearer <capability>`. It takes no other credential and refuses a query string.
+- `GET` and `DELETE /api/imports/<job>` read and cancel a job. `POST /api/imports/<job>/uploads` issues a new capability for a file whose body failed.
+
+**What does not change.** The limits are 16 MiB a file and a job, and 64 files. Conversion stays disabled.
+
+**Where files go.** Files land in `pascal.db.imports/` beside the database, on the project volume.
+- A body is written to `staging/` while it arrives and counted and hashed as it goes. It moves to `source/` only once it matches its declaration.
+- A body is refused unless at least 64 MiB of free space would remain after it (`statfs` on the volume, less what other bodies in flight have reserved).
+- If a body sends nothing for 60 s, the editor stops reading it at once. It answers `408` (`stalled`), fails the session, deletes the partial file and frees its share of the free space. The connection itself can stay open until Nginx's `client_body_timeout` or Node's request timeout closes it.
+- At most 4 bodies are received at once and at most 20 jobs take files at once (jobs past their `expires_at` do not count). Beyond that the editor answers `429` with `Retry-After`.
+- While the editor runs, a sweep each minute fails uploads whose receiver went silent for over two minutes (for example across a restart) and finishes any handoff the database refused. A client whose upload was cut by a restart can get a new capability about two minutes later.
+
+**Inside the editor.** The editor streams the body. Its proxy matcher skips `/api/imports/uploads/`, because Next reads the whole body into memory before the route runs whenever its proxy runs, and cuts it at `proxyClientMaxBodySize`.
+
+**Through Nginx today.** The live `location /` keeps Nginx's default request buffering.
+- Nginx writes each body to its temporary folder on the host and passes it on only once it is complete.
+- Uploads still work, but not streamed end to end. The editor's checks (capability, size, free space) run only after Nginx has taken the whole body.
+- Nginx also refuses a body over the server block's `client_max_body_size`; Nginx's default is 1 MiB when none is set. The live value has not been checked for this note.
+
+**Proposed location.** It needs a connection-count zone, declared once in the `http` context (for example in a file under `/etc/nginx/conf.d/`), not inside a `server` block:
+
+```nginx
+# Concurrent model uploads per client address.
+limit_conn_zone $binary_remote_addr zone=imports_upload:1m;
+```
+
+Then put the location in the HTTPS server block for `spatial-studio.faizmuttaqin.com`, beside `location /`:
+
+```nginx
+# Model import upload: pass the body to the editor as it arrives.
+location ^~ /api/imports/uploads/ {
+    limit_conn imports_upload 4;
+    limit_conn_status 429;
+    proxy_pass http://127.0.0.1:4310;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+    proxy_request_buffering off;
+    proxy_buffering off;
+    client_max_body_size 17m;
+    client_body_timeout 60s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 120s;
+}
+```
+
+How it works:
+- `client_max_body_size 17m` matches the 16 MiB limit plus headroom, as `proxyClientMaxBodySize` does. A declared length over it is refused by Nginx before any bytes are sent on.
+- The two 60 s timeouts match the editor's idle timeout.
+- `limit_conn` allows 4 upload connections per client address, the same as the editor's own cap on bodies in flight. Nginx answers `429` beyond that, before the editor is involved.
+- It sends no `X-Forwarded-For`, like the live block. That header goes together with `PASCAL_TRUSTED_PROXY_HOPS` (see above), and the upload route does not use a client address.
+- Node's own `requestTimeout` (300 s by default; `next start` does not change it) still ends any request that takes longer as a whole. Once bodies stream through, a 16 MiB file therefore needs at least about 56 KB/s (about 450 kbit/s). Slower clients are cut off and must retry with a new capability.
+
+To apply it, run `sudo nginx -t && sudo systemctl reload nginx`. Then check it: a `PUT` with an empty body and no `Authorization` header should get `401` with `{"error":"unauthorized"}` from the editor:
+
+    curl -s -X PUT --data-binary '' https://spatial-studio.faizmuttaqin.com/api/imports/uploads/aaaaaaaaaaaaaaaa
+
+To undo it, remove the block and reload. Uploads then go back to being buffered by Nginx.
+
 ## Initial private single-workspace smoke
 Prerequisites: Git, Docker Engine, reachable VM, DNS domain pointing to VM, Caddy or existing trusted TLS proxy. Allow inbound 80/443 if using Caddy public ACME; restrict SSH. Do not expose raw editor port to internet. Domain below is a placeholder; substitute actual domain. Do not add secrets to repo or shell history.
 
