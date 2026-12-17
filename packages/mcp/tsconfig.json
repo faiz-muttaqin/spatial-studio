@@ -10,5 +10,9 @@
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist", "**/*.test.ts", "scripts"],
-  "references": [{ "path": "../core" }, { "path": "../geometry-script" }]
+  "references": [
+    { "path": "../core" },
+    { "path": "../geometry-script" },
+    { "path": "../scene-view" }
+  ]
 }

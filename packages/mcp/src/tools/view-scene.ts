@@ -35,6 +35,12 @@ export type SceneViewCapture = {
  * `editor_tab_required` when none answers.
  */
 export type SceneViewHost = {
+  /**
+   * The host draws the session's own scene, saved or not, so a view needs no project open: its
+   * `projectId` is then empty when the session has none. Without it the host draws the project
+   * as an editor tab shows it.
+   */
+  rendersSessionScene?: boolean
   capture(request: {
     projectId: string
     pose: SceneViewPose
@@ -44,6 +50,8 @@ export type SceneViewHost = {
     presentation?: SceneViewPresentation
     /** The light to render it in; the scene's own when absent. */
     lighting?: SceneViewLighting
+    /** Aborted when the client gives up on the call: a host that can stops drawing. */
+    signal?: AbortSignal
   }): Promise<SceneViewCapture>
   /** Crops the reference photo to a region; without it a view with a photo is refused. */
   crop?(
@@ -64,7 +72,7 @@ export function registerViewScene(
       inputSchema: z.object(viewSceneTool.input),
       annotations: READ_ONLY_TOOL_ANNOTATIONS,
     },
-    async (input) => {
+    async (input, context) => {
       try {
         if (!views)
           refuse(
@@ -72,7 +80,7 @@ export function registerViewScene(
             'This Pascal server has no editor to render with: take sizes and counts from the tools.',
           )
         const projectId = operations.getActiveScene()?.projectId
-        if (!projectId)
+        if (!projectId && !views!.rendersSessionScene)
           refuse('no_project', 'This session has no project open to look at: load or create one.')
         // No view of the person's here: core refuses camera 'current' without one.
         const { pose, size, crop, interior, presentation, lighting } = sceneViewPlan(
@@ -86,12 +94,13 @@ export function registerViewScene(
           )
         const [shot, cropped] = await Promise.all([
           views!.capture({
-            projectId: projectId!,
+            projectId: projectId ?? '',
             pose,
             size,
             ...(interior ? { interior } : {}),
             ...(presentation ? { presentation } : {}),
             ...(lighting ? { lighting } : {}),
+            signal: context.mcpReq.signal,
           }),
           crop ? views!.crop!(crop) : undefined,
         ])
