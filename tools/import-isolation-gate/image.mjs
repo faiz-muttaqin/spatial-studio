@@ -119,9 +119,10 @@ function slotFor(ctx, image, name, { gateRoutes }) {
     ['100000'],
   )
   const app = (operation, args = {}) => {
+    // Longer than any wait the operation itself was given.
     const r = ctx.docker(
       ['exec', helper, 'node', '/gate/slot-app.mjs', operation, ctx.b64(args)],
-      { timeout: 180_000 },
+      { timeout: Math.max(180_000, (args.timeoutMs ?? 0) + 30_000) },
     )
     if (r.code !== 0) throw new Error(`slot ${name}: ${operation} failed: ${r.err.slice(-400)}`)
     return JSON.parse(r.out.split('\n').at(-1))
