@@ -1,0 +1,472 @@
+import { Database } from 'bun:sqlite'
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
+import {
+  ImportUploadStore,
+  type ImportUploadStoreOptions,
+} from '../../../../../packages/mcp/src/imports/upload/store'
+import { issueSession, SESSION_COOKIE } from '../../../lib/self-host-auth'
+import { config, gateRequest } from '../../../proxy'
+import { __setImportUploadStoreForTests } from './_lib/store'
+import * as jobRoute from './[jobId]/route'
+import * as reissueRoute from './[jobId]/uploads/route'
+import * as createRoute from './route'
+import * as uploadRoute from './uploads/[uploadId]/route'
+
+/**
+ * The import routes against a real upload store (SQLite in a temp directory) built from source and
+ * injected, on a password-protected host with a scene API token, the way the VM runs.
+ */
+
+const ORIGIN = 'https://pascal.example'
+const SCENE_TOKEN = 'scene-api-token-for-tests'
+const KEYS = ['PASCAL_ADMIN_PASSWORD', 'PASCAL_SCENE_API_TOKEN', 'PASCAL_AUTH'] as const
+const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]))
+
+let dir = ''
+const stores: ImportUploadStore[] = []
+
+beforeAll(() => {
+  process.env.PASCAL_ADMIN_PASSWORD = 'secret'
+  process.env.PASCAL_SCENE_API_TOKEN = SCENE_TOKEN
+  delete process.env.PASCAL_AUTH
+})
+
+afterAll(() => {
+  for (const key of KEYS) {
+    if (saved[key] === undefined) delete process.env[key]
+    else process.env[key] = saved[key]
+  }
+})
+
+afterEach(() => {
+  __setImportUploadStoreForTests(null)
+  for (const store of stores.splice(0)) store.close()
+  if (dir) rmSync(dir, { recursive: true, force: true })
+  dir = ''
+})
+
+async function useStore(options: ImportUploadStoreOptions = {}) {
+  if (!dir) dir = mkdtempSync(join(tmpdir(), 'imports-routes-'))
+  const store = await ImportUploadStore.open({
+    databasePath: join(dir, 'pascal.db'),
+    freeBytes: async () => 1024 ** 4,
+    ...options,
+  })
+  stores.push(store)
+  __setImportUploadStoreForTests(store)
+  return store
+}
+
+const cookie = () => ({ cookie: `${SESSION_COOKIE}=${issueSession()}` })
+const sceneBearer = { authorization: `Bearer ${SCENE_TOKEN}` }
+const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const bytesOf = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) & 255)
+
+function body(bytes: Uint8Array) {
+  const state = { pulls: 0 }
+  let sent = false
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        state.pulls++
+        if (sent) controller.close()
+        else controller.enqueue(bytes)
+        sent = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return Object.assign(state, { stream })
+}
+
+const json = (path: string, method: string, value: unknown, headers: Record<string, string>) =>
+  new Request(`${ORIGIN}${path}`, {
+    method,
+    headers: { host: 'pascal.example', 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(value),
+  })
+
+const plain = (path: string, method: string, headers: Record<string, string> = {}) =>
+  new Request(`${ORIGIN}${path}`, { method, headers: { host: 'pascal.example', ...headers } })
+
+function putRequest(
+  url: string,
+  token: string | null,
+  stream: ReadableStream<Uint8Array>,
+  length?: number,
+) {
+  const headers: Record<string, string> = { host: 'pascal.example' }
+  if (token !== null) headers.authorization = `Bearer ${token}`
+  if (length !== undefined) headers['content-length'] = String(length)
+  return new Request(`${ORIGIN}${url}`, {
+    method: 'PUT',
+    headers,
+    body: stream,
+    duplex: 'half',
+  } as RequestInit)
+}
+
+const params = <T extends Record<string, string>>(value: T) => ({ params: Promise.resolve(value) })
+
+type Created = {
+  job: { id: string; state: string }
+  uploads: { uploadId: string; fileId: string; token: string; url: string; bytes: number }[]
+}
+
+async function declare(files: { path: string; role: string; bytes: number; sha256?: string }[]) {
+  const response = await createRoute.POST(
+    json('/api/imports', 'POST', { profile: 'balanced', files }, cookie()),
+  )
+  expect(response.status).toBe(201)
+  return (await response.json()) as Created
+}
+
+const put = (upload: Created['uploads'][number], bytes: Uint8Array, token = upload.token) =>
+  uploadRoute.PUT(
+    putRequest(upload.url, token, body(bytes).stream, bytes.byteLength),
+    params({ uploadId: upload.uploadId }),
+  )
+
+describe('route config', () => {
+  test('every import route runs on Node and is never cached', () => {
+    for (const route of [createRoute, jobRoute, reissueRoute, uploadRoute]) {
+      expect(route.runtime).toBe('nodejs')
+      expect(route.dynamic).toBe('force-dynamic')
+    }
+  })
+
+  test('the proxy skips the upload path, so its body streams, and gates nothing else here', () => {
+    for (const path of ['/api/imports/uploads/abcdefghijklmnop', '/api/imports/uploads/x.y'])
+      expect([path, unstable_doesMiddlewareMatch({ config, url: path })]).toEqual([path, false])
+    for (const path of [
+      '/api/imports',
+      '/api/imports/abcdefghijklmnop',
+      '/api/imports/abcdefghijklmnop/uploads',
+      '/api/importsx/uploads/abc',
+    ])
+      expect([path, unstable_doesMiddlewareMatch({ config, url: path })]).toEqual([path, true])
+    for (const path of ['/api/imports', '/api/imports/abcdefghijklmnop'])
+      expect(gateRequest(plain(path, 'GET'))).toBeNull()
+  })
+})
+
+describe('declaring a job', () => {
+  test('needs the admin session or the scene API token, and records which', async () => {
+    const store = await useStore()
+    const files = [{ path: 'model.blend', role: 'primary', bytes: 10 }]
+    expect(
+      (await createRoute.POST(json('/api/imports', 'POST', { profile: 'balanced', files }, {})))
+        .status,
+    ).toBe(401)
+    const wrong = { authorization: 'Bearer not-the-scene-token' }
+    expect(
+      (await createRoute.POST(json('/api/imports', 'POST', { profile: 'balanced', files }, wrong)))
+        .status,
+    ).toBe(401)
+
+    const byAdmin = await declare(files)
+    expect(byAdmin.job.state).toBe('uploading')
+    expect(byAdmin.uploads[0]?.url).toBe(`/api/imports/uploads/${byAdmin.uploads[0]?.uploadId}`)
+    expect(byAdmin.uploads[0]?.token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+
+    const response = await createRoute.POST(
+      json('/api/imports', 'POST', { profile: 'balanced', files, principal: 'admin' }, sceneBearer),
+    )
+    expect(response.status).toBe(201)
+    const byAgent = (await response.json()) as Created
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    // An upload capability is not a scene API credential.
+    const withUploadToken = { authorization: `Bearer ${byAdmin.uploads[0]?.token}` }
+    expect(
+      (
+        await createRoute.POST(
+          json('/api/imports', 'POST', { profile: 'balanced', files }, withUploadToken),
+        )
+      ).status,
+    ).toBe(401)
+    expect(store.getImportJob(byAgent.job.id)?.state).toBe('uploading')
+    const db = new Database(join(dir, 'pascal.db'), { readonly: true })
+    const principals = (
+      db.query('SELECT id, principal FROM import_jobs ORDER BY created_at, rowid').all() as {
+        id: string
+        principal: string
+      }[]
+    ).map((row) => [row.id, row.principal])
+    db.close()
+    expect(principals).toEqual([
+      [byAdmin.job.id, 'admin'],
+      [byAgent.job.id, 'scene-token'],
+    ])
+  })
+
+  test('answers 415, 400 and 413 for bodies it cannot take', async () => {
+    await useStore()
+    const ok = { path: 'model.blend', role: 'primary', bytes: 10 }
+    const text = new Request(`${ORIGIN}/api/imports`, {
+      method: 'POST',
+      headers: { host: 'pascal.example', 'content-type': 'text/plain', ...cookie() },
+      body: '{}',
+    })
+    expect((await createRoute.POST(text)).status).toBe(415)
+    const broken = new Request(`${ORIGIN}/api/imports`, {
+      method: 'POST',
+      headers: { host: 'pascal.example', 'content-type': 'application/json', ...cookie() },
+      body: '{"profile":',
+    })
+    expect((await createRoute.POST(broken)).status).toBe(400)
+    const cases: [unknown, number, string][] = [
+      [[{ ...ok, path: '../x' }], 400, 'invalid_path'],
+      [[{ ...ok, bytes: 16 * 1024 * 1024 + 1 }], 413, 'file_too_large'],
+      [[{ ...ok, role: 'dependency' }], 400, 'primary_count'],
+    ]
+    for (const [files, status, error] of cases) {
+      const response = await createRoute.POST(
+        json('/api/imports', 'POST', { profile: 'balanced', files }, cookie()),
+      )
+      expect([response.status, ((await response.json()) as { error: string }).error]).toEqual([
+        status,
+        error,
+      ])
+    }
+    const huge = json(
+      '/api/imports',
+      'POST',
+      { profile: 'balanced', files: [ok], pad: 'x'.repeat(200 * 1024) },
+      cookie(),
+    )
+    expect((await createRoute.POST(huge)).status).toBe(413)
+  })
+})
+
+describe('uploading a file', () => {
+  test('streams in with the capability: 201 first, 200 for a repeat, and the job queues', async () => {
+    await useStore()
+    const model = bytesOf(40 * 1024)
+    const created = await declare([
+      { path: 'model.blend', role: 'primary', bytes: model.byteLength, sha256: sha(model) },
+    ])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    const first = await put(upload, model)
+    expect(first.status).toBe(201)
+    expect(await first.json()).toEqual({
+      upload: {
+        uploadId: upload.uploadId,
+        fileId: upload.fileId,
+        bytes: model.byteLength,
+        sha256: sha(model),
+      },
+      job: { id: created.job.id, state: 'queued' },
+    })
+    expect((await put(upload, model)).status).toBe(200)
+    const view = await jobRoute.GET(
+      plain(`/api/imports/${created.job.id}`, 'GET', cookie()),
+      params({ jobId: created.job.id }),
+    )
+    expect(((await view.json()) as { job: { state: string } }).job.state).toBe('queued')
+  })
+
+  test('takes the capability only from the Authorization header', async () => {
+    await useStore()
+    const model = bytesOf(1000)
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 1000 }])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    const attempts: [string, Record<string, string>, number, string][] = [
+      [upload.url, {}, 401, 'unauthorized'],
+      [upload.url, cookie(), 401, 'unauthorized'],
+      [upload.url, sceneBearer, 401, 'invalid_token'],
+      [upload.url, { authorization: `Basic ${upload.token}` }, 401, 'unauthorized'],
+      [`${upload.url}?token=${upload.token}`, {}, 400, 'query_not_allowed'],
+      [`${upload.url}?x=1`, { authorization: `Bearer ${upload.token}` }, 400, 'query_not_allowed'],
+      [
+        '/api/imports/uploads/zzzzzzzzzzzzzzzz',
+        { authorization: `Bearer ${upload.token}` },
+        404,
+        'not_found',
+      ],
+    ]
+    for (const [url, headers, status, error] of attempts) {
+      const feed = body(model)
+      const request = new Request(`${ORIGIN}${url}`, {
+        method: 'PUT',
+        headers: { host: 'pascal.example', ...headers },
+        body: feed.stream,
+        duplex: 'half',
+      } as RequestInit)
+      const uploadId = url.split('/').pop()?.split('?')[0] as string
+      const response = await uploadRoute.PUT(request, params({ uploadId }))
+      expect([
+        url.slice(0, 40),
+        response.status,
+        ((await response.json()) as { error: string }).error,
+      ]).toEqual([url.slice(0, 40), status, error])
+      if (status === 401) expect(response.headers.get('www-authenticate')).toStartWith('Bearer')
+      expect(feed.pulls).toBe(0)
+    }
+    expect((await put(upload, model)).status).toBe(201)
+  })
+
+  test('answers 413 for a declared length over the limit without reading the body', async () => {
+    await useStore()
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 1000 }])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    const feed = body(bytesOf(2000))
+    const response = await uploadRoute.PUT(
+      putRequest(upload.url, upload.token, feed.stream, 32 * 1024 * 1024),
+      params({ uploadId: upload.uploadId }),
+    )
+    expect(response.status).toBe(413)
+    expect(feed.pulls).toBe(0)
+    const chunked = await uploadRoute.PUT(
+      putRequest(upload.url, upload.token, body(bytesOf(5000)).stream),
+      params({ uploadId: upload.uploadId }),
+    )
+    expect([chunked.status, ((await chunked.json()) as { error: string }).error]).toEqual([
+      413,
+      'too_large',
+    ])
+  })
+
+  test('answers 507 when the volume is short of space and 409 once a capability failed', async () => {
+    await useStore({ freeBytes: async () => 1024 })
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 1000 }])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    expect((await put(upload, bytesOf(1000))).status).toBe(507)
+
+    await useStore()
+    const again = await declare([
+      { path: 'model.blend', role: 'primary', bytes: 1000, sha256: '0'.repeat(64) },
+    ])
+    const target = again.uploads[0] as Created['uploads'][number]
+    expect((await put(target, bytesOf(1000))).status).toBe(422)
+    const closed = await put(target, bytesOf(1000))
+    expect([closed.status, ((await closed.json()) as { error: string }).error]).toEqual([
+      409,
+      'upload_closed',
+    ])
+  })
+
+  test('a new capability comes from the job owner, never from the old token', async () => {
+    await useStore()
+    const model = bytesOf(1000)
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 1000 }])
+    const upload = created.uploads[0] as Created['uploads'][number]
+    const reissue = (headers: Record<string, string>) =>
+      reissueRoute.POST(
+        json(`/api/imports/${created.job.id}/uploads`, 'POST', { fileId: upload.fileId }, headers),
+        params({ jobId: created.job.id }),
+      )
+    expect((await reissue({ authorization: `Bearer ${upload.token}` })).status).toBe(401)
+    const response = await reissue(cookie())
+    expect(response.status).toBe(201)
+    const { upload: fresh } = (await response.json()) as { upload: Created['uploads'][number] }
+    expect(fresh.fileId).toBe(upload.fileId)
+    expect(fresh.token).not.toBe(upload.token)
+    expect((await put(upload, model)).status).toBe(409)
+    expect((await put(fresh, model)).status).toBe(201)
+    expect((await reissue(cookie())).status).toBe(409)
+  })
+})
+
+describe('reading and cancelling', () => {
+  test('GET and DELETE need the session or scene token; an upload token is not enough', async () => {
+    await useStore()
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 1000 }])
+    const id = created.job.id
+    const uploadBearer = { authorization: `Bearer ${created.uploads[0]?.token}` }
+    for (const headers of [{}, uploadBearer]) {
+      expect(
+        (await jobRoute.GET(plain(`/api/imports/${id}`, 'GET', headers), params({ jobId: id })))
+          .status,
+      ).toBe(401)
+      expect(
+        (
+          await jobRoute.DELETE(
+            plain(`/api/imports/${id}`, 'DELETE', headers),
+            params({ jobId: id }),
+          )
+        ).status,
+      ).toBe(401)
+    }
+    expect(
+      (
+        await jobRoute.GET(
+          plain('/api/imports/zzzzzzzzzzzzzzzz', 'GET', sceneBearer),
+          params({ jobId: 'zzzzzzzzzzzzzzzz' }),
+        )
+      ).status,
+    ).toBe(404)
+    expect(
+      (await jobRoute.GET(plain(`/api/imports/${id}`, 'GET', sceneBearer), params({ jobId: id })))
+        .status,
+    ).toBe(200)
+    const cancelled = await jobRoute.DELETE(
+      plain(`/api/imports/${id}`, 'DELETE', sceneBearer),
+      params({ jobId: id }),
+    )
+    expect(await cancelled.json()).toEqual({ job: { id, state: 'cancelled' } })
+    expect(
+      (await put(created.uploads[0] as Created['uploads'][number], bytesOf(1000))).status,
+    ).toBe(409)
+  })
+
+  test('a queued job is not cancelled here', async () => {
+    await useStore()
+    const model = bytesOf(100)
+    const created = await declare([{ path: 'model.blend', role: 'primary', bytes: 100 }])
+    expect((await put(created.uploads[0] as Created['uploads'][number], model)).status).toBe(201)
+    const response = await jobRoute.DELETE(
+      plain(`/api/imports/${created.job.id}`, 'DELETE', cookie()),
+      params({ jobId: created.job.id }),
+    )
+    expect([response.status, await response.json()]).toEqual([
+      409,
+      { error: 'not_cancellable', detail: 'queued' },
+    ])
+  })
+
+  test('no response after creation, and nothing logged, carries a token', async () => {
+    const logged: string[] = []
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(' '))
+      }),
+    )
+    try {
+      await useStore()
+      const model = bytesOf(500)
+      const created = await declare([
+        { path: 'model.blend', role: 'primary', bytes: 500 },
+        { path: 'tex.png', role: 'dependency', bytes: 500 },
+      ])
+      const [m, t] = created.uploads as [Created['uploads'][number], Created['uploads'][number]]
+      const texts = [
+        await (await put(m, model)).text(),
+        await (await put(m, model)).text(),
+        await (await put(t, bytesOf(10))).text(),
+        await (await put(t, model)).text(),
+        await (
+          await jobRoute.GET(
+            plain(`/api/imports/${created.job.id}`, 'GET', cookie()),
+            params({ jobId: created.job.id }),
+          )
+        ).text(),
+        await (
+          await jobRoute.DELETE(
+            plain(`/api/imports/${created.job.id}`, 'DELETE', cookie()),
+            params({ jobId: created.job.id }),
+          )
+        ).text(),
+      ]
+      for (const text of [...texts, ...logged])
+        for (const token of [m.token, t.token]) expect(text).not.toContain(token)
+      expect(texts[4]).not.toContain(dir)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+})

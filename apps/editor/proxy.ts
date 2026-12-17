@@ -15,7 +15,7 @@ const OPEN_PATHS = new Set([
   '/api/auth/logout',
 ])
 const OPEN_PREFIXES = ['/embed/']
-const SELF_GUARDED_API_PREFIXES = ['/api/scenes', '/api/artifacts']
+const SELF_GUARDED_API_PREFIXES = ['/api/scenes', '/api/artifacts', '/api/imports']
 
 export function proxy(request: NextRequest) {
   const gated = gateRequest(request)
@@ -56,7 +56,10 @@ export const config = {
   // and `app/favicon.ico`, listed by location. Exclude assets by where they
   // live, never by a file extension, since dynamic route segments accept dots.
   // Keep this in sync with the folders in `public/`.
+  // Also skipped: the streamed import upload. When the proxy runs, Next reads the
+  // whole request body into memory first and cuts it at `proxyClientMaxBodySize`;
+  // that route checks its own bearer capability before it reads a byte.
   matcher: [
-    '/((?!_next/|favicon\\.ico$|(?:audios|demos|fonts|hdri|icons|items|material|material-preview)/|[^/]+\\.svg$).*)',
+    '/((?!_next/|favicon\\.ico$|api/imports/uploads/|(?:audios|demos|fonts|hdri|icons|items|material|material-preview)/|[^/]+\\.svg$).*)',
   ],
 }
