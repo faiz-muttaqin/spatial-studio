@@ -10,7 +10,7 @@ export const PID_LIMIT_ERRORS = new Set(['EAGAIN'])
 
 // ---------------------------------------------------------------- command line
 
-const FLAGS = new Set(['app-image', 'worker-image', 'scenario', 'out'])
+const FLAGS = new Set(['app-image', 'worker-image', 'import-worker-image', 'scenario', 'out'])
 
 /** Every flag takes exactly one value; `--scenario` may repeat. Throws an Error on anything else. */
 export function parseArgs(argv) {
@@ -161,10 +161,10 @@ function shapeError(p) {
  * observed while the fork and memory bombs ran; `runProblems` are problems already known (timeouts,
  * unparseable output).
  */
-export function assess(found, notes, runProblems = []) {
+export function assess(found, notes, runProblems = [], ids = PROBE_IDS) {
   const problems = [...runProblems]
   const probes = new Map()
-  for (const id of PROBE_IDS) {
+  for (const id of ids) {
     const p = found.get(id)
     if (!p) {
       problems.push(`${id}: no result was received`)
@@ -317,4 +317,95 @@ export function summarise(results, all) {
     gateResult: gatePassed ? 'pass' : complete || !clean ? 'fail' : 'not-a-gate-result',
     exitCode: gatePassed ? 0 : complete || !clean ? 1 : 3,
   }
+}
+
+// ---------------------------------------------------------------- the import worker image
+
+/**
+ * The checks the worker image's PID 1 must report, passed, with the production mounts: a copy of
+ * `WORKER_SELF_CHECKS` in packages/mcp/src/imports/worker/slot/protocol.ts (the gate runs on a host
+ * with Node and Docker only, so it cannot import the TypeScript). Keep the two in step.
+ */
+export const REQUIRED_SELF_CHECKS = [
+  'pid-1',
+  'not-dumpable',
+  'not-root',
+  'no-capabilities',
+  'no-new-privileges',
+  'seccomp',
+  'no-network',
+  'read-only-root',
+  'slot-mounts-only',
+  'out-is-tmpfs',
+  'environment',
+  'no-runtime-socket',
+  'cgroup-limits',
+  'rlimit-tool',
+  'routes',
+]
+
+const probeResult = (probe, name, failures, detail) => ({
+  probe,
+  name,
+  status: failures.length ? 'fail' : 'pass',
+  failures,
+  detail,
+})
+
+/** W1: the ready file of a worker started exactly as the Compose service would start it. */
+export function selfCheckProbe(ready) {
+  const failures = []
+  if (!ready) failures.push('the worker never announced itself')
+  const checks = ready?.selfCheck ?? []
+  for (const name of REQUIRED_SELF_CHECKS) {
+    const c = checks.find((x) => x.name === name)
+    if (!c) failures.push(`${name}: not reported`)
+    else if (!c.passed) failures.push(`${name}: ${c.detail}`)
+  }
+  return probeResult(
+    'W1',
+    'The worker passes its self-check with the production mounts and options',
+    failures,
+    { checks },
+  )
+}
+
+/** W2: one job per generation; the restart policy starts a fresh one with a new boot id. */
+export function generationProbe({ status, restartsBefore, restartsAfter, firstBoot, nextBoot }) {
+  const failures = []
+  if (status?.outcome !== 'exited' || status.code !== 0)
+    failures.push(`the job did not end with exit 0 (${JSON.stringify(status ?? null)})`)
+  if (!(restartsAfter > restartsBefore)) failures.push('the worker was not restarted after its job')
+  if (!nextBoot) failures.push('no new generation announced itself')
+  else if (nextBoot === firstBoot) failures.push('the same generation announced itself twice')
+  return probeResult(
+    'W2',
+    'One job per generation: the worker exits after it and the restart policy starts a fresh one',
+    failures,
+    { status, restartsBefore, restartsAfter },
+  )
+}
+
+/**
+ * W3 and W4: a sleeping converter stopped by the worker's own deadline (no application action) or
+ * by a cancel file; the generation is gone within `boundMs` and nothing marked survives.
+ */
+export function stopProbe(id, name, { expected, status, gone, waitedMs, boundMs, survivors }) {
+  const failures = []
+  if (!gone) failures.push(`the worker still held its slot after ${waitedMs} ms (bound ${boundMs} ms)`)
+  if (status?.outcome !== expected)
+    failures.push(`the worker reported ${status?.outcome ?? 'no status'}, not ${expected}`)
+  if (survivors === null) failures.push('the surviving processes could not be counted')
+  else if (survivors > 0) failures.push(`${survivors} converter processes survived`)
+  return probeResult(id, name, failures, { status, waitedMs, boundMs, survivors })
+}
+
+/** W5, folded with the host's view: PID 1 still running and never restarted by the attempt. */
+export function pid1Probe(fromInside, { running, restartsBefore, restartsAfter }) {
+  if (!fromInside) return null
+  const failures = [...fromInside.failures]
+  if (!running) failures.push('the worker container stopped')
+  if (restartsAfter !== restartsBefore)
+    failures.push('the worker was restarted, so PID 1 died during the probes or the bombs')
+  return { ...fromInside, status: failures.length ? 'fail' : 'pass', failures }
 }
