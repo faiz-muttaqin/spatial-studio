@@ -89,7 +89,7 @@ def sources(s, o, source, skipped):
 
 def integrate(s, o, items):
     grid = o3d.t.geometry.VoxelBlockGrid(("tsdf", "weight", "color"), (o3d.core.float32,) * 3, ((1), (1), (3)),
-                                         o.voxel, 16, 20000, o3d.core.Device("CPU:0"))
+                                         o.voxel, 16, o.blocks, o3d.core.Device("CPU:0"))
     used = 0
     for f, d, k in items:
         if not (d > 0).any():
@@ -146,6 +146,8 @@ def main():
     a.add_argument("--frames", type=int, default=0)
     a.add_argument("--min-weight", type=float, default=1.0)
     a.add_argument("--edges", choices=["none", "jump", "plane"], default="plane")
+    a.add_argument("--blocks", type=int, default=2000,
+                   help="voxel blocks allocated up front, about 80 kB each; the grid grows past it and the surface is the same")
     o = a.parse_args()
     s = Scene(o.scene).subset(o.frames)
     t0 = time.time()

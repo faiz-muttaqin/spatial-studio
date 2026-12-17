@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 : > "$out"
 
 for image in recon-lab:light recon-lab:models; do
-  compressed=$(docker image inspect -f '{{.Size}}' "$image")
+  compressed=$(docker save "$image" | wc -c)
   unpacked=$(docker run --rm --network none "$image" sh -c 'du -sxk / 2>/dev/null | cut -f1')
   docker run --rm --network none -w / "$image" python -c '
 import importlib.metadata as m, json, sys

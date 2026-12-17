@@ -88,6 +88,12 @@ class Provenance(unittest.TestCase):
         c = v[f[labels == prov.INFERRED]].mean(1).astype(np.float32)
         self.assertGreaterEqual(measured.compute_distance(o3d.core.Tensor(c)).numpy().min(), 0.04 - 1e-4)
 
+    def test_the_initial_voxel_allocation_does_not_change_the_surface(self):
+        run("fuse.py", self.dir / "room", self.dir / "grown.ply", "--blocks", 50)
+        mv, mf, _ = load(self.dir / "measured.ply")
+        gv, gf, _ = load(self.dir / "grown.ply")
+        np.testing.assert_allclose(triangle_set(gv, gf), triangle_set(mv, mf), atol=2e-4)
+
     def test_depth_without_a_declaration_is_unknown(self):
         _, _, labels = load(self.dir / "unknown.ply")
         self.assertTrue((labels == prov.UNKNOWN).all())

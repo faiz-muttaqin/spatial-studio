@@ -1,8 +1,9 @@
 """Make ARCore-like sensor depth for a real scene: 160 px wide, larger correlated errors, holes, rated confidence.
 
-usage: degrade.py SCENE OUT_SCENE [--noise REL] [--bias REL] [--holes SHARE] [--seed S]
-This is an assumed error model, not a phone recording. It starts from the reference depth, so the result
-shares nothing with the iPad sensor whose data some depth models were trained on.
+usage: degrade.py SCENE OUT_SCENE [--from gt|sensor] [--noise REL] [--bias REL] [--holes SHARE] [--seed S]
+This is an assumed error model, not a phone recording. By default it starts from the reference depth, so the result
+shares nothing with the iPad sensor whose data some depth models were trained on. `--from sensor` starts from the
+scan's own depth instead, for frames that have no reference.
 """
 import argparse
 import json
@@ -16,6 +17,7 @@ from scene import Scene, resample, scale_k, write_depth
 a = argparse.ArgumentParser()
 a.add_argument("scene")
 a.add_argument("out", type=Path)
+a.add_argument("--from", dest="source", choices=["gt", "sensor"], default="gt")
 a.add_argument("--noise", type=float, default=0.04, help="correlated range error at 3 m, as a share of distance")
 a.add_argument("--bias", type=float, default=0.0)
 a.add_argument("--holes", type=float, default=0.25)
@@ -23,7 +25,7 @@ a.add_argument("--seed", type=int, default=7)
 o = a.parse_args()
 rng = np.random.default_rng(o.seed)
 s = Scene(o.scene)
-for sub in ("rgb", "gt"):
+for sub in ("rgb", "gt") if o.source == "gt" else ("rgb",):
     o.out.mkdir(parents=True, exist_ok=True)
     if not (o.out / sub).exists():
         (o.out / sub).symlink_to(Path("..") / s.dir.name / sub)
@@ -36,7 +38,11 @@ def field(shape, sigma):
 
 
 for f in s.frames:
-    g, k = s.depth(f, "gt"), f["gt_k"]
+    if o.source == "gt":
+        g, k = s.depth(f, "gt"), f["gt_k"]
+    else:
+        k = f["k"]
+        g = resample(s.depth(f), f["depth_k"], k, tuple(f["wh"]))
     wh = (160, round(160 * f["wh"][1] / f["wh"][0]))
     dk = scale_k(k, f["wh"], wh)
     d = cv2.GaussianBlur(resample(g, k, dk, wh), (3, 3), 0)  # depth-from-motion smears edges
@@ -54,6 +60,6 @@ for f in s.frames:
     conf[d == 0] = 0
     write_depth(o.out / "depth" / f"{f['id']}.png", d)
     cv2.imwrite(str(o.out / "conf" / f"{f['id']}.png"), conf.astype(np.uint8))
-    f.update(depth=f"depth/{f['id']}.png", conf=f"conf/{f['id']}.png", depth_k=dk, depth_provenance="measured")
-(o.out / "scene.json").write_text(json.dumps(dict(s.meta, name=o.out.name, degraded=vars(o) | dict(out=None))))
+    f.update(depth=f"depth/{f['id']}.png", conf=f"conf/{f['id']}.png", depth_k=dk, depth_wh=list(wh), depth_provenance="measured")
+(o.out / "scene.json").write_text(json.dumps(dict(s.meta, name=o.out.name, degraded={k_: v for k_, v in vars(o).items() if k_ != "out"})))
 print(o.out.name, len(s.frames), "frames")
