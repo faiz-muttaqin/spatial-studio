@@ -1850,6 +1850,10 @@ msgid "app.sharePanel.copy"
 msgstr "Copy"
 
 #: apps/editor/components/share-panel.tsx
+msgid "app.sharePanel.couldNotChangeTheView"
+msgstr "Could not change what the link shows."
+
+#: apps/editor/components/share-panel.tsx
 msgid "app.sharePanel.couldNotReadTheSharingState"
 msgstr "Could not read the sharing state."
 
@@ -1892,6 +1896,22 @@ msgstr "Public link"
 #: apps/editor/components/share-panel.tsx
 msgid "app.sharePanel.shareProject"
 msgstr "Share project"
+
+#: apps/editor/components/share-panel.tsx
+msgid "app.sharePanel.visitorsCanAlsoOrbit"
+msgstr "Visitors can also orbit, select objects and open the floor plan."
+
+#: apps/editor/components/share-panel.tsx
+msgid "app.sharePanel.visitorsCanOnlyWalk"
+msgstr "Visitors can only walk through the project."
+
+#: apps/editor/components/share-panel.tsx
+msgid "app.sharePanel.walkOnly"
+msgstr "Walking only"
+
+#: apps/editor/components/viewer-error-boundary.tsx
+msgid "app.viewerErrorBoundary.couldNotBeShown"
+msgstr "This project could not be shown in 3D here. Try a browser with hardware acceleration turned on."
 
 #: apps/editor/components/viewer-toolbar.tsx
 msgid "app.viewerToolbar.above"
@@ -2163,6 +2183,26 @@ msgstr "Walkthrough"
 #: apps/editor/components/viewer-toolbar.tsx
 msgid "app.viewerToolbar.wallsLabel"
 msgstr "Walls: {label}"
+
+#: apps/editor/components/walk-viewer.tsx
+msgid "app.walkViewer.keyboardControls"
+msgstr "Walk with W A S D or the arrow keys, look with the mouse, hold Shift to run, press E to open a door and Esc to stop."
+
+#: apps/editor/components/walk-viewer.tsx
+msgid "app.walkViewer.loading"
+msgstr "Loading the project…"
+
+#: apps/editor/components/walk-viewer.tsx
+msgid "app.walkViewer.start"
+msgstr "Start walking"
+
+#: apps/editor/components/walk-viewer.tsx
+msgid "app.walkViewer.touchControls"
+msgstr "Drag on the left half of the screen to walk and on the right half to look around."
+
+#: apps/editor/components/walk-viewer.tsx
+msgid "app.walkViewer.viewOnly"
+msgstr "View only. Look around by walking through the project."
 
 #: packages/viewer/src/ui/lib/level-name.ts
 msgid "core.level.basement"

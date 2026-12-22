@@ -152,7 +152,8 @@ Use the UI styling setup below for the HUD. Click the canvas to lock the pointer
 Space jumps, Shift runs, Ctrl crouches, E/R or a locked-pointer click operates the targeted object,
 and T closes it. P frees the cursor and click/P resumes. Escape or losing pointer lock exits.
 A placed spawn controls entry position and heading; otherwise the controller derives a grounded
-spawn from the camera and live collider world. Disable other camera controls while walking.
+spawn from the camera and live collider world, or, with `startInRoom`, from the largest room on the
+ground storey (for a visitor who cannot frame a start first). Disable other camera controls while walking.
 
 The controller publishes floor, room and interaction prompts to `useFirstPersonHud`. Its main and
 `viewer/ui` exports reference the same store. Mount the HUD outside the canvas and pass those

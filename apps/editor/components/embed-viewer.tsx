@@ -19,11 +19,13 @@ import {
 } from '@pascal-app/editor'
 import { InteractiveSystem, SceneEnvironment, useViewer, Viewer } from '@pascal-app/viewer'
 import Image from 'next/image'
-import { Component, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { EmbedCameraControls } from '@/components/embed-camera-controls'
+import { ViewerErrorBoundary } from '@/components/viewer-error-boundary'
 import { useLocalArtifactStore } from '@/lib/local-artifact-store'
 import { cn } from '@/lib/utils'
+import { requestWalkthroughPointerLock } from '@/lib/walkthrough-pointer-lock'
 
 interface EmbedViewerProps {
   id: string
@@ -207,43 +209,4 @@ function EmbedWalkthroughHud() {
       zoneLabel={zoneLabel}
     />
   )
-}
-
-/**
- * Lock the pointer on the 3D canvas inside the walkthrough click, as Preview
- * does. A refused lock (the browser's re-lock cooldown) is fine: clicking the
- * canvas locks it.
- */
-function requestWalkthroughPointerLock() {
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-pascal-viewer-3d] canvas')
-  if (!canvas) return
-  if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = -1
-  canvas.focus({ preventScroll: true })
-  if (document.pointerLockElement === canvas) return
-  try {
-    const result = canvas.requestPointerLock?.() as Promise<void> | undefined
-    result?.catch?.(() => {})
-  } catch {
-    // Clicking the canvas still locks.
-  }
-}
-
-class ViewerErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-
-  static getDerivedStateFromError() {
-    return { failed: true }
-  }
-
-  render() {
-    if (!this.state.failed) return this.props.children
-    return (
-      <div className="flex h-full w-full items-center justify-center p-6 text-center">
-        <p className="max-w-sm text-neutral-600 text-sm">
-          This project could not be shown in 3D here. Try a browser with hardware acceleration
-          turned on.
-        </p>
-      </div>
-    )
-  }
 }

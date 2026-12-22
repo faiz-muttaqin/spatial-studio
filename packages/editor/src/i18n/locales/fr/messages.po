@@ -4298,6 +4298,15 @@ msgstr "Copié"
 msgid "app.sharePanel.copy"
 msgstr "Copier"
 
+# Source-Hash: af379b53943fe4d1
+# Review: required
+# AI-Provider: claude-code
+# English: "Could not change what the link shows."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.couldNotChangeTheView"
+msgstr "Impossible de modifier ce que montre le lien."
+
 # Source-Hash: 8ff50e1a9962a4db
 # Review: required
 # AI-Provider: claude-code
@@ -4407,6 +4416,42 @@ msgstr "Lien public"
 #, fuzzy
 msgid "app.sharePanel.shareProject"
 msgstr "Partager le projet"
+
+# Source-Hash: 8ae4ace06f963ccd
+# Review: required
+# AI-Provider: claude-code
+# English: "Visitors can also orbit, select objects and open the floor plan."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.visitorsCanAlsoOrbit"
+msgstr "Les visiteurs peuvent aussi tourner autour du projet, sélectionner des objets et ouvrir le plan d’étage."
+
+# Source-Hash: ee2625c14d4c4c5a
+# Review: required
+# AI-Provider: claude-code
+# English: "Visitors can only walk through the project."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.visitorsCanOnlyWalk"
+msgstr "Les visiteurs peuvent uniquement parcourir le projet à pied."
+
+# Source-Hash: 058f3d7b7b5874bf
+# Review: required
+# AI-Provider: claude-code
+# English: "Walking only"
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.walkOnly"
+msgstr "Visite uniquement"
+
+# Source-Hash: 7eb1bc94abc784f8
+# Review: required
+# AI-Provider: claude-code
+# English: "This project could not be shown in 3D here. Try a browser with hardware acceleration turned on."
+#: apps/editor/components/viewer-error-boundary.tsx
+#, fuzzy
+msgid "app.viewerErrorBoundary.couldNotBeShown"
+msgstr "Impossible d’afficher ce projet en 3D ici. Essayez un navigateur avec l’accélération matérielle activée."
 
 # Source-Hash: c90de8776040735c
 # Review: required
@@ -5080,6 +5125,51 @@ msgstr "Visite"
 #, fuzzy
 msgid "app.viewerToolbar.wallsLabel"
 msgstr "Murs : {label}"
+
+# Source-Hash: acf722bd4de1127f
+# Review: required
+# AI-Provider: claude-code
+# English: "Walk with W A S D or the arrow keys, look with the mouse, hold Shift to run, press E to open a door and Esc to stop."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.keyboardControls"
+msgstr "Marchez avec W A S D ou les touches fléchées, regardez avec la souris, maintenez Maj pour courir, appuyez sur E pour ouvrir une porte et sur Échap pour arrêter."
+
+# Source-Hash: 4791b566d52fc25e
+# Review: required
+# AI-Provider: claude-code
+# English: "Loading the project…"
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.loading"
+msgstr "Chargement du projet…"
+
+# Source-Hash: 242de55a64a949ea
+# Review: required
+# AI-Provider: claude-code
+# English: "Start walking"
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.start"
+msgstr "Commencer la visite"
+
+# Source-Hash: 170c427620db43ce
+# Review: required
+# AI-Provider: claude-code
+# English: "Drag on the left half of the screen to walk and on the right half to look around."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.touchControls"
+msgstr "Faites glisser sur la moitié gauche de l’écran pour marcher et sur la moitié droite pour regarder autour de vous."
+
+# Source-Hash: 26833b26234e9609
+# Review: required
+# AI-Provider: claude-code
+# English: "View only. Look around by walking through the project."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.viewOnly"
+msgstr "Lecture seule. Découvrez le projet en le parcourant à pied."
 
 # Source-Hash: 8caa959c0ae800c3
 # Review: human

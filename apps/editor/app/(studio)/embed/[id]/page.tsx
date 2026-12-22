@@ -3,7 +3,8 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { EmbedViewer } from '@/components/embed-viewer'
-import { isSceneShared } from '@/lib/scene-sharing'
+import { WalkViewer } from '@/components/walk-viewer'
+import { type ShareView, sceneShareView } from '@/lib/scene-sharing'
 import { getSceneOperations } from '@/lib/scene-store-server'
 
 export const dynamic = 'force-dynamic'
@@ -11,14 +12,17 @@ export const dynamic = 'force-dynamic'
 interface SharedScene {
   name: string
   graph: SceneGraph
+  view: ShareView
 }
 
 // Metadata and the page both need the scene; `cache` loads it once per request.
 const loadSharedScene = cache(async (id: string): Promise<SharedScene | null> => {
-  // `isSceneShared` throws on an id that cannot be a scene; that is a 404 here, not a 500.
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !(await isSceneShared(id))) return null
+  // The id of a private scene, or of none, is a 404.
+  const view = await sceneShareView(id)
+  if (!view) return null
   const operations = await getSceneOperations()
-  return (await operations.loadStoredScene(id)) as SharedScene | null
+  const scene = (await operations.loadStoredScene(id)) as Omit<SharedScene, 'view'> | null
+  return scene && { name: scene.name, graph: scene.graph, view }
 })
 
 export async function generateMetadata({ params }: PageProps<'/embed/[id]'>): Promise<Metadata> {
@@ -34,6 +38,8 @@ export default async function EmbedPage({ params, searchParams }: PageProps<'/em
   const [{ id }, { ui }] = await Promise.all([params, searchParams])
   const scene = await loadSharedScene(id)
   if (!scene) notFound()
+  // The owner's choice, read from the share itself: nothing in the address widens it.
+  if (scene.view === 'walk') return <WalkViewer graph={scene.graph} id={id} name={scene.name} />
   // `?ui=0` is the bare 3D view: no header, controls bar or 3D/2D switcher.
   const chrome = ui !== '0' && ui !== 'false'
   return <EmbedViewer chrome={chrome} graph={scene.graph} id={id} name={scene.name} />

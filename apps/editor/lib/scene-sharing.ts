@@ -8,6 +8,12 @@ const SCENE_ID = /^[A-Za-z0-9_-]{1,64}$/
 const ARTIFACT_HASH = /^[0-9a-f]{64}$/
 const ARTIFACT_REFERENCE = /[0-9a-f]{64}/g
 
+/**
+ * What a shared link opens: `walk` lets a visitor only walk through the project; `full` is the
+ * read-only viewer with orbit, plan and selection. Neither can edit.
+ */
+export type ShareView = 'walk' | 'full'
+
 type ArtifactIndex = SceneVersionStamp & { fileKey: string; hashes: Set<string> }
 
 const artifactIndexCache = new Map<string, ArtifactIndex>()
@@ -42,11 +48,26 @@ export async function isSceneShared(id: string): Promise<boolean> {
   }
 }
 
-export async function setSceneShared(id: string, shared: boolean): Promise<void> {
+/** What the scene's link opens, or null while the scene is private. */
+export async function sceneShareView(id: string): Promise<ShareView | null> {
+  if (!SCENE_ID.test(id)) return null
+  try {
+    // An empty file is a share from before views existed: the full viewer it was turned on with.
+    return (await readFile(shareFile(id), 'utf8')) === '' ? 'full' : 'walk'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+export async function setSceneShared(
+  id: string,
+  shared: boolean,
+  view: ShareView = 'full',
+): Promise<void> {
   const file = shareFile(id)
   if (shared) {
-    await mkdir(dirname(file), { recursive: true })
-    await writeFile(file, '')
+    await replaceFile(file, view === 'full' ? '' : view)
     try {
       await indexSceneArtifacts(id)
     } catch (error) {
@@ -184,19 +205,24 @@ function writeArtifactIndex(id: string, stamp: SceneVersionStamp, graph: unknown
   const hashes = [...new Set(JSON.stringify(graph ?? null).match(ARTIFACT_REFERENCE) ?? [])]
   return withArtifactIndexLock(id, async () => {
     if (!sameStamp(stamp, await currentSceneStamp(id))) return
-    await mkdir(dirname(file), { recursive: true })
-    const temp = `${file}.${randomUUID()}.tmp`
-    try {
-      await writeFile(
-        temp,
-        JSON.stringify({ version: stamp.version, updatedAt: stamp.updatedAt, hashes }),
-      )
-      await rename(temp, file)
-    } finally {
-      await rm(temp, { force: true })
-    }
+    await replaceFile(
+      file,
+      JSON.stringify({ version: stamp.version, updatedAt: stamp.updatedAt, hashes }),
+    )
     artifactIndexCache.delete(id)
   })
+}
+
+/** Readers see the old content or the new, never a file cut short. */
+async function replaceFile(file: string, content: string): Promise<void> {
+  await mkdir(dirname(file), { recursive: true })
+  const temp = `${file}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temp, content)
+    await rename(temp, file)
+  } finally {
+    await rm(temp, { force: true })
+  }
 }
 
 async function readArtifactIndex(id: string): Promise<ArtifactIndex | null> {
