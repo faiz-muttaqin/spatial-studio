@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs'
+import { opendirSync } from 'node:fs'
 import {
   type ConversionRequest,
   ConversionResultSchema,
@@ -394,34 +394,43 @@ async function collectLogs(
   let seen = 0
   while (stack.length) {
     const { path: at, relative, depth } = stack.pop()!
-    let names: string[]
+    let directory: ReturnType<typeof opendirSync>
     try {
-      names = readdirSync(at).sort()
+      directory = opendirSync(at, { bufferSize: 64 })
     } catch {
       continue
     }
-    for (const name of names) {
-      seen += 1
-      if (seen > LOG_WALK_LIMITS.maxEntries)
-        return { over: `logs hold more than ${LOG_WALK_LIMITS.maxEntries} entries` }
-      const path = `${at}/${name}`
-      const stats = lstatOrNull(path)
-      if (!stats || stats.isSymbolicLink()) continue
-      if (stats.isDirectory()) {
-        if (depth + 1 > LOG_WALK_LIMITS.maxDepth)
-          return { over: `logs nest deeper than ${LOG_WALK_LIMITS.maxDepth} levels` }
-        stack.push({ path, relative: `${relative}/${name}`, depth: depth + 1 })
-      } else if (
-        stats.isFile() &&
-        isRecordablePath(`${relative}/${name}`) &&
-        managedFileStats(root, path)
-      ) {
-        total += stats.size
-        found.push({ path, relativePath: `${relative}/${name}` })
-        if (total > maxBytes) return { over: `logs exceed ${maxBytes} bytes` }
-        if (found.length > LOG_WALK_LIMITS.maxFiles)
-          return { over: `logs hold more than ${LOG_WALK_LIMITS.maxFiles} files` }
+    try {
+      while (true) {
+        const entry = directory.readSync()
+        if (!entry) break
+        const name = entry.name
+        seen += 1
+        if (seen > LOG_WALK_LIMITS.maxEntries)
+          return { over: `logs hold more than ${LOG_WALK_LIMITS.maxEntries} entries` }
+        const path = `${at}/${name}`
+        const stats = lstatOrNull(path)
+        if (!stats || stats.isSymbolicLink()) continue
+        if (stats.isDirectory()) {
+          if (depth + 1 > LOG_WALK_LIMITS.maxDepth)
+            return { over: `logs nest deeper than ${LOG_WALK_LIMITS.maxDepth} levels` }
+          stack.push({ path, relative: `${relative}/${name}`, depth: depth + 1 })
+        } else if (
+          stats.isFile() &&
+          isRecordablePath(`${relative}/${name}`) &&
+          managedFileStats(root, path)
+        ) {
+          total += stats.size
+          found.push({ path, relativePath: `${relative}/${name}` })
+          if (total > maxBytes) return { over: `logs exceed ${maxBytes} bytes` }
+          if (found.length > LOG_WALK_LIMITS.maxFiles)
+            return { over: `logs hold more than ${LOG_WALK_LIMITS.maxFiles} files` }
+        }
       }
+    } catch {
+      return { over: 'could not read the logs directory' }
+    } finally {
+      directory.closeSync()
     }
   }
   const files: RecordedFile[] = []

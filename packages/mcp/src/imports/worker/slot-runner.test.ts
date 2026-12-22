@@ -28,6 +28,7 @@ const MODES = [
   'sleep',
   'ignore-term',
   'big-logs',
+  'many-log-entries',
   'big-result',
   'big-output',
   'link-output',
@@ -469,6 +470,21 @@ test('a cancel left behind without a go (a staging that failed) does not start a
 })
 
 describe('copying out stays within the attempt limits', () => {
+  test('too many log entries are refused and the slot can run the next job', async () => {
+    startWorkerService()
+    const { jobId } = await job('many-log-entries')
+    const { seen, onStep } = copiedAt(jobId)
+    const result = ran(await worker(createSlotRunner(runnerOptions()), { onStep }).runOnce())
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'resource_limit_exceeded' })
+    expect(seen.note!.toString('utf8')).toContain('more than 5000 entries')
+    await waitFor(() => readdirSync(outDir).some((name) => name.startsWith('ready-')))
+    expectClean()
+    await job('succeed')
+    expect(ran(await worker(createSlotRunner(runnerOptions())).runOnce()).outcome.status).toBe(
+      'review_ready',
+    )
+  })
+
   test('logs past logBytes: resource_limit_exceeded, and no more than one byte over is copied', async () => {
     startWorkerService()
     const { jobId } = await job('big-logs')

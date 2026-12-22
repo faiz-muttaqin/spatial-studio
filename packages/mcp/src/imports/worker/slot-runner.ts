@@ -5,7 +5,7 @@ import {
   constants,
   lstatSync,
   mkdirSync,
-  readdirSync,
+  opendirSync,
   renameSync,
   rmdirSync,
   statfsSync,
@@ -555,29 +555,49 @@ function exitOf(status: StatusFile | null, acked: boolean): ConversionExit {
  * used here is more than two components below `root`. Links are unlinked, never followed.
  */
 function wipeContents(root: string): void {
-  const pending = readdirSync(root).map((name) => join(root, name))
-  while (pending.length) {
-    const path = pending.pop()!
-    const stats = lstatOrNull(path)
-    if (!stats) continue
-    if (!stats.isDirectory()) {
-      unlinkSync(path)
-      continue
+  // Reopen after each bounded batch so deleting or moving entries cannot skip the rest.
+  const batch = (path: string): string[] => {
+    const directory = opendirSync(path, { bufferSize: 64 })
+    try {
+      const names: string[] = []
+      while (names.length < 64) {
+        const entry = directory.readSync()
+        if (!entry) break
+        names.push(entry.name)
+      }
+      return names
+    } finally {
+      directory.closeSync()
     }
-    chmodSync(path, 0o700)
-    for (const name of readdirSync(path)) {
-      const child = join(path, name)
-      const childStats = lstatOrNull(child)
-      if (!childStats) continue
-      if (childStats.isDirectory()) {
-        // Moving a directory to another parent rewrites its `..`, which needs write permission.
-        chmodSync(child, 0o700)
-        const moved = join(root, `.wipe-${randomBytes(8).toString('hex')}`)
-        renameSync(child, moved)
-        pending.push(moved)
-      } else unlinkSync(child)
+  }
+  while (true) {
+    const names = batch(root)
+    if (names.length === 0) break
+    for (const name of names) {
+      const path = join(root, name)
+      const stats = lstatOrNull(path)
+      if (!stats) continue
+      if (!stats.isDirectory()) {
+        unlinkSync(path)
+        continue
+      }
+      chmodSync(path, 0o700)
+      while (true) {
+        const children = batch(path)
+        if (children.length === 0) break
+        for (const childName of children) {
+          const child = join(path, childName)
+          const childStats = lstatOrNull(child)
+          if (!childStats) continue
+          if (childStats.isDirectory()) {
+            // Moving a directory to another parent rewrites its `..`, which needs write permission.
+            chmodSync(child, 0o700)
+            renameSync(child, join(root, `.wipe-${randomBytes(8).toString('hex')}`))
+          } else unlinkSync(child)
+        }
+      }
+      rmdirSync(path)
     }
-    rmdirSync(path)
   }
 }
 
@@ -608,25 +628,34 @@ function walkRegular(
   let seen = 0
   while (stack.length) {
     const { path, relative, depth } = stack.pop()!
-    let names: string[]
+    let directory: ReturnType<typeof opendirSync>
     try {
-      names = readdirSync(path)
+      directory = opendirSync(path, { bufferSize: 64 })
     } catch {
       continue
     }
-    for (const name of names) {
-      if (++seen > bounds.maxEntries) return { over: `more than ${bounds.maxEntries} entries` }
-      const stats = lstatOrNull(join(path, name))
-      const child = `${relative}/${name}`
-      if (!stats || stats.isSymbolicLink() || !isRecordablePath(child)) continue
-      if (stats.isDirectory()) {
-        if (depth + 1 > bounds.maxDepth)
-          return { over: `nested deeper than ${bounds.maxDepth} levels` }
-        stack.push({ path: join(path, name), relative: child, depth: depth + 1 })
-      } else if (stats.isFile()) {
-        files.push({ relative: child, size: stats.size })
-        if (files.length > bounds.maxFiles) return { over: `more than ${bounds.maxFiles} files` }
+    try {
+      while (true) {
+        const entry = directory.readSync()
+        if (!entry) break
+        const name = entry.name
+        if (++seen > bounds.maxEntries) return { over: `more than ${bounds.maxEntries} entries` }
+        const stats = lstatOrNull(join(path, name))
+        const child = `${relative}/${name}`
+        if (!stats || stats.isSymbolicLink() || !isRecordablePath(child)) continue
+        if (stats.isDirectory()) {
+          if (depth + 1 > bounds.maxDepth)
+            return { over: `nested deeper than ${bounds.maxDepth} levels` }
+          stack.push({ path: join(path, name), relative: child, depth: depth + 1 })
+        } else if (stats.isFile()) {
+          files.push({ relative: child, size: stats.size })
+          if (files.length > bounds.maxFiles) return { over: `more than ${bounds.maxFiles} files` }
+        }
       }
+    } catch {
+      return { over: 'could not read a directory' }
+    } finally {
+      directory.closeSync()
     }
   }
   return files.sort((a, b) => (a.relative < b.relative ? -1 : 1))

@@ -33,6 +33,7 @@ import {
   REFUSING_RUNNER,
   selectRunner,
 } from './runner'
+import { LOG_WALK_LIMITS } from './supervisor'
 
 // Separate processes on a shared machine: generous limits, hooks included.
 setDefaultTimeout(120_000)
@@ -228,6 +229,29 @@ describe('before the runner is asked', () => {
 })
 
 describe('result collection (test runners; no converter runs)', () => {
+  test('a log directory over the entry limit fails without recording outputs', async () => {
+    const { jobId } = await insertQueuedJob(queue)
+    const canned = cannedRunner('succeed')
+    const manyEntries: ConverterRunner = {
+      ...canned,
+      async start(request, roots, limits) {
+        const started = await canned.start(request, roots, limits)
+        // Directories count toward the walk bound without hitting the separate file limit.
+        for (let i = 0; i < LOG_WALK_LIMITS.maxEntries; i++)
+          mkdirSync(join(roots.attemptRoot, 'logs', `directory-${i}`))
+        return started
+      },
+    }
+    const result = ran(await worker(manyEntries).runOnce())
+    expect(result.outcome).toMatchObject({
+      status: 'failed',
+      code: 'resource_limit_exceeded',
+      detail: `logs hold more than ${LOG_WALK_LIMITS.maxEntries} entries`,
+    })
+    expect(queue.listFiles(jobId).filter((file) => file.role === 'output')).toEqual([])
+    expect(consistencyProblems(queue, Date.now())).toEqual([])
+  })
+
   test('success: outputs, report and logs recorded; input staged read-only at manifest paths', async () => {
     const { jobId } = await insertQueuedJob(queue, {
       files: [

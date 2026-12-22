@@ -75,6 +75,10 @@ switch (mode) {
     writeFileSync(join(out, 'logs', 'huge.log'), 'x'.repeat(2 * 1024 * 1024))
     succeed()
     break
+  case 'many-log-entries':
+    for (let i = 0; i < 5000; i++) mkdirSync(join(out, 'logs', `directory-${i}`))
+    succeed()
+    break
   case 'big-result':
     writeFileSync(join(out, 'result.json'), ' '.repeat(5 * 1024 * 1024))
     break
