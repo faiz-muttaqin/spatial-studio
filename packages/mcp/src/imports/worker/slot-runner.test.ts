@@ -300,6 +300,7 @@ describe('a job through the slot', () => {
     const result = ran(await worker(createSlotRunner(runnerOptions())).runOnce())
     expect(result.outcome).toMatchObject({ status: 'failed', code: 'unsupported_format' })
     expect((result.outcome as { detail: string }).detail).toContain('no converter is available')
+    expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'unsupported_format' })
     const attempt = queue.listAttempts(jobId)[0]!
     const log = readFileSync(
       join(attemptDir(queue.root, jobId, attempt.id), 'logs', 'worker.log'),
