@@ -25,6 +25,7 @@ const START_AND_DIE = fileURLToPath(
 const MODES = [
   'succeed',
   'exit-3',
+  'exit-127',
   'sleep',
   'ignore-term',
   'big-logs',
@@ -291,20 +292,29 @@ describe('a job through the slot', () => {
     expect(recorded(result)).toContain('logs/converter-stderr.log')
   })
 
-  test('a format this image has no converter for ends with exit 127 and the reason in worker.log', async () => {
+  test('a format this image has no converter for reports unsupported_format and keeps the log', async () => {
     startWorkerService()
     const { jobId } = await insertQueuedJob(queue, {
-      files: [{ path: 'drawing.dwg', role: 'source', content: 'not converted here' }],
+      files: [{ path: 'drawing.step', role: 'source', content: 'not converted here' }],
     })
     const result = ran(await worker(createSlotRunner(runnerOptions())).runOnce())
-    expect(result.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
-    expect((result.outcome as { detail: string }).detail).toContain('exit code 127')
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'unsupported_format' })
+    expect((result.outcome as { detail: string }).detail).toContain('no converter is available')
+    expect(queue.getJob(jobId)).toMatchObject({ state: 'failed', error_code: 'unsupported_format' })
     const attempt = queue.listAttempts(jobId)[0]!
     const log = readFileSync(
       join(attemptDir(queue.root, jobId, attempt.id), 'logs', 'worker.log'),
       'utf8',
     )
-    expect(log).toContain('no converter for route auto (.dwg)')
+    expect(log).toContain('no converter for route auto (.step)')
+  })
+
+  test('a converter that actually exits 127 is still reported as a crash', async () => {
+    startWorkerService()
+    await job('exit-127')
+    const result = ran(await worker(createSlotRunner(runnerOptions())).runOnce())
+    expect(result.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
+    expect((result.outcome as { detail: string }).detail).toContain('exit code 127')
   })
 
   test('PID 1 writes the status last: a status forged by the converter is overwritten', async () => {

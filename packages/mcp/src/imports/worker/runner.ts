@@ -17,6 +17,8 @@ export interface AttemptRoots {
 export interface ConversionExit {
   readonly code: number | null
   readonly signal: string | null
+  /** The worker had no matching route and never launched a converter. */
+  readonly reason?: 'no-route'
 }
 
 /**
