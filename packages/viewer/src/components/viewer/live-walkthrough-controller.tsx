@@ -110,6 +110,7 @@ import {
   nativeOpeningIds,
   watchScriptedDoors,
 } from './first-person/mechanism-targets'
+import { deriveRoomSpawn } from './first-person/room-spawn'
 import {
   CROUCH_CAPSULE,
   CROUCH_EYE_OFFSET,
@@ -782,6 +783,11 @@ export type LiveWalkthroughControllerProps = {
   pointerInteraction?: boolean
   /** Keep walkthrough active when pointer lock is lost; Escape with a free cursor exits. */
   suspendOnUnlock?: boolean
+  /**
+   * Without a placed spawn, start inside the largest ground-storey room instead of where the
+   * camera looks from: for a visitor who has no other way to choose where to begin.
+   */
+  startInRoom?: boolean
   /** Called after walkthroughMode is cleared, including on Escape or pointer unlock. */
   onExit?: () => void
 }
@@ -802,6 +808,7 @@ function LiveWalkthroughSession({
   externalFov = noExternalFov,
   pointerInteraction = true,
   suspendOnUnlock = false,
+  startInRoom = false,
   onExit,
 }: LiveWalkthroughControllerProps) {
   // Moves every frame on its own: an on-demand loop keeps drawing while it is mounted.
@@ -1503,7 +1510,10 @@ function LiveWalkthroughSession({
     if (!world) return
     if (controllerStart) return
 
-    const spawn = placedSpawn ?? deriveFirstPersonSpawn(camera, world)
+    const spawn =
+      placedSpawn ??
+      (startInRoom ? deriveRoomSpawn(world) : null) ??
+      deriveFirstPersonSpawn(camera, world)
     const [x, y, z] = spawn.position
     lookRef.current.yaw = spawn.yaw
     lookRef.current.pitch = 0
@@ -1511,7 +1521,7 @@ function LiveWalkthroughSession({
       position: [x, y - CONTROLLER_CENTER_FROM_EYE, z],
       yaw: spawn.yaw,
     })
-  }, [camera, controllerStart, placedSpawn, world])
+  }, [camera, controllerStart, placedSpawn, startInRoom, world])
 
   useEffect(() => {
     const canvas = gl.domElement

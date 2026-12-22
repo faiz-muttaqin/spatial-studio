@@ -13,6 +13,7 @@ import {
   useInteractive,
   useScene,
   WallNode,
+  ZoneNode,
 } from '@pascal-app/core'
 import {
   createWalkthroughInput,
@@ -245,7 +246,7 @@ function ground() {
 async function mountWalk(
   kind: 'live' | 'baked',
   touch = true,
-  props: Pick<LiveWalkthroughControllerProps, 'speeds' | 'seeDistance'> = {},
+  props: Pick<LiveWalkthroughControllerProps, 'speeds' | 'seeDistance' | 'startInRoom'> = {},
   seedScene = ground,
   systems?: ReactNode,
 ) {
@@ -640,6 +641,36 @@ test('live: a stair merged frames after its dirty mark cleared blocks the player
     restoreRegistry()
   }
 })
+
+for (const startInRoom of [false, true]) {
+  test(`live: startInRoom=${startInRoom} decides between the camera and a ground-storey room`, async () => {
+    const camera = await mountWalk('live', true, { startInRoom }, () => {
+      const zone = ZoneNode.parse({
+        id: 'zone_start',
+        name: 'Hall',
+        parentId: 'level_start',
+        polygon: [
+          [20, 20],
+          [26, 20],
+          [26, 24],
+          [20, 24],
+        ],
+      })
+      const level = LevelNode.parse({ id: 'level_start', level: 0, children: [zone.id] })
+      const site = SiteNode.parse({ id: 'site_start' })
+      useScene.setState({
+        nodes: { [site.id]: site, [level.id]: level, [zone.id]: zone },
+        rootNodeIds: [site.id],
+      })
+      sceneRegistry.nodes.set(site.id, new Group())
+      sceneRegistry.byType.site!.add(site.id)
+      sceneRegistry.nodes.set(level.id, new Group())
+      sceneRegistry.byType.level!.add(level.id)
+    })
+    expect(camera.position.x).toBeCloseTo(startInRoom ? 23 : 0, 1)
+    expect(camera.position.z).toBeCloseTo(startInRoom ? 22 : 0, 1)
+  })
+}
 
 test('live touch Interact operates the reticle target exactly once', async () => {
   await mountWalk('live')

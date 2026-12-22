@@ -4298,6 +4298,15 @@ msgstr "コピーしました"
 msgid "app.sharePanel.copy"
 msgstr "コピー"
 
+# Source-Hash: af379b53943fe4d1
+# Review: required
+# AI-Provider: claude-code
+# English: "Could not change what the link shows."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.couldNotChangeTheView"
+msgstr "リンクの表示内容を変更できませんでした。"
+
 # Source-Hash: 8ff50e1a9962a4db
 # Review: required
 # AI-Provider: claude-code
@@ -4407,6 +4416,42 @@ msgstr "公開リンク"
 #, fuzzy
 msgid "app.sharePanel.shareProject"
 msgstr "プロジェクトを共有"
+
+# Source-Hash: 8ae4ace06f963ccd
+# Review: required
+# AI-Provider: claude-code
+# English: "Visitors can also orbit, select objects and open the floor plan."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.visitorsCanAlsoOrbit"
+msgstr "閲覧者は視点の回転、オブジェクトの選択、平面図の表示もできます。"
+
+# Source-Hash: ee2625c14d4c4c5a
+# Review: required
+# AI-Provider: claude-code
+# English: "Visitors can only walk through the project."
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.visitorsCanOnlyWalk"
+msgstr "閲覧者はプロジェクト内を歩くことだけができます。"
+
+# Source-Hash: 058f3d7b7b5874bf
+# Review: required
+# AI-Provider: claude-code
+# English: "Walking only"
+#: apps/editor/components/share-panel.tsx
+#, fuzzy
+msgid "app.sharePanel.walkOnly"
+msgstr "歩行のみ"
+
+# Source-Hash: 7eb1bc94abc784f8
+# Review: required
+# AI-Provider: claude-code
+# English: "This project could not be shown in 3D here. Try a browser with hardware acceleration turned on."
+#: apps/editor/components/viewer-error-boundary.tsx
+#, fuzzy
+msgid "app.viewerErrorBoundary.couldNotBeShown"
+msgstr "ここではこのプロジェクトを 3D で表示できませんでした。ハードウェア アクセラレーションを有効にしたブラウザーでお試しください。"
 
 # Source-Hash: c90de8776040735c
 # Review: required
@@ -5080,6 +5125,51 @@ msgstr "ウォークスルー"
 #, fuzzy
 msgid "app.viewerToolbar.wallsLabel"
 msgstr "壁: {label}"
+
+# Source-Hash: acf722bd4de1127f
+# Review: required
+# AI-Provider: claude-code
+# English: "Walk with W A S D or the arrow keys, look with the mouse, hold Shift to run, press E to open a door and Esc to stop."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.keyboardControls"
+msgstr "W A S D キーまたは矢印キーで歩き、マウスで見回します。Shift を押している間は走り、E でドアを開け、Esc で終了します。"
+
+# Source-Hash: 4791b566d52fc25e
+# Review: required
+# AI-Provider: claude-code
+# English: "Loading the project…"
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.loading"
+msgstr "プロジェクトを読み込み中…"
+
+# Source-Hash: 242de55a64a949ea
+# Review: required
+# AI-Provider: claude-code
+# English: "Start walking"
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.start"
+msgstr "歩き始める"
+
+# Source-Hash: 170c427620db43ce
+# Review: required
+# AI-Provider: claude-code
+# English: "Drag on the left half of the screen to walk and on the right half to look around."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.touchControls"
+msgstr "画面の左半分をドラッグして歩き、右半分をドラッグして見回します。"
+
+# Source-Hash: 26833b26234e9609
+# Review: required
+# AI-Provider: claude-code
+# English: "View only. Look around by walking through the project."
+#: apps/editor/components/walk-viewer.tsx
+#, fuzzy
+msgid "app.walkViewer.viewOnly"
+msgstr "閲覧専用です。プロジェクト内を歩いて見て回れます。"
 
 # Source-Hash: 8caa959c0ae800c3
 # Review: human

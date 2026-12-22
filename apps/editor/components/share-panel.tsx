@@ -3,6 +3,7 @@
 import { usePascalI18n } from '@pascal-app/core'
 import { Check, Copy, ExternalLink } from 'lucide-react'
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react'
+import type { ShareView } from '@/lib/scene-sharing'
 import { cn } from '@/lib/utils'
 
 interface SharePanelProps {
@@ -18,43 +19,47 @@ const FIELD =
 const SMALL_BUTTON =
   'inline-flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-medium text-xs transition-colors hover:bg-accent'
 
-async function readShared(sceneId: string): Promise<boolean> {
+/** `view` is what the link opens; null while the project is private. */
+type ShareState = { shared: boolean; view: ShareView | null }
+
+async function readShare(sceneId: string): Promise<ShareState> {
   const response = await fetch(`/api/scenes/${encodeURIComponent(sceneId)}/share`, {
     cache: 'no-store',
   })
   if (!response.ok) throw new Error(`share state ${response.status}`)
-  const body = (await response.json()) as { shared: boolean }
-  return body.shared
+  return (await response.json()) as ShareState
 }
 
-async function writeShared(sceneId: string, shared: boolean): Promise<boolean> {
+async function writeShare(
+  sceneId: string,
+  share: { shared: boolean; view?: ShareView },
+): Promise<ShareState> {
   const response = await fetch(`/api/scenes/${encodeURIComponent(sceneId)}/share`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ shared }),
+    body: JSON.stringify(share),
   })
   if (!response.ok) throw new Error(`share update ${response.status}`)
-  const body = (await response.json()) as { shared: boolean }
-  return body.shared
+  return (await response.json()) as ShareState
 }
 
 export function SharePanel({ sceneId, anchorRef, onClose }: SharePanelProps) {
   const i18n = usePascalI18n()
   // null while the current state is loading.
-  const [shared, setShared] = useState<boolean | null>(null)
+  const [share, setShare] = useState<ShareState | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hideControls, setHideControls] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    readShared(sceneId)
+    readShare(sceneId)
       .then((value) => {
-        if (!cancelled) setShared(value)
+        if (!cancelled) setShare(value)
       })
       .catch(() => {
         if (cancelled) return
-        setShared(false)
+        setShare({ shared: false, view: null })
         setError(
           i18n._({
             id: 'app.sharePanel.couldNotReadTheSharingState',
@@ -83,34 +88,51 @@ export function SharePanel({ sceneId, anchorRef, onClose }: SharePanelProps) {
     }
   }, [anchorRef, onClose])
 
-  const toggle = async () => {
-    if (shared === null || saving) return
-    const previous = shared
-    const next = !previous
-    setShared(next)
+  const update = async (next: ShareState, failure: string) => {
+    if (share === null || saving) return
+    setShare(next)
     setSaving(true)
     setError(null)
     try {
-      setShared(await writeShared(sceneId, next))
-    } catch {
-      setShared(previous)
-      setError(
-        next
-          ? i18n._({
-              id: 'app.sharePanel.couldNotTurnOnThePublic',
-              message: 'Could not turn on the public link.',
-            })
-          : i18n._({
-              id: 'app.sharePanel.couldNotTurnOffThePublic',
-              message: 'Could not turn off the public link.',
-            }),
+      setShare(
+        await writeShare(sceneId, { shared: next.shared, ...(next.view && { view: next.view }) }),
       )
+    } catch {
+      setShare(share)
+      setError(failure)
     } finally {
       setSaving(false)
     }
   }
 
-  const embedUrl = `${window.location.origin}/embed/${sceneId}${hideControls ? '?ui=0' : ''}`
+  const togglePublic = () =>
+    share?.shared
+      ? update(
+          { shared: false, view: null },
+          i18n._({
+            id: 'app.sharePanel.couldNotTurnOffThePublic',
+            message: 'Could not turn off the public link.',
+          }),
+        )
+      : update(
+          { shared: true, view: 'walk' },
+          i18n._({
+            id: 'app.sharePanel.couldNotTurnOnThePublic',
+            message: 'Could not turn on the public link.',
+          }),
+        )
+
+  const walkOnly = share?.view === 'walk'
+  const toggleWalkOnly = () =>
+    update(
+      { shared: true, view: walkOnly ? 'full' : 'walk' },
+      i18n._({
+        id: 'app.sharePanel.couldNotChangeTheView',
+        message: 'Could not change what the link shows.',
+      }),
+    )
+
+  const embedUrl = `${window.location.origin}/embed/${sceneId}${hideControls && !walkOnly ? '?ui=0' : ''}`
   const snippet = `<iframe src="${embedUrl}" width="800" height="500" style="border:0" allow="fullscreen" loading="lazy"></iframe>`
 
   return (
@@ -128,10 +150,10 @@ export function SharePanel({ sceneId, anchorRef, onClose }: SharePanelProps) {
           {i18n._({ id: 'app.sharePanel.publicLink', message: 'Public link' })}
         </span>
         <Switch
-          checked={shared === true}
-          disabled={shared === null || saving}
+          checked={share?.shared === true}
+          disabled={share === null || saving}
           labelId="share-public-link-label"
-          onClick={toggle}
+          onClick={togglePublic}
         />
       </div>
       <p className="mt-1.5 text-muted-foreground text-xs">
@@ -142,26 +164,52 @@ export function SharePanel({ sceneId, anchorRef, onClose }: SharePanelProps) {
       </p>
       {error && <p className="mt-2 text-destructive text-xs">{error}</p>}
 
-      {shared && (
+      {share?.shared && (
         <div className="mt-4 space-y-3 border-border/50 border-t pt-4">
           <div>
             <div className="flex items-center justify-between gap-3">
-              <span className="font-medium text-sm" id="share-hide-controls-label">
-                {i18n._({ id: 'app.sharePanel.hideControls', message: 'Hide controls' })}
+              <span className="font-medium text-sm" id="share-walk-only-label">
+                {i18n._({ id: 'app.sharePanel.walkOnly', message: 'Walking only' })}
               </span>
               <Switch
-                checked={hideControls}
-                labelId="share-hide-controls-label"
-                onClick={() => setHideControls((value) => !value)}
+                checked={walkOnly}
+                disabled={saving}
+                labelId="share-walk-only-label"
+                onClick={toggleWalkOnly}
               />
             </div>
             <p className="mt-1.5 text-muted-foreground text-xs">
-              {i18n._({
-                id: 'app.sharePanel.onlyThe3dViewNoHeader',
-                message: 'Only the 3D view, no header or toolbar.',
-              })}
+              {walkOnly
+                ? i18n._({
+                    id: 'app.sharePanel.visitorsCanOnlyWalk',
+                    message: 'Visitors can only walk through the project.',
+                  })
+                : i18n._({
+                    id: 'app.sharePanel.visitorsCanAlsoOrbit',
+                    message: 'Visitors can also orbit, select objects and open the floor plan.',
+                  })}
             </p>
           </div>
+          {!walkOnly && (
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium text-sm" id="share-hide-controls-label">
+                  {i18n._({ id: 'app.sharePanel.hideControls', message: 'Hide controls' })}
+                </span>
+                <Switch
+                  checked={hideControls}
+                  labelId="share-hide-controls-label"
+                  onClick={() => setHideControls((value) => !value)}
+                />
+              </div>
+              <p className="mt-1.5 text-muted-foreground text-xs">
+                {i18n._({
+                  id: 'app.sharePanel.onlyThe3dViewNoHeader',
+                  message: 'Only the 3D view, no header or toolbar.',
+                })}
+              </p>
+            </div>
+          )}
           <div>
             <span className="mb-1.5 block text-muted-foreground text-xs">
               {i18n._({ id: 'app.sharePanel.link', message: 'Link' })}

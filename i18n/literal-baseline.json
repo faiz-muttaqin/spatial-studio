@@ -82,8 +82,7 @@
       "New project"
     ],
     "apps/editor/components/embed-viewer.tsx": [
-      "Made with Pascal",
-      "This project could not be shown in 3D here. Try a browser with hardware acceleration turned on."
+      "Made with Pascal"
     ],
     "apps/editor/components/scene-card.tsx": [
       "Actions for {name}",
