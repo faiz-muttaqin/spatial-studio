@@ -177,27 +177,29 @@ To undo it, remove the block and reload. Uploads then go back to being buffered 
 
 ### Model import worker
 
-Status: the editor runs the import queue's worker loop (model import phase 3) in its Node server process. Conversion is disabled on the VM: `PASCAL_IMPORT_CONVERSION` is unset there.
+**Observed 2026-12-22:** the editor at `c52c4746` runs the queue loop with `PASCAL_IMPORT_CONVERSION=enabled`, and a separate `spatial-studio-import-worker:c52c4746` container is running. This supersedes older disabled/not-applied notes. Its Docker image ID was `sha256:e23217731273c2a034fb54d30d98217654971049bac2c8b08ee83d546d354d4c`.
+
+With the owner's approval, the full isolation gate ran on this VM against that image and editor image on 2026-12-22: **GATE PASS**, both negative controls detected, all candidates passed, including P11 on the worker image. The [raw result](../../tools/import-isolation-gate/results/2026-12-22-image-c52c4746.json) and [console log](../../tools/import-isolation-gate/results/2026-12-22-image-c52c4746.txt) are saved. Gate containers used 512 MiB and 64 PIDs rather than the production worker's 2 GiB and 128 PIDs; it did not run in or alter the live worker, and a pass is specific to the tested image, host and harness. The editor remained healthy after the run. Re-run the gate for changed images or runtime settings.
 
 **What it does.** `apps/editor/instrumentation.ts` starts one loop per editor process when the server starts, in the Node runtime only and never during `next build`.
 - It reconciles `pascal.db.imports/` in full at start and hourly, and the jobs that can still change every minute. That expires uploads left past their `expires_at` (their upload sessions too) and deletes their staging files, expires `failed` jobs 24 hours after they ended and releases their files under the job's retention, removes job directories with no job row after an hour, and puts back jobs whose lease ran out.
 - It claims queued jobs one at a time, with one conversion slot across every process that shares the database. While conversion is disabled the runner refuses, so every job ends `failed` with `isolation_unavailable` before any file is copied or any process starts. Conversion runs through the worker slot only once it is enabled (below and "Model import worker image").
-- It uses the scene database (`PASCAL_DB_PATH`, else `PASCAL_DATA_DIR/pascal.db`) and the project volume. There is no new service, container, dependency or port. The MCP container does not run it.
-- `PASCAL_IMPORT_CONVERSION` stays unset until the steps in "Model import worker image" are applied. Its values:
+- The loop uses the scene database (`PASCAL_DB_PATH`, else `PASCAL_DATA_DIR/pascal.db`) and project volume. When conversion is enabled it hands jobs to a separate slot worker container. The MCP container does not run the loop.
+- `PASCAL_IMPORT_CONVERSION` controls the runner. On this VM it was observed enabled on 2026-12-22. Its values:
   - unset, empty or `disabled`: off, the refusing runner;
   - `enabled` with `PASCAL_IMPORT_SLOT_IN` and `PASCAL_IMPORT_SLOT_OUT` set (absolute, distinct): the slot runner, logged `started (one slot; conversion is enabled, through worker slot 1)`;
   - `enabled` without them: still refusing, logged `... conversion is enabled but no worker slot is configured ...`, and each job's error says so;
   - anything else, or one slot directory without the other: the worker does not start (`not started (PASCAL_IMPORT_CONVERSION)` or `not started (PASCAL_IMPORT_SLOT_IN)`); the rest of the editor is unaffected.
 - Each request records the deployment's commit from `PASCAL_RUNTIME_VERSION`, which the VM sets to the full SHA. Without a full SHA it records 40 zeros.
 
-**The off switch.** The worker is on by default, which is safe because conversion refuses. To turn it off, add `PASCAL_IMPORT_WORKER=off` to `/etc/spatial-studio/editor.env` and recreate the editor: `sudo docker compose -f /etc/spatial-studio/compose.yml up -d editor`.
+**The off switch.** The queue loop is on by default. Conversion refuses only when the conversion setting or slot is not enabled. To turn it off, add `PASCAL_IMPORT_WORKER=off` to `/etc/spatial-studio/editor.env` and recreate the editor: `sudo docker compose -f /etc/spatial-studio/compose.yml up -d editor`.
 - Unset, empty (`PASCAL_IMPORT_WORKER=`) and `on` all mean on.
 - Any other value leaves it off, with a log line saying so.
 - While it is off, nothing expires abandoned uploads or applies retention, so their files stay on the volume. The upload's own one-minute sweep (silent receivers, stuck handoffs) still runs.
 - Queued jobs wait. Once the worker runs again, it fails any job that waited longer than 24 hours, with `internal_error` (its detail says it waited in the queue too long), not `isolation_unavailable`. A job whose lease ran out on its last allowed attempt also ends `internal_error`.
 - The setting also works for `next dev` and the portable runtime, which start the worker the same way.
 
-**First start on the VM.** The VM redeploys about five minutes after the merge, and the editor container then starts the loop. Its first full reconcile touches only `pascal.db.imports/` and the `import_*` tables:
+**First start (historical, when conversion was disabled).** The VM redeploys about five minutes after a merge, and the editor container then starts the loop. Its first full reconcile touches only `pascal.db.imports/` and the `import_*` tables:
 - uploads past their time are expired and their files removed (retention `ephemeral`, the default, keeps nothing);
 - staging leftovers of finished jobs, and job directories with no job row that are older than an hour, are removed;
 - jobs already `queued` are claimed and end `failed(isolation_unavailable)`; their source files are kept for 24 hours, then released.
@@ -218,13 +220,9 @@ Scenes, artifacts and the rest of the volume are not touched. Names under `pasca
 - After a restart inside an attempt's lease, the next claim waits for the lease to run out and the next reconcile, up to about two minutes.
 - While idle, the loop asks for a job every 5 seconds, and each claim takes SQLite's write lock (`BEGIN IMMEDIATE`) briefly, even when nothing is queued. It is a short transaction under the 5-second busy timeout, so other writers wait at most for it; a read first would avoid the lock, but that is a change to the queue's claim.
 
-### Model import worker image (not applied)
+### Model import worker image
 
-Status: **not applied.** Apply it, with the owner's OK, only after the isolation gate has passed on
-the VM against this image with P11 ("To apply", at the end of this section). Until the editor's
-`PASCAL_IMPORT_CONVERSION` is `enabled` with the slot configured, adding the service changes nothing:
-jobs keep failing `isolation_unavailable`. The layout is slot per worker, the owner's choice of
-2026-12-17 (converter contract §9.1).
+**Observed 2026-12-22:** the slot service and enabled conversion setting are present on the VM; see the image gate and its limits above. The worker uses UID/GID 1000, no network, a read-only root, all capabilities dropped, `no-new-privileges`, 128 PIDs, 2 CPUs and a 2 GiB memory limit. The input volume is read-only and the output volume is writable. These checks do not establish cross-job isolation or replace the full gate and P11. The layout is slot per worker (converter contract §9.1).
 
 **The image.** `Dockerfile.import-worker` at the repository root, built from the same commit as the
 other two images:
@@ -339,8 +337,7 @@ volumes:
   to one minute). The runner waits up to 45 s for a ready worker, so back-to-back short jobs can make
   an attempt fail with `isolation_unavailable` and be retried.
 
-**To apply** (with the owner's OK, after the gate has passed with P11; not applied yet). The VM's
-files are not in this repository, so these are the exact pieces to add, not a diff of them.
+**Reference configuration** (historical instructions; parts are now applied). For any changed image or deployment, obtain the owner's OK and pass the full target-runtime gate with P11 before enabling untrusted conversion. The VM's files are not in this repository; verify actual configuration before applying any of these steps.
 
 1. *Check the editor.* Its uid and gid become the worker's and the volumes' (`id -u`, `id -g`), and
    its image must have `mkfifo` (the runner creates the slot's liveness FIFO with it):

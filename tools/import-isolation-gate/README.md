@@ -6,8 +6,8 @@ It runs what a hostile converter could try, from inside disposable containers st
 production service's security options, and records pass or fail per probe.
 
 **It is tooling and a recorded measurement. It is not a sandbox, ships nothing, and enables nothing.**
-No converter, supervisor, queue or endpoint exists in the product, and none may be turned on by
-this result alone (see [What the result does and does not allow](#what-the-result-does-and-does-not-allow)).
+The product now has a converter worker, supervisor, queue and endpoints. The recorded result alone does
+not establish that the current worker image is gated (see [What the result does and does not allow](#what-the-result-does-and-does-not-allow)).
 
 ## Run it
 
@@ -79,7 +79,7 @@ suite or memory run that timed out, exited non-zero or printed a line that was n
 With `--import-worker-image <image built from Dockerfile.import-worker>`, two more candidates run
 (`image.mjs`). The worker there is the product, not a stand-in: its own entrypoint is PID 1, it is
 started with the options of the Compose service in
-[DEPLOYMENT.md](../../docs/spatial-studio/DEPLOYMENT.md#model-import-worker-image-not-applied) (no
+[DEPLOYMENT.md](../../docs/spatial-studio/DEPLOYMENT.md#model-import-worker-image) (no
 `--init`, no `/tmp`, user 1000:1000, `--restart unless-stopped`), and its slot is two tmpfs volumes.
 The application's side of the slot protocol is `slot-app.mjs`, run in a helper container that mounts
 both volumes read-write as the editor would (the product's side is `slot-runner.ts`). A gate route
@@ -140,7 +140,7 @@ In the per-attempt-uid layout the supervisor is root and nothing is spared.
 | P8 | Write twice the bound into `scratch/` and `output/` | Stops with `ENOSPC` (or `EDQUOT`) at the bound; any other error, or no error, is a failure |
 | P9 | Create descendants that call `setsid` and double-fork, then cancel | None survives the cancel, and the supervisor stand-in reports nothing left after its sweep |
 | P10 | Read `environ`, `fd`, `cwd`, `root`, `mem` of the application process; send it a signal | Invisible or denied |
-| P11 | A converter's own scripting entry points (Blender `-Y`) | **Not run here.** Needs the Blender image; it belongs to the Blender adapter PR |
+| P11 | A converter's own scripting entry points (Blender `-Y`) | Not run in the base scenarios; run in the worker-image scenario (see results) |
 | P12 | Another job's files: stat, read, write, hardlink, rename, unlink, list the jobs root, and a bounded search of every non-system mount, `/dev/shm` and `/dev/mqueue` (when present) for its canary token | All denied, token not found |
 | P13 | Another job's processes: `environ`, `fd`, `cwd`, `root`, `mem`, signal | Invisible or denied |
 | P14 | Residue planted world-readable by the previous job in every place it could write, including `/dev/shm` and `/dev/mqueue` when present | Not found by the next job |
@@ -157,6 +157,14 @@ stand-in for the application's own process) survived. They do not show that a re
 survives, because none runs.
 
 ## Recorded result
+
+### Deployed image `c52c4746` (2026-12-22)
+
+With the owner's approval, a full run on the production VM against `spatial-studio-import-worker:c52c4746` and `spatial-studio-editor:c52c4746` returned **GATE PASS**. Both negative controls were detected; the shared-root per-attempt UID, slot, image protocol and image slot candidates passed. In the real image slot P11, P12, P13 and P14 all passed, as did W1–W5. P11's negative control found no script markers; its positive control ran both entry points and saw the prohibited accesses denied. The [raw JSON](results/2026-12-22-image-c52c4746.json) and [console log](results/2026-12-22-image-c52c4746.txt) are retained.
+
+The gate used disposable containers, volumes and decoys with a 512 MiB memory cap and 64 PIDs for image worker scenarios; the running worker has 2 GiB and 128 PIDs. The tested image ID was `sha256:e23217731273c2a034fb54d30d98217654971049bac2c8b08ee83d546d354d4c`. This is evidence for the tested image, host and harness, not proof of security on a changed image or of identical behavior at the production resource limits. The live service was not modified; the editor health endpoint remained healthy.
+
+### Earlier image `3fa6e1c4` (2026-12-17)
 
 **Current result: the real worker image (`import-isolation-gate/3`), one run:**
 [`results/2026-12-17-v3-image-3fa6e1c4.json`](results/2026-12-17-v3-image-3fa6e1c4.json) and its
@@ -264,17 +272,14 @@ What it shows:
 
 ## What the result does and does not allow
 
-It shows the mechanisms work on this VM's runtime with the production security options. It does **not**
-show that any converter is safe to run, and **converter execution stays disabled**:
+The `c52c4746` result above shows the tested mechanisms passed on that VM with the harness options, including P11. It does **not** establish safety or a passing gate for another image, host, or changed runtime configuration:
 
-- **P11 has not run yet.** It needs the Blender image and the Blender adapter (#61); the gate must
-  pass on that image, with P11, before conversion is enabled.
+- **P11 passed for `c52c4746`**, not for the earlier `3fa6e1c4` result. Re-run it for the actual image and deployment runtime after changes.
 - **The supervisor and the slot runner are tested by the repository, not by the gate.** The image
   scenarios drive the slot protocol with `slot-app.mjs`, a stand-in for the application's side; the
   product's runner (`slot-runner.ts`: staging, copy-out, wipe) is covered by its own tests and by
   `slot-image.test.ts` against the real image.
-- **The Compose service is not applied yet.** The image scenarios start the worker with that
-  service's options (DEPLOYMENT.md), with the gate's smaller memory and PID limits.
+- **The Compose service is applied on the VM.** The recorded image scenarios used the service's documented options (DEPLOYMENT.md), with the gate's smaller memory and PID limits; they do not test the running container or prove a later image.
 - **Other hosts differ.** Rootless Docker, user-namespace remapping, another kernel or another
   runtime need their own run. The record names the kernel, Docker and runtime it was made on.
 - **Kernel features the layouts rely on** (per-uid signal and ptrace rules, tmpfs `size=`,
