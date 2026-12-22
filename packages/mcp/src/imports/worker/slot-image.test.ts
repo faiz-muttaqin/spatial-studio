@@ -506,7 +506,7 @@ describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
     },
   )
 
-  test('the real image: every check passes, and a format with no converter ends with exit 127', () => {
+  test('the real image: every check passes, and a format with no converter is unsupported', () => {
     const slot = startSlot(IMAGE!, 'real')
     const report = drive(slot, 'ready')
     console.log(
@@ -518,8 +518,8 @@ describe.skipIf(!IMAGE)('the slot runner against the worker image', () => {
       expect(names).toContain(name)
     const before = restarts(slot)
     const run = drive(slot, 'run', 'step')
-    expect(run.outcome).toMatchObject({ status: 'failed', code: 'converter_crashed' })
-    expect(run.outcome.detail).toContain('exit code 127')
+    expect(run.outcome).toMatchObject({ status: 'failed', code: 'unsupported_format' })
+    expect(run.outcome.detail).toContain('no converter is available')
     expect(run['worker.log']).toContain('no converter for route auto (.step)')
     // The generation exited after its one job and the restart policy brought the next one.
     expect(restarts(slot)).toBeGreaterThan(before)
