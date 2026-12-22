@@ -2,6 +2,8 @@
 
 The goal is an interior design that feels real before anything is built, made by an AI agent through MCP and checked by a person. This page records one end-to-end test on the deployed fork and what it showed, then lists what to build next. The opportunities are proposals, not commitments; none is implemented by this page.
 
+For the subsequent 2026-12-22 source audit, detailed rendering techniques, agent visual-critique workflow and staged development/benchmark plan, see [VISUAL_REALISM.md](VISUAL_REALISM.md). The test below is historical evidence, not a complete inventory of current upstream renderer and plugin capabilities.
+
 ## The test (2026-12-01)
 
 An agent built one room on `https://spatial-studio.faizmuttaqin.com/mcp` with the shipped `pascal-3d` skill workflow: `design_brief`, one `author_scene` payload, `verify_scene`, then a visual check in the editor.

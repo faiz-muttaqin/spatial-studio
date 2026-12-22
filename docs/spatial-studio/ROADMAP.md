@@ -27,6 +27,10 @@ Multi-view AI (MapAnything or alternatives), metric scale checks, automatic open
 ## P6 — optional advanced simulation
 Daylight preview, quantitative Radiance if justified, complex roofs, performance profiling and WASM/WebGPU only if measured bottleneck. Visual lighting not lux. Costing remains out of scope.
 
+### Visual realism workstream (owner direction 2026-12-22)
+
+Follow [VISUAL_REALISM.md](VISUAL_REALISM.md) for R0–R5: baseline/capability and headless parity audit; surface/material fidelity and agent access; botanical detail/alpha masking; direct/indirect lighting, PCSS/GTAO/emissive/bloom; atmosphere/particles, planar reflections and flow fields; optional photo-mode rendering. Reuse existing Pascal viewer, Nature and Environment plugins before introducing new mechanisms. R0/R1 can support P4b/c; remaining high-cost effects are incremental P6 work, not new MVP capture gates. Each slice must have matched-camera visual evidence, semantic/lock checks, desktop/mobile GPU cost and fallback behavior; implement agent-visible controls through existing shared contracts only after capability verification. Do not mark a feature done from this plan alone.
+
 ## Reusable objects and interaction
 
 Follow the [workspace items tracker](OBJECTS.md) alongside P4. Begin with shared assets and existing placement tools. Evaluate motion and carrying after placement survives reload.
