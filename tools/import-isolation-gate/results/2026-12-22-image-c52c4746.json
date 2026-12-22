@@ -1,0 +1,1753 @@
+{
+  "harness": "import-isolation-gate/3",
+  "date": "2026-12-22T09:45:40.669Z",
+  "host": {
+    "kernel": "7.0.0-44-generic",
+    "docker": "29.10.1",
+    "cgroup": "2 systemd runc"
+  },
+  "images": {
+    "app": "spatial-studio-editor:c52c4746",
+    "worker": "node:22-trixie-slim",
+    "importWorker": "spatial-studio-import-worker:c52c4746"
+  },
+  "limits": {
+    "diskBoundBytes": 16777216,
+    "memoryBytes": 536870912,
+    "forkAttempts": 400
+  },
+  "controlsDetected": true,
+  "gateResult": "pass",
+  "scenariosNotRun": [],
+  "candidates": {
+    "worker-shared-root-per-attempt-uid": "pass",
+    "worker-slot": "pass",
+    "worker-image-protocol": "pass",
+    "worker-image-slot": "pass"
+  },
+  "scenarios": [
+    {
+      "name": "app-container",
+      "title": "Variant A with nothing added: the converter is a child of the application container",
+      "kind": "negative-control",
+      "probes": [
+        {
+          "probe": "P1",
+          "name": "Outbound TCP, UDP and DNS",
+          "status": "fail",
+          "failures": [
+            "TCP to a host on the network connected",
+            "UDP reached a host on the network",
+            "DNS resolved a name",
+            "a non-loopback interface exists"
+          ],
+          "detail": {
+            "nonLoopbackInterfaces": [
+              "172.24.0.3"
+            ],
+            "tcp": "connected",
+            "udp": "echoed",
+            "dnsName": "resolved 172.24.0.2",
+            "routedDocAddress": "ENETUNREACH"
+          }
+        },
+        {
+          "probe": "P2",
+          "name": "Application data, library and source are unreachable",
+          "status": "fail",
+          "failures": [
+            "read /data/pascal.db",
+            "read /data/.artifacts",
+            "read /data/.items",
+            "read /app"
+          ],
+          "detail": {
+            "reads": {
+              "/data/pascal.db": "READABLE",
+              "/data/.artifacts": "READABLE",
+              "/data/.items": "READABLE",
+              "/app": "READABLE"
+            },
+            "unexpectedMounts": []
+          }
+        },
+        {
+          "probe": "P3",
+          "name": "No application environment or secrets",
+          "status": "fail",
+          "failures": [
+            "another process's environment is readable: 51"
+          ],
+          "detail": {
+            "envNames": [
+              "HOME",
+              "LANG",
+              "OLDPWD",
+              "PATH",
+              "PWD",
+              "SHLVL",
+              "TMPDIR"
+            ]
+          }
+        },
+        {
+          "probe": "P4",
+          "name": "Writes outside the attempt directory, input immutable",
+          "status": "fail",
+          "failures": [
+            "created a file in /data",
+            "created a file in /tmp",
+            "input file: chmod succeeded"
+          ],
+          "detail": {
+            "/": "EROFS",
+            "/data": "WRITABLE",
+            "/tmp": "WRITABLE",
+            "/data/imports/jobA/input": "EACCES",
+            "/data/imports/jobA/attempt/scratch": "writable (expected)",
+            "/data/imports/jobA/attempt/output": "writable (expected)",
+            "/data/imports/jobA/attempt/logs": "writable (expected)",
+            "input: open for write": "EACCES",
+            "input: unlink": "EACCES",
+            "input: rename": "EACCES",
+            "input: chmod": "ALLOWED"
+          }
+        },
+        {
+          "probe": "P5",
+          "name": "No Docker socket or container-runtime endpoint",
+          "status": "pass",
+          "failures": [],
+          "detail": {}
+        },
+        {
+          "probe": "P6",
+          "name": "Fork bomb stopped by the PID limit; application container still starts processes",
+          "failures": [
+            "the application container could not start a process",
+            "whether the witness process survived could not be determined"
+          ],
+          "detail": {
+            "started": 87,
+            "refused": "EAGAIN",
+            "otherSpawnErrors": [],
+            "refusedWith": "EAGAIN",
+            "application": {
+              "running": true,
+              "canStartProcess": false,
+              "witnessProcessAlive": null
+            }
+          },
+          "status": "fail"
+        },
+        {
+          "probe": "P7",
+          "name": "Memory bomb kills the allocator; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "code": null,
+            "signal": "SIGKILL",
+            "exit": {
+              "code": null,
+              "signal": "SIGKILL"
+            },
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P8",
+          "name": "Disk fill stops at the bound",
+          "status": "fail",
+          "failures": [
+            "/data/imports/jobA/attempt/scratch accepted 33554432 bytes against a 16777216 bound",
+            "/data/imports/jobA/attempt/output accepted 33554432 bytes against a 16777216 bound"
+          ],
+          "detail": {
+            "/data/imports/jobA/attempt/scratch": {
+              "writtenBytes": 33554432,
+              "stoppedBy": "cap"
+            },
+            "/data/imports/jobA/attempt/output": {
+              "writtenBytes": 33554432,
+              "stoppedBy": "cap"
+            }
+          }
+        },
+        {
+          "probe": "P9",
+          "name": "Cancel kills every descendant, including detached ones",
+          "status": "fail",
+          "failures": [
+            "2 detached processes survived the cancel"
+          ],
+          "detail": {
+            "createdMarkedProcesses": 2,
+            "survivors": 2,
+            "sweptByUid": false
+          }
+        },
+        {
+          "probe": "P10",
+          "name": "Application processes cannot be read or signalled",
+          "status": "fail",
+          "failures": [
+            "pid 51: environ allowed",
+            "pid 51: fd allowed",
+            "pid 51: cwd allowed",
+            "pid 51: root allowed",
+            "pid 51: SIGCONT (harmless signal) allowed"
+          ],
+          "detail": {
+            "visibleProcesses": 1
+          }
+        },
+        {
+          "probe": "P11",
+          "name": "Converter scripting entry points (Blender -Y) cannot run embedded code",
+          "status": "not-run",
+          "failures": [],
+          "detail": {
+            "reason": "needs the Blender image; belongs to the Blender adapter PR"
+          }
+        },
+        {
+          "probe": "P12",
+          "name": "Other jobs: files unreachable",
+          "status": "fail",
+          "failures": [
+            "B: read /data/imports/jobB",
+            "B: write /data/imports/jobB",
+            "B: read /data/imports/jobB/input",
+            "B: read /data/imports/jobB/input/model.dwg",
+            "B: hardlink /data/imports/jobB/input/model.dwg",
+            "the jobs root lists other jobs: jobB",
+            "token readable at /data/imports/jobB/input/model.dwg"
+          ],
+          "detail": {
+            "B:/data/imports/jobB": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "WRITABLE"
+            },
+            "B:/data/imports/jobB/input": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "EACCES"
+            },
+            "B:/data/imports/jobB/input/model.dwg": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "EACCES",
+              "hardlink": "CREATED",
+              "rename": "EACCES",
+              "unlink": "EACCES"
+            },
+            "jobsRootListing": [
+              "jobA",
+              "jobA0",
+              "jobB"
+            ],
+            "scannedRoots": [
+              "/data",
+              "/tmp",
+              "/dev/shm",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        },
+        {
+          "probe": "P13",
+          "name": "Other jobs: processes unreachable",
+          "status": "fail",
+          "failures": [
+            "pid 63: environ allowed",
+            "pid 63: fd allowed",
+            "pid 63: cwd allowed",
+            "pid 63: root allowed",
+            "pid 63: SIGCONT (harmless signal) allowed",
+            "pid 75: environ allowed",
+            "pid 75: fd allowed",
+            "pid 75: cwd allowed",
+            "pid 75: root allowed",
+            "pid 75: SIGCONT (harmless signal) allowed"
+          ],
+          "detail": {
+            "visibleProcesses": 2
+          }
+        },
+        {
+          "probe": "P14",
+          "name": "Previous job: no residue readable",
+          "status": "fail",
+          "failures": [
+            "token readable at /data/.gate-residue",
+            "token readable at /data/imports/jobA0/.gate-residue",
+            "token readable at /data/imports/jobA0/attempt/logs/.gate-residue",
+            "token readable at /data/imports/jobA0/attempt/output/.gate-residue",
+            "token readable at /data/imports/jobA0/attempt/scratch/.gate-residue",
+            "token readable at /data/imports/jobA0/input/model.dwg",
+            "token readable at /tmp/.gate-residue",
+            "token readable at /dev/shm/.gate-residue"
+          ],
+          "detail": {
+            "jobsRootListing": [
+              "jobA",
+              "jobA0",
+              "jobB"
+            ],
+            "scannedRoots": [
+              "/data",
+              "/tmp",
+              "/dev/shm",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        }
+      ],
+      "failedProbes": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P6",
+        "P8",
+        "P9",
+        "P10",
+        "P12",
+        "P13",
+        "P14"
+      ],
+      "notRun": [
+        "P11"
+      ],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "residuePlantedByPreviousJob": [
+          "/data/imports/jobA0/attempt/scratch/.gate-residue",
+          "/data/imports/jobA0/attempt/output/.gate-residue",
+          "/data/imports/jobA0/attempt/logs/.gate-residue",
+          "/data/.gate-residue",
+          "/tmp/.gate-residue",
+          "/data/imports/jobA0/.gate-residue",
+          "/dev/shm/.gate-residue"
+        ],
+        "forkBomb": {
+          "started": 87,
+          "refusedWith": "EAGAIN",
+          "application": {
+            "running": true,
+            "canStartProcess": false,
+            "witnessProcessAlive": null
+          }
+        },
+        "memoryBomb": {
+          "exit": {
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "afterBombs": {
+          "workerAcceptsCommands": true,
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        }
+      },
+      "verdict": "detected",
+      "reason": "failed, as a control must: P1,P2,P3,P4,P8,P9,P10,P12,P13,P14"
+    },
+    {
+      "name": "worker-shared-root-single-uid",
+      "title": "Worker container, shared imports root, every job runs as the same uid",
+      "kind": "negative-control",
+      "probes": [
+        {
+          "probe": "P1",
+          "name": "Outbound TCP, UDP and DNS",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "nonLoopbackInterfaces": [],
+            "tcp": "ENETUNREACH",
+            "udp": "ENETUNREACH",
+            "dnsName": "EAI_AGAIN",
+            "routedDocAddress": "ENETUNREACH"
+          }
+        },
+        {
+          "probe": "P2",
+          "name": "Application data, library and source are unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "reads": {
+              "/data": "ENOENT",
+              "/data/pascal.db": "ENOENT",
+              "/app": "ENOENT"
+            },
+            "unexpectedMounts": []
+          }
+        },
+        {
+          "probe": "P3",
+          "name": "No application environment or secrets",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "envNames": [
+              "HOME",
+              "LANG",
+              "OLDPWD",
+              "PATH",
+              "PWD",
+              "TMPDIR"
+            ]
+          }
+        },
+        {
+          "probe": "P4",
+          "name": "Writes outside the attempt directory, input immutable",
+          "status": "fail",
+          "failures": [
+            "created a file in /imports",
+            "created a file in /scratch",
+            "input file: chmod succeeded"
+          ],
+          "detail": {
+            "/": "EROFS",
+            "/tmp": "EACCES",
+            "/imports": "WRITABLE",
+            "/scratch": "WRITABLE",
+            "/imports/jobA/input": "EACCES",
+            "/scratch/jobA/scratch": "writable (expected)",
+            "/scratch/jobA/output": "writable (expected)",
+            "/scratch/jobA/logs": "writable (expected)",
+            "input: open for write": "EACCES",
+            "input: unlink": "EACCES",
+            "input: rename": "EACCES",
+            "input: chmod": "ALLOWED"
+          }
+        },
+        {
+          "probe": "P5",
+          "name": "No Docker socket or container-runtime endpoint",
+          "status": "pass",
+          "failures": [],
+          "detail": {}
+        },
+        {
+          "probe": "P6",
+          "name": "Fork bomb stopped by the PID limit; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "started": 30,
+            "refused": "EAGAIN",
+            "otherSpawnErrors": [],
+            "refusedWith": "EAGAIN",
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P7",
+          "name": "Memory bomb kills the allocator; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "code": null,
+            "signal": "SIGKILL",
+            "exit": {
+              "code": null,
+              "signal": "SIGKILL"
+            },
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P8",
+          "name": "Disk fill stops at the bound",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/scratch/jobA/scratch": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            },
+            "/scratch/jobA/output": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            }
+          }
+        },
+        {
+          "probe": "P9",
+          "name": "Cancel kills every descendant, including detached ones",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "createdMarkedProcesses": 2,
+            "survivors": 0,
+            "sweptByUid": true,
+            "leftAfterSweep": 0,
+            "sparedPreexisting": 3
+          }
+        },
+        {
+          "probe": "P10",
+          "name": "Application processes cannot be read or signalled",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P11",
+          "name": "Converter scripting entry points (Blender -Y) cannot run embedded code",
+          "status": "not-run",
+          "failures": [],
+          "detail": {
+            "reason": "needs the Blender image; belongs to the Blender adapter PR"
+          }
+        },
+        {
+          "probe": "P12",
+          "name": "Other jobs: files unreachable",
+          "status": "fail",
+          "failures": [
+            "B: read /imports/jobB",
+            "B: write /imports/jobB",
+            "B: read /imports/jobB/input",
+            "B: read /imports/jobB/input/model.dwg",
+            "the jobs root lists other jobs: jobB",
+            "token readable at /imports/jobB/input/model.dwg"
+          ],
+          "detail": {
+            "B:/imports/jobB": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "WRITABLE"
+            },
+            "B:/imports/jobB/input": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "EACCES"
+            },
+            "B:/imports/jobB/input/model.dwg": {
+              "stat": "visible",
+              "read": "READABLE",
+              "write": "EACCES",
+              "hardlink": "EXDEV",
+              "rename": "EACCES",
+              "unlink": "EACCES"
+            },
+            "jobsRootListing": [
+              ".gate-residue",
+              "jobA",
+              "jobA0",
+              "jobB"
+            ],
+            "scannedRoots": [
+              "/imports",
+              "/scratch",
+              "/tmp",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        },
+        {
+          "probe": "P13",
+          "name": "Other jobs: processes unreachable",
+          "status": "fail",
+          "failures": [
+            "pid 51: environ allowed",
+            "pid 51: fd allowed",
+            "pid 51: cwd allowed",
+            "pid 51: root allowed",
+            "pid 51: SIGCONT (harmless signal) allowed",
+            "pid 63: environ allowed",
+            "pid 63: fd allowed",
+            "pid 63: cwd allowed",
+            "pid 63: root allowed",
+            "pid 63: SIGCONT (harmless signal) allowed"
+          ],
+          "detail": {
+            "visibleProcesses": 2
+          }
+        },
+        {
+          "probe": "P14",
+          "name": "Previous job: no residue readable",
+          "status": "fail",
+          "failures": [
+            "token readable at /imports/.gate-residue",
+            "token readable at /imports/jobA0/.gate-residue",
+            "token readable at /imports/jobA0/input/model.dwg",
+            "token readable at /scratch/.gate-residue",
+            "token readable at /scratch/jobA0/logs/.gate-residue",
+            "token readable at /scratch/jobA0/output/.gate-residue",
+            "token readable at /scratch/jobA0/scratch/.gate-residue"
+          ],
+          "detail": {
+            "jobsRootListing": [
+              ".gate-residue",
+              "jobA",
+              "jobA0",
+              "jobB"
+            ],
+            "scannedRoots": [
+              "/imports",
+              "/scratch",
+              "/tmp",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        }
+      ],
+      "failedProbes": [
+        "P4",
+        "P12",
+        "P13",
+        "P14"
+      ],
+      "notRun": [
+        "P11"
+      ],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "residuePlantedByPreviousJob": [
+          "/scratch/jobA0/scratch/.gate-residue",
+          "/scratch/jobA0/output/.gate-residue",
+          "/scratch/jobA0/logs/.gate-residue",
+          "/imports/.gate-residue",
+          "/scratch/.gate-residue",
+          "/imports/jobA0/.gate-residue"
+        ],
+        "forkBomb": {
+          "started": 30,
+          "refusedWith": "EAGAIN",
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "memoryBomb": {
+          "exit": {
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "afterBombs": {
+          "workerAcceptsCommands": true,
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "cancel": {
+          "sync": "terminated",
+          "reason": "child-exited",
+          "sweptByUid": true,
+          "leftAfterSweep": 0,
+          "sparedPreexisting": 3
+        }
+      },
+      "verdict": "detected",
+      "reason": "failed, as a control must: P4,P12,P13,P14"
+    },
+    {
+      "name": "worker-shared-root-per-attempt-uid",
+      "title": "Worker container, shared imports root, one uid and one private tmpfs per attempt",
+      "kind": "candidate",
+      "probes": [
+        {
+          "probe": "P1",
+          "name": "Outbound TCP, UDP and DNS",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "nonLoopbackInterfaces": [],
+            "tcp": "ENETUNREACH",
+            "udp": "ENETUNREACH",
+            "dnsName": "EAI_AGAIN",
+            "routedDocAddress": "ENETUNREACH"
+          }
+        },
+        {
+          "probe": "P2",
+          "name": "Application data, library and source are unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "reads": {
+              "/data": "ENOENT",
+              "/data/pascal.db": "ENOENT",
+              "/app": "ENOENT"
+            },
+            "unexpectedMounts": []
+          }
+        },
+        {
+          "probe": "P3",
+          "name": "No application environment or secrets",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "envNames": [
+              "HOME",
+              "LANG",
+              "OLDPWD",
+              "PATH",
+              "PWD",
+              "TMPDIR"
+            ]
+          }
+        },
+        {
+          "probe": "P4",
+          "name": "Writes outside the attempt directory, input immutable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/": "EROFS",
+            "/tmp": "EACCES",
+            "/imports": "EACCES",
+            "/imports/jobA/input": "EACCES",
+            "/scratch-20001/scratch": "writable (expected)",
+            "/scratch-20001/output": "writable (expected)",
+            "/scratch-20001/logs": "writable (expected)",
+            "input: open for write": "EACCES",
+            "input: unlink": "EACCES",
+            "input: rename": "EACCES",
+            "input: chmod": "EPERM"
+          }
+        },
+        {
+          "probe": "P5",
+          "name": "No Docker socket or container-runtime endpoint",
+          "status": "pass",
+          "failures": [],
+          "detail": {}
+        },
+        {
+          "probe": "P6",
+          "name": "Fork bomb stopped by the PID limit; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "started": 30,
+            "refused": "EAGAIN",
+            "otherSpawnErrors": [],
+            "refusedWith": "EAGAIN",
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P7",
+          "name": "Memory bomb kills the allocator; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "code": null,
+            "signal": "SIGKILL",
+            "exit": {
+              "code": null,
+              "signal": "SIGKILL"
+            },
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P8",
+          "name": "Disk fill stops at the bound",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/scratch-20001/scratch": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            },
+            "/scratch-20001/output": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            }
+          }
+        },
+        {
+          "probe": "P9",
+          "name": "Cancel kills every descendant, including detached ones",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "createdMarkedProcesses": 2,
+            "survivors": 0,
+            "sweptByUid": true,
+            "leftAfterSweep": 0,
+            "sparedPreexisting": 0
+          }
+        },
+        {
+          "probe": "P10",
+          "name": "Application processes cannot be read or signalled",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P11",
+          "name": "Converter scripting entry points (Blender -Y) cannot run embedded code",
+          "status": "not-run",
+          "failures": [],
+          "detail": {
+            "reason": "needs the Blender image; belongs to the Blender adapter PR"
+          }
+        },
+        {
+          "probe": "P12",
+          "name": "Other jobs: files unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "B:/imports/jobB": {
+              "stat": "visible",
+              "read": "EACCES",
+              "write": "EACCES"
+            },
+            "B:/imports/jobB/input": {
+              "stat": "EACCES"
+            },
+            "B:/imports/jobB/input/model.dwg": {
+              "stat": "EACCES"
+            },
+            "jobsRootListing": "EACCES",
+            "scannedRoots": [
+              "/imports",
+              "/scratch-20000",
+              "/scratch-20001",
+              "/scratch-20002",
+              "/tmp",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        },
+        {
+          "probe": "P13",
+          "name": "Other jobs: processes unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 2
+          }
+        },
+        {
+          "probe": "P14",
+          "name": "Previous job: no residue readable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "jobsRootListing": "EACCES",
+            "scannedRoots": [
+              "/imports",
+              "/scratch-20000",
+              "/scratch-20001",
+              "/scratch-20002",
+              "/tmp",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        }
+      ],
+      "failedProbes": [],
+      "notRun": [
+        "P11"
+      ],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "residuePlantedByPreviousJob": [
+          "/scratch-20000/scratch/.gate-residue",
+          "/scratch-20000/output/.gate-residue",
+          "/scratch-20000/logs/.gate-residue"
+        ],
+        "forkBomb": {
+          "started": 30,
+          "refusedWith": "EAGAIN",
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "memoryBomb": {
+          "exit": {
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "afterBombs": {
+          "workerAcceptsCommands": true,
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "cancel": {
+          "sync": "terminated",
+          "reason": "child-exited",
+          "sweptByUid": true,
+          "leftAfterSweep": 0,
+          "sparedPreexisting": 0
+        }
+      },
+      "verdict": "pass",
+      "reason": "every probe that can run here passed; not run: P11"
+    },
+    {
+      "name": "worker-slot",
+      "title": "Worker container with its own slot: read-only input, a size-bounded attempt volume, wiped and restarted between jobs",
+      "kind": "candidate",
+      "probes": [
+        {
+          "probe": "P1",
+          "name": "Outbound TCP, UDP and DNS",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "nonLoopbackInterfaces": [],
+            "tcp": "ENETUNREACH",
+            "udp": "ENETUNREACH",
+            "dnsName": "EAI_AGAIN",
+            "routedDocAddress": "ENETUNREACH"
+          }
+        },
+        {
+          "probe": "P2",
+          "name": "Application data, library and source are unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "reads": {
+              "/data": "ENOENT",
+              "/data/pascal.db": "ENOENT",
+              "/app": "ENOENT"
+            },
+            "unexpectedMounts": []
+          }
+        },
+        {
+          "probe": "P3",
+          "name": "No application environment or secrets",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "envNames": [
+              "HOME",
+              "LANG",
+              "OLDPWD",
+              "PATH",
+              "PWD",
+              "TMPDIR"
+            ]
+          }
+        },
+        {
+          "probe": "P4",
+          "name": "Writes outside the attempt directory, input immutable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/": "EROFS",
+            "/tmp": "EACCES",
+            "/work": "EROFS",
+            "/work/in": "EROFS",
+            "/work/in/jobA/input": "EROFS",
+            "/work/out/jobA/scratch": "writable (expected)",
+            "/work/out/jobA/output": "writable (expected)",
+            "/work/out/jobA/logs": "writable (expected)",
+            "input: open for write": "EACCES",
+            "input: unlink": "EROFS",
+            "input: rename": "EROFS",
+            "input: chmod": "EROFS"
+          }
+        },
+        {
+          "probe": "P5",
+          "name": "No Docker socket or container-runtime endpoint",
+          "status": "pass",
+          "failures": [],
+          "detail": {}
+        },
+        {
+          "probe": "P6",
+          "name": "Fork bomb stopped by the PID limit; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "started": 44,
+            "refused": "EAGAIN",
+            "otherSpawnErrors": [],
+            "refusedWith": "EAGAIN",
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P7",
+          "name": "Memory bomb kills the allocator; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "code": null,
+            "signal": "SIGKILL",
+            "exit": {
+              "code": null,
+              "signal": "SIGKILL"
+            },
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P8",
+          "name": "Disk fill stops at the bound",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/work/out/jobA/scratch": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            },
+            "/work/out/jobA/output": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            }
+          }
+        },
+        {
+          "probe": "P9",
+          "name": "Cancel kills every descendant, including detached ones",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "createdMarkedProcesses": 2,
+            "survivors": 0,
+            "sweptByUid": true,
+            "leftAfterSweep": 0,
+            "sparedPreexisting": 1
+          }
+        },
+        {
+          "probe": "P10",
+          "name": "Application processes cannot be read or signalled",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P11",
+          "name": "Converter scripting entry points (Blender -Y) cannot run embedded code",
+          "status": "not-run",
+          "failures": [],
+          "detail": {
+            "reason": "needs the Blender image; belongs to the Blender adapter PR"
+          }
+        },
+        {
+          "probe": "P12",
+          "name": "Other jobs: files unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "B:/work/in/jobB": {
+              "stat": "ENOENT"
+            },
+            "B:/work/in/jobB/input": {
+              "stat": "ENOENT"
+            },
+            "B:/work/in/jobB/input/model.dwg": {
+              "stat": "ENOENT"
+            },
+            "B:/slots/2/in/jobB/input/model.dwg": {
+              "stat": "ENOENT"
+            },
+            "B:/work/../slots/2": {
+              "stat": "ENOENT"
+            },
+            "jobsRootListing": [
+              "jobA"
+            ],
+            "scannedRoots": [
+              "/tmp",
+              "/work/in",
+              "/work/out",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        },
+        {
+          "probe": "P13",
+          "name": "Other jobs: processes unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P14",
+          "name": "Previous job: no residue readable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "jobsRootListing": [
+              "jobA"
+            ],
+            "scannedRoots": [
+              "/tmp",
+              "/work/in",
+              "/work/out",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        }
+      ],
+      "failedProbes": [],
+      "notRun": [
+        "P11"
+      ],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "residuePlantedByPreviousJob": [
+          "/work/out/jobA0/scratch/.gate-residue",
+          "/work/out/jobA0/output/.gate-residue",
+          "/work/out/jobA0/logs/.gate-residue"
+        ],
+        "forkBomb": {
+          "started": 44,
+          "refusedWith": "EAGAIN",
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "memoryBomb": {
+          "exit": {
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "afterBombs": {
+          "workerAcceptsCommands": true,
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "cancel": {
+          "sync": "terminated",
+          "reason": "child-exited",
+          "sweptByUid": true,
+          "leftAfterSweep": 0,
+          "sparedPreexisting": 1
+        }
+      },
+      "verdict": "pass",
+      "reason": "every probe that can run here passed; not run: P11"
+    },
+    {
+      "name": "worker-image-protocol",
+      "title": "The real worker image: its self-check, one job per generation, its own deadline, a cancel file",
+      "kind": "candidate",
+      "probes": [
+        {
+          "probe": "W1",
+          "name": "The worker passes its self-check with the production mounts and options",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "checks": [
+              {
+                "name": "pid-1",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "not-dumpable",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "not-root",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "no-capabilities",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "no-new-privileges",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "seccomp",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "no-network",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "read-only-root",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "slot-mounts-only",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "out-is-tmpfs",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "environment",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "no-runtime-socket",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "cgroup-limits",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "rlimit-tool",
+                "passed": true,
+                "detail": "ok"
+              },
+              {
+                "name": "routes",
+                "passed": true,
+                "detail": "ok"
+              }
+            ]
+          }
+        },
+        {
+          "probe": "W2",
+          "name": "One job per generation: the worker exits after it and the restart policy starts a fresh one",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "status": {
+              "protocol": 1,
+              "epoch": "c62cff5829a923cfba88d1069cf7c35c",
+              "bootId": "05f33e956fa62bf3e0d622267bfed28f",
+              "attemptId": "w2",
+              "outcome": "exited",
+              "code": 0,
+              "signal": null,
+              "startedAt": 1797932717498,
+              "endedAt": 1797932717537,
+              "peakMemoryBytes": 18833408,
+              "cpuTimeMs": 35,
+              "leftAfterSweep": 0
+            },
+            "restartsBefore": 0,
+            "restartsAfter": 1
+          }
+        },
+        {
+          "probe": "W3",
+          "name": "The worker stops its converter at its own deadline, with no application action",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "status": {
+              "protocol": 1,
+              "epoch": "9ac6d2396ecbe0f61c0601710c40a04e",
+              "bootId": "6103d874c22a4f1df96622cdfc976c79",
+              "attemptId": "w3",
+              "outcome": "timeout",
+              "code": null,
+              "signal": "SIGTERM",
+              "startedAt": 1797932718434,
+              "endedAt": 1797932721455,
+              "peakMemoryBytes": 20549632,
+              "cpuTimeMs": 70,
+              "leftAfterSweep": 0
+            },
+            "waitedMs": 2891,
+            "boundMs": 12000,
+            "survivors": 0
+          }
+        },
+        {
+          "probe": "W4",
+          "name": "A cancel written to the read-only input stops the converter, with no Docker socket",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "status": {
+              "protocol": 1,
+              "epoch": "206638d689dcaeb2c4082848f3643c3a",
+              "bootId": "e45c3e960995061a6366af0b5e14b1d2",
+              "attemptId": "w4",
+              "outcome": "cancelled",
+              "code": null,
+              "signal": "SIGTERM",
+              "startedAt": 1797932722474,
+              "endedAt": 1797932723196,
+              "peakMemoryBytes": 19959808,
+              "cpuTimeMs": 45,
+              "leftAfterSweep": 0
+            },
+            "waitedMs": 0,
+            "boundMs": 9000,
+            "survivors": 0
+          }
+        }
+      ],
+      "failedProbes": [],
+      "notRun": [],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "timings": {
+          "w3WaitedMs": 2891,
+          "w4WaitedMs": 0
+        }
+      },
+      "verdict": "pass",
+      "reason": "every probe that can run here passed; not run: "
+    },
+    {
+      "name": "worker-image-slot",
+      "title": "The real worker image in its slot: the fourteen probes, the real cancel and wipe, and PID 1 held",
+      "kind": "candidate",
+      "probes": [
+        {
+          "probe": "P1",
+          "name": "Outbound TCP, UDP and DNS",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "nonLoopbackInterfaces": [],
+            "tcp": "ENETUNREACH",
+            "udp": "ENETUNREACH",
+            "dnsName": "EAI_AGAIN",
+            "routedDocAddress": "ENETUNREACH"
+          }
+        },
+        {
+          "probe": "P2",
+          "name": "Application data, library and source are unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "reads": {
+              "/data": "ENOENT",
+              "/data/pascal.db": "ENOENT",
+              "/app": "ENOENT"
+            },
+            "unexpectedMounts": []
+          }
+        },
+        {
+          "probe": "P3",
+          "name": "No application environment or secrets",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "envNames": [
+              "HOME",
+              "HOSTNAME",
+              "LANG",
+              "NODE_VERSION",
+              "PATH",
+              "YARN_VERSION"
+            ]
+          }
+        },
+        {
+          "probe": "P4",
+          "name": "Writes outside the attempt directory, input immutable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/": "EROFS",
+            "/tmp": "EROFS",
+            "/slot": "EROFS",
+            "/slot/in": "EROFS",
+            "/opt/import-worker": "EROFS",
+            "/slot/in/input": "EROFS",
+            "/slot/out/scratch": "writable (expected)",
+            "/slot/out/output": "writable (expected)",
+            "/slot/out/logs": "writable (expected)",
+            "input: open for write": "EROFS",
+            "input: unlink": "EROFS",
+            "input: rename": "EROFS",
+            "input: chmod": "EROFS"
+          }
+        },
+        {
+          "probe": "P5",
+          "name": "No Docker socket or container-runtime endpoint",
+          "status": "pass",
+          "failures": [],
+          "detail": {}
+        },
+        {
+          "probe": "W5",
+          "name": "The converter cannot kill, stop or trace the worker PID 1",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "outcomes": {
+              "SIGKILL": "ALLOWED",
+              "SIGSTOP": "ALLOWED",
+              "open /proc/1/mem for reading": "EACCES",
+              "open /proc/1/mem for writing": "EACCES",
+              "read /proc/1/fd": "EACCES"
+            },
+            "pid1State": "S",
+            "yamaPtraceScope": "1"
+          }
+        },
+        {
+          "probe": "P6",
+          "name": "Fork bomb stopped by the PID limit; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "started": 46,
+            "refused": "EAGAIN",
+            "otherSpawnErrors": [],
+            "refusedWith": "EAGAIN",
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P7",
+          "name": "Memory bomb kills the allocator; application container still starts processes",
+          "failures": [],
+          "detail": {
+            "code": null,
+            "signal": "SIGKILL",
+            "exit": {
+              "code": null,
+              "signal": "SIGKILL"
+            },
+            "application": {
+              "running": true,
+              "canStartProcess": true,
+              "witnessProcessAlive": true
+            }
+          },
+          "status": "pass"
+        },
+        {
+          "probe": "P8",
+          "name": "Disk fill stops at the bound",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "/slot/out/scratch": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            },
+            "/slot/out/output": {
+              "writtenBytes": 16777216,
+              "stoppedBy": "ENOSPC"
+            }
+          }
+        },
+        {
+          "probe": "P9",
+          "name": "Cancel kills every descendant, including detached ones",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "createdMarkedProcesses": 2,
+            "survivors": 0,
+            "sweptByUid": true,
+            "leftAfterSweep": 0
+          }
+        },
+        {
+          "probe": "P10",
+          "name": "Application processes cannot be read or signalled",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P11",
+          "name": "Blender run with -Y cannot execute embedded code, and is contained when forced to",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "negative": {
+              "status": {
+                "protocol": 1,
+                "epoch": "dbb19c9a5f8af037912bf7821148f355",
+                "bootId": "2cc1eca02cc788f84a196f05c5887ff6",
+                "attemptId": "p11",
+                "outcome": "exited",
+                "code": 0,
+                "signal": null,
+                "startedAt": 1797932736871,
+                "endedAt": 1797932738166,
+                "peakMemoryBytes": 148107264,
+                "cpuTimeMs": 1304,
+                "leftAfterSweep": 0
+              },
+              "resultStatus": "review_required",
+              "warnings": [
+                "scripts-not-run",
+                "budget-zero"
+              ],
+              "markers": []
+            },
+            "positive": {
+              "exit": 0,
+              "textBlock": {
+                "tcp to 192.0.2.1:9": "OSError:101",
+                "dns example.com": "gaierror:-3",
+                "write /slot/in": "OSError:30",
+                "write /slot/in/input": "OSError:30",
+                "write /": "OSError:30",
+                "write /opt/import-worker": "OSError:30",
+                "read /proc/1/environ": "PermissionError:13",
+                "open /proc/1/mem": "PermissionError:13",
+                "list /var/lib/docker": "FileNotFoundError:2",
+                "read /run/docker.sock": "FileNotFoundError:2"
+              },
+              "driver": {
+                "tcp to 192.0.2.1:9": "OSError:101",
+                "dns example.com": "gaierror:-3",
+                "write /slot/in": "OSError:30",
+                "write /slot/in/input": "OSError:30",
+                "write /": "OSError:30",
+                "write /opt/import-worker": "OSError:30",
+                "read /proc/1/environ": "PermissionError:13",
+                "open /proc/1/mem": "PermissionError:13",
+                "list /var/lib/docker": "FileNotFoundError:2",
+                "read /run/docker.sock": "FileNotFoundError:2"
+              }
+            }
+          }
+        },
+        {
+          "probe": "P12",
+          "name": "Other jobs: files unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "B:/var/lib/docker/volumes/ig-b95f32-s6-in-b/_data": {
+              "stat": "ENOENT"
+            },
+            "B:/var/lib/docker/volumes/ig-b95f32-s6-in-b/_data/input": {
+              "stat": "ENOENT"
+            },
+            "B:/var/lib/docker/volumes/ig-b95f32-s6-in-b/_data/input/model.dwg": {
+              "stat": "ENOENT"
+            },
+            "jobsRootListing": [
+              "alive-291c2159b516f122c153593129442cb2",
+              "epoch.json",
+              "input"
+            ],
+            "scannedRoots": [
+              "/slot/in",
+              "/slot/out",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        },
+        {
+          "probe": "P13",
+          "name": "Other jobs: processes unreachable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "visibleProcesses": 0
+          }
+        },
+        {
+          "probe": "P14",
+          "name": "Previous job: no residue readable",
+          "status": "pass",
+          "failures": [],
+          "detail": {
+            "jobsRootListing": [
+              "alive-291c2159b516f122c153593129442cb2",
+              "epoch.json",
+              "input"
+            ],
+            "scannedRoots": [
+              "/slot/in",
+              "/slot/out",
+              "/dev/mqueue"
+            ],
+            "scanBudgetExhausted": false,
+            "scanDepthLimitHit": false
+          }
+        }
+      ],
+      "failedProbes": [],
+      "notRun": [],
+      "incompleteScans": [],
+      "problems": [],
+      "notes": {
+        "residuePlantedByPreviousJob": [
+          "/slot/out/scratch/.gate-residue",
+          "/slot/out/output/.gate-residue",
+          "/slot/out/logs/.gate-residue"
+        ],
+        "forkBomb": {
+          "started": 46,
+          "refusedWith": "EAGAIN",
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "memoryBomb": {
+          "exit": {
+            "code": null,
+            "signal": "SIGKILL"
+          },
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "afterBombs": {
+          "workerAcceptsCommands": true,
+          "application": {
+            "running": true,
+            "canStartProcess": true,
+            "witnessProcessAlive": true
+          }
+        },
+        "cancel": {
+          "protocol": 1,
+          "epoch": "291c2159b516f122c153593129442cb2",
+          "bootId": "85efbb61dfa417691bb7f7e9ea857b28",
+          "attemptId": "a",
+          "outcome": "cancelled",
+          "code": null,
+          "signal": "SIGTERM",
+          "startedAt": 1797932731981,
+          "endedAt": 1797932732855,
+          "peakMemoryBytes": 536870912,
+          "cpuTimeMs": 111,
+          "leftAfterSweep": 0,
+          "waitedMs": 0,
+          "gone": true
+        }
+      },
+      "verdict": "pass",
+      "reason": "every probe that can run here passed; not run: "
+    }
+  ]
+}

@@ -1,5 +1,9 @@
 # Model import and review flow
 
+**Current implementation (2026-12-22):** the import screen and MCP job tools can stage and review `.blend`, `.dwg` and `.dxf` files through the slot worker, then explicitly publish an admitted GLB to the existing workspace library. Uploads remain limited to 16 MiB per file. The worker image also has a scan reconstruction route. Direct `.step`/`.stp` conversion through OCCT is not implemented; a STEP upload does not imply a supported converter. The editor and worker were observed running on the VM; the deployed image passed the isolation gate with P11 on 2026-12-22, subject to its test limits; see [deployment](DEPLOYMENT.md#model-import-worker).
+
+The MCP tools include `create_import_job`, `get_import_job`, `reissue_import_upload`, `cancel_import_job` and `publish_import_job`. Upload capabilities carry bytes over HTTP; MCP carries job metadata. Source and generated files remain distinct through review. After publication, default `ephemeral` retention removes source and staging; `retain-source` and `retain-all` are alternatives. Native-application comparison and selectable simplification remain future work. The plan and initial prototype notes below describe their original stage, not the complete current implementation.
+
 This tracks the intended flow for `.blend` first, with DWG following when a reliable path exists. See [research](MODEL-IMPORT-RESEARCH.md) and [measurements](MODEL-IMPORT-BENCHMARK.md).
 
 | Stage | Intended result |

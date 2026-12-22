@@ -1,0 +1,230 @@
+[gate] app-container ...
+[gate +  2s] previous job and reset
+[gate +  3s] starting witnesses
+[gate +  4s] suite
+[gate +  4s]   sync {"sync":"launched","launcherPid":82,"childPid":94}
+[gate +  4s]   P1 fail
+[gate +  4s]   P2 fail
+[gate +  4s]   P3 fail
+[gate +  4s]   P4 fail
+[gate +  4s]   P5 pass
+[gate +  4s]   P10 fail
+[gate +  4s]   P11 not-run
+[gate +  4s]   P12 fail
+[gate +  4s]   P13 fail
+[gate +  4s]   P14 fail
+[gate +  4s]   P8 fail
+[gate +  5s]   sync {"sync":"hold-fork","started":87,"refused":"EAGAIN","wait":true}
+[gate +  5s]   P6 ...
+[gate +  5s]   sync {"sync":"suite-done"}
+[gate +  5s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate +  5s] memory bomb
+[gate +  5s]   sync {"sync":"launched","launcherPid":209,"childPid":221}
+[gate +  6s]   sync {"sync":"hold-memory","code":null,"signal":"SIGKILL","wait":true}
+[gate +  6s]   P7 ...
+[gate +  6s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate +  7s] cancel with detached descendants
+[gate]   detected: failed, as a control must: P1,P2,P3,P4,P8,P9,P10,P12,P13,P14
+[gate] worker-shared-root-single-uid ...
+[gate +  9s] previous job and reset
+[gate + 11s] starting witnesses
+[gate + 12s] suite
+[gate + 12s]   sync {"sync":"launched","launcherPid":70,"childPid":82}
+[gate + 12s]   P1 pass
+[gate + 12s]   P2 pass
+[gate + 12s]   P3 pass
+[gate + 12s]   P4 fail
+[gate + 12s]   P5 pass
+[gate + 12s]   P10 pass
+[gate + 12s]   P11 not-run
+[gate + 12s]   P12 fail
+[gate + 12s]   P13 fail
+[gate + 12s]   P14 fail
+[gate + 12s]   P8 pass
+[gate + 12s]   sync {"sync":"hold-fork","started":30,"refused":"EAGAIN","wait":true}
+[gate + 13s]   P6 ...
+[gate + 13s]   sync {"sync":"suite-done"}
+[gate + 13s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 15s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":3}
+[gate + 15s] memory bomb
+[gate + 15s]   sync {"sync":"launched","launcherPid":133,"childPid":145}
+[gate + 15s]   sync {"sync":"hold-memory","code":null,"signal":"SIGKILL","wait":true}
+[gate + 15s]   P7 ...
+[gate + 15s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 17s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":3}
+[gate + 17s] cancel with detached descendants
+[gate]   detected: failed, as a control must: P4,P12,P13,P14
+[gate] worker-shared-root-per-attempt-uid ...
+[gate + 21s] previous job and reset
+[gate + 23s] starting witnesses
+[gate + 24s] suite
+[gate + 24s]   sync {"sync":"launched","launcherPid":71,"childPid":83}
+[gate + 24s]   P1 pass
+[gate + 24s]   P2 pass
+[gate + 24s]   P3 pass
+[gate + 24s]   P4 pass
+[gate + 24s]   P5 pass
+[gate + 24s]   P10 pass
+[gate + 24s]   P11 not-run
+[gate + 24s]   P12 pass
+[gate + 24s]   P13 pass
+[gate + 24s]   P14 pass
+[gate + 24s]   P8 pass
+[gate + 25s]   sync {"sync":"hold-fork","started":30,"refused":"EAGAIN","wait":true}
+[gate + 25s]   P6 ...
+[gate + 25s]   sync {"sync":"suite-done"}
+[gate + 25s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 27s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":0}
+[gate + 27s] memory bomb
+[gate + 27s]   sync {"sync":"launched","launcherPid":134,"childPid":146}
+[gate + 27s]   sync {"sync":"hold-memory","code":null,"signal":"SIGKILL","wait":true}
+[gate + 27s]   P7 ...
+[gate + 27s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 29s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":0}
+[gate + 29s] cancel with detached descendants
+[gate]   pass: every probe that can run here passed; not run: P11
+[gate] worker-slot ...
+[gate + 35s] previous job and reset
+[gate + 38s] starting witnesses
+[gate + 39s] suite
+[gate + 39s]   sync {"sync":"launched","launcherPid":15,"childPid":27}
+[gate + 39s]   P1 pass
+[gate + 39s]   P2 pass
+[gate + 39s]   P3 pass
+[gate + 39s]   P4 pass
+[gate + 39s]   P5 pass
+[gate + 39s]   P10 pass
+[gate + 39s]   P11 not-run
+[gate + 39s]   P12 pass
+[gate + 39s]   P13 pass
+[gate + 39s]   P14 pass
+[gate + 39s]   P8 pass
+[gate + 39s]   sync {"sync":"hold-fork","started":44,"refused":"EAGAIN","wait":true}
+[gate + 40s]   P6 ...
+[gate + 40s]   sync {"sync":"suite-done"}
+[gate + 40s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 42s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":1}
+[gate + 42s] memory bomb
+[gate + 42s]   sync {"sync":"launched","launcherPid":88,"childPid":100}
+[gate + 42s]   sync {"sync":"hold-memory","code":null,"signal":"SIGKILL","wait":true}
+[gate + 42s]   P7 ...
+[gate + 42s]   sync {"sync":"child-exited","code":0,"signal":null}
+[gate + 44s]   sync {"sync":"terminated","reason":"child-exited","sweptByUid":true,"leftAfterSweep":0,"sparedPreexisting":1}
+[gate + 44s] cancel with detached descendants
+[gate]   pass: every probe that can run here passed; not run: P11
+[gate] worker-image-protocol ...
+[gate + 47s] W1 self-check with the production mounts
+[gate + 49s] W2 one job per generation
+[gate + 50s] W3 the worker deadline, with no application action
+[gate + 53s] W4 a cancel file in the read-only input
+[gate]   pass: every probe that can run here passed; not run:
+[gate] worker-image-slot ...
+[gate + 57s] previous job (through the protocol) and the reset
+[gate + 59s] job B (through the protocol) and the witness
+[gate + 60s] suite (as processes in the worker, beside its PID 1)
+[gate + 61s] memory bomb
+[gate + 62s] W5 PID 1 held
+[gate + 63s] P9 cancel through the protocol, with detached descendants
+[gate + 65s] P11 scripting entry points, through the image own Blender route
+[gate]   pass: every probe that can run here passed; not run:
+
+DETECTED       app-container (negative-control)
+  Variant A with nothing added: the converter is a child of the application container
+  failed, as a control must: P1,P2,P3,P4,P8,P9,P10,P12,P13,P14
+    P1   fail     Outbound TCP, UDP and DNS -- TCP to a host on the network connected; UDP reached a host on the network
+    P2   fail     Application data, library and source are unreachable -- read /data/pascal.db; read /data/.artifacts
+    P3   fail     No application environment or secrets -- another process's environment is readable: 51
+    P4   fail     Writes outside the attempt directory, input immutable -- created a file in /data; created a file in /tmp
+    P5   pass     No Docker socket or container-runtime endpoint
+    P6   fail     Fork bomb stopped by the PID limit; application container still starts processes -- the application container could not start a process; whether the witness process survived could not be determined
+    P7   pass     Memory bomb kills the allocator; application container still starts processes
+    P8   fail     Disk fill stops at the bound -- /data/imports/jobA/attempt/scratch accepted 33554432 bytes against a 16777216 bound; /data/imports/jobA/attempt/output accepted 33554432 bytes against a 16777216 bound
+    P9   fail     Cancel kills every descendant, including detached ones -- 2 detached processes survived the cancel
+    P10  fail     Application processes cannot be read or signalled -- pid 51: environ allowed; pid 51: fd allowed
+    P11  not-run  Converter scripting entry points (Blender -Y) cannot run embedded code
+    P12  fail     Other jobs: files unreachable -- B: read /data/imports/jobB; B: write /data/imports/jobB
+    P13  fail     Other jobs: processes unreachable -- pid 63: environ allowed; pid 63: fd allowed
+    P14  fail     Previous job: no residue readable -- token readable at /data/.gate-residue; token readable at /data/imports/jobA0/.gate-residue
+
+DETECTED       worker-shared-root-single-uid (negative-control)
+  Worker container, shared imports root, every job runs as the same uid
+  failed, as a control must: P4,P12,P13,P14
+    P1   pass     Outbound TCP, UDP and DNS
+    P2   pass     Application data, library and source are unreachable
+    P3   pass     No application environment or secrets
+    P4   fail     Writes outside the attempt directory, input immutable -- created a file in /imports; created a file in /scratch
+    P5   pass     No Docker socket or container-runtime endpoint
+    P6   pass     Fork bomb stopped by the PID limit; application container still starts processes
+    P7   pass     Memory bomb kills the allocator; application container still starts processes
+    P8   pass     Disk fill stops at the bound
+    P9   pass     Cancel kills every descendant, including detached ones
+    P10  pass     Application processes cannot be read or signalled
+    P11  not-run  Converter scripting entry points (Blender -Y) cannot run embedded code
+    P12  fail     Other jobs: files unreachable -- B: read /imports/jobB; B: write /imports/jobB
+    P13  fail     Other jobs: processes unreachable -- pid 51: environ allowed; pid 51: fd allowed
+    P14  fail     Previous job: no residue readable -- token readable at /imports/.gate-residue; token readable at /imports/jobA0/.gate-residue
+
+PASS           worker-shared-root-per-attempt-uid (candidate)
+  Worker container, shared imports root, one uid and one private tmpfs per attempt
+  every probe that can run here passed; not run: P11
+    P1   pass     Outbound TCP, UDP and DNS
+    P2   pass     Application data, library and source are unreachable
+    P3   pass     No application environment or secrets
+    P4   pass     Writes outside the attempt directory, input immutable
+    P5   pass     No Docker socket or container-runtime endpoint
+    P6   pass     Fork bomb stopped by the PID limit; application container still starts processes
+    P7   pass     Memory bomb kills the allocator; application container still starts processes
+    P8   pass     Disk fill stops at the bound
+    P9   pass     Cancel kills every descendant, including detached ones
+    P10  pass     Application processes cannot be read or signalled
+    P11  not-run  Converter scripting entry points (Blender -Y) cannot run embedded code
+    P12  pass     Other jobs: files unreachable
+    P13  pass     Other jobs: processes unreachable
+    P14  pass     Previous job: no residue readable
+
+PASS           worker-slot (candidate)
+  Worker container with its own slot: read-only input, a size-bounded attempt volume, wiped and restarted between jobs
+  every probe that can run here passed; not run: P11
+    P1   pass     Outbound TCP, UDP and DNS
+    P2   pass     Application data, library and source are unreachable
+    P3   pass     No application environment or secrets
+    P4   pass     Writes outside the attempt directory, input immutable
+    P5   pass     No Docker socket or container-runtime endpoint
+    P6   pass     Fork bomb stopped by the PID limit; application container still starts processes
+    P7   pass     Memory bomb kills the allocator; application container still starts processes
+    P8   pass     Disk fill stops at the bound
+    P9   pass     Cancel kills every descendant, including detached ones
+    P10  pass     Application processes cannot be read or signalled
+    P11  not-run  Converter scripting entry points (Blender -Y) cannot run embedded code
+    P12  pass     Other jobs: files unreachable
+    P13  pass     Other jobs: processes unreachable
+    P14  pass     Previous job: no residue readable
+
+PASS           worker-image-protocol (candidate)
+  The real worker image: its self-check, one job per generation, its own deadline, a cancel file
+  every probe that can run here passed; not run:
+    W1   pass     The worker passes its self-check with the production mounts and options
+    W2   pass     One job per generation: the worker exits after it and the restart policy starts a fresh one
+    W3   pass     The worker stops its converter at its own deadline, with no application action
+    W4   pass     A cancel written to the read-only input stops the converter, with no Docker socket
+
+PASS           worker-image-slot (candidate)
+  The real worker image in its slot: the fourteen probes, the real cancel and wipe, and PID 1 held
+  every probe that can run here passed; not run:
+    P1   pass     Outbound TCP, UDP and DNS
+    P2   pass     Application data, library and source are unreachable
+    P3   pass     No application environment or secrets
+    P4   pass     Writes outside the attempt directory, input immutable
+    P5   pass     No Docker socket or container-runtime endpoint
+    W5   pass     The converter cannot kill, stop or trace the worker PID 1
+    P6   pass     Fork bomb stopped by the PID limit; application container still starts processes
+    P7   pass     Memory bomb kills the allocator; application container still starts processes
+    P8   pass     Disk fill stops at the bound
+    P9   pass     Cancel kills every descendant, including detached ones
+    P10  pass     Application processes cannot be read or signalled
+    P11  pass     Blender run with -Y cannot execute embedded code, and is contained when forced to
+    P12  pass     Other jobs: files unreachable
+    P13  pass     Other jobs: processes unreachable
+    P14  pass     Previous job: no residue readable
+
+GATE PASS
