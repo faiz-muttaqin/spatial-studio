@@ -254,6 +254,9 @@ export async function collectResult(
   const logs = await collectLogs(root, `${roots.attemptRoot}/logs`, limits.logBytes)
   if (!Array.isArray(logs)) return failed('resource_limit_exceeded', logs.over)
 
+  if (exit.reason === 'no-route')
+    return failed('unsupported_format', 'no converter is available for this source format', logs)
+
   // A non-zero exit or a signal is a crash whatever result.json says, or whether it parses.
   if (exit.code !== 0 || exit.signal)
     return failed(

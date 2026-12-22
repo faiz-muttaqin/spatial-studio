@@ -62,6 +62,9 @@ switch (mode) {
     console.error('it went wrong')
     process.exit(3)
     break
+  case 'exit-127':
+    process.exit(127)
+    break
   case 'sleep':
     writeFileSync(join(out, 'logs', 'pid.txt'), String(process.pid))
     hold()

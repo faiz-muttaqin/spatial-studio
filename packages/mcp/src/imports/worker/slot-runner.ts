@@ -537,7 +537,7 @@ function exitOf(status: StatusFile | null, acked: boolean): ConversionExit {
     case 'exited':
       return { code: status.code, signal: status.signal }
     case 'no-route':
-      return { code: 127, signal: null }
+      return { code: 127, signal: null, reason: 'no-route' }
     case 'refused':
       return { code: null, signal: 'worker-refused' }
     case 'timeout':
