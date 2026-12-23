@@ -14,8 +14,17 @@ import {
 const OPENING_DIRECTION = new Vector3(1, 1, 1).normalize()
 const OPENING_PADDING = 1.08
 const MAX_SAMPLES_PER_MESH = 4000
+const ORBIT_ANGLE_STEPS = 36
+const ORBIT_RISE = OPENING_DIRECTION.y
+const ORBIT_RUN = Math.hypot(OPENING_DIRECTION.x, OPENING_DIRECTION.z)
 
 type Vec3 = [number, number, number]
+
+/** A level circle around a building: how far away, and how far below it the picture is centred. */
+export type Orbit = { center: Vec3; distance: number; drop: number }
+
+/** Where the opening view stands on an orbit. */
+export const ORBIT_OPENING_ANGLE = Math.atan2(OPENING_DIRECTION.x, OPENING_DIRECTION.z)
 
 /** World-space points on every building as drawn now; empty before anything is. */
 export function visibleBuildingPoints(): Vector3[] {
@@ -141,4 +150,59 @@ export function openingPose(
 
   const position = center.clone().addScaledVector(back, distance * OPENING_PADDING)
   return { position: position.toArray(), target: center.toArray() }
+}
+
+/**
+ * The closest circle around the points, at the opening view's height, that keeps all of them in
+ * view from every side: a lap carries each point all the way round, so the upright cylinder
+ * around them is what has to fit. `covered` is the share of the picture's height that something
+ * hides at the bottom; the points stay above it.
+ */
+export function orbitAround(points: Vector3[], camera: PerspectiveCamera, covered = 0): Orbit {
+  const center = new Box3().setFromPoints(points).getCenter(new Vector3())
+  let radius = 0
+  let halfHeight = 0
+  for (const point of points) {
+    radius = Math.max(radius, Math.hypot(point.x - center.x, point.z - center.z))
+    halfHeight = Math.max(halfHeight, Math.abs(point.y - center.y))
+  }
+  const tanV = Math.tan((camera.fov * Math.PI) / 360)
+  const tanH = tanV * camera.aspect
+  let distance = 0
+  for (let step = 0; step <= ORBIT_ANGLE_STEPS; step++) {
+    const angle = (step / ORBIT_ANGLE_STEPS) * Math.PI
+    const across = Math.sin(angle) * radius
+    const near = Math.cos(angle) * radius
+    for (const y of [-halfHeight, halfHeight]) {
+      const toward = near * ORBIT_RUN + y * ORBIT_RISE
+      const up = (y * ORBIT_RUN - near * ORBIT_RISE) / tanV
+      distance = Math.max(
+        distance,
+        toward + across / tanH,
+        (toward + up) / (1 - covered),
+        (toward * (1 - 2 * covered) - up) / (1 - covered),
+      )
+    }
+  }
+  distance *= OPENING_PADDING
+  return { center: center.toArray(), distance, drop: covered * distance * tanV }
+}
+
+/** Where the camera stands on the orbit and looks; `angle` turns about the vertical, in radians. */
+export function orbitPose(orbit: Orbit, angle: number): { position: Vec3; target: Vec3 } {
+  const { distance, drop } = orbit
+  const x = Math.sin(angle)
+  const z = Math.cos(angle)
+  // Camera and target slide down the picture together, which lifts the building in it.
+  const target: Vec3 = [
+    orbit.center[0] + x * ORBIT_RISE * drop,
+    orbit.center[1] - ORBIT_RUN * drop,
+    orbit.center[2] + z * ORBIT_RISE * drop,
+  ]
+  const position: Vec3 = [
+    target[0] + x * ORBIT_RUN * distance,
+    target[1] + ORBIT_RISE * distance,
+    target[2] + z * ORBIT_RUN * distance,
+  ]
+  return { position, target }
 }

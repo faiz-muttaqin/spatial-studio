@@ -45,15 +45,16 @@ function world(boxes: Box[]): FirstPersonColliderWorld {
 function level(
   id: string,
   index: number,
-  rooms: { polygon: Point[]; visible?: boolean }[],
+  rooms: { polygon: Point[]; visible?: boolean; spaceRole?: 'room' | 'generic' }[],
   at: [number, number, number] = [0, 0, 0],
 ) {
-  const zones = rooms.map(({ polygon, visible = true }, i) =>
+  const zones = rooms.map(({ polygon, visible = true, spaceRole = 'room' }, i) =>
     ZoneNode.parse({
       id: `zone_${id}_${i}`,
       name: `Room ${i}`,
       parentId: `level_${id}`,
       polygon,
+      spaceRole,
       visible,
     }),
   )
@@ -152,4 +153,17 @@ test('a room with no clear spot still starts inside it', () => {
   const [x, , z] = deriveRoomSpawn(world([FLOOR, ...walls(0, 0, 0.6, 0.6)]))!.position
   expect(x).toBeCloseTo(0.3)
   expect(z).toBeCloseTo(0.3)
+})
+
+test('starts in a room, not in a larger yard zoned beside it', () => {
+  const yard = { polygon: rect(-18, 6, 36, 12), spaceRole: 'generic' as const }
+  setNodes(level('ground', 0, [yard, { polygon: rect(-4, -4, 8, 6) }]))
+  const spawn = deriveRoomSpawn(world([FLOOR, ...walls(-4, -4, 8, 6)]))!
+  expect(spawn.position[2]).toBeGreaterThan(-4)
+  expect(spawn.position[2]).toBeLessThan(2)
+})
+
+test('starts in a zone when the project marks no rooms', () => {
+  setNodes(level('ground', 0, [{ polygon: rect(-4, -4, 8, 6), spaceRole: 'generic' }]))
+  expect(deriveRoomSpawn(world([FLOOR, ...walls(-4, -4, 8, 6)]))).not.toBeNull()
 })

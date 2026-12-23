@@ -110,8 +110,8 @@ comes in, so one image serves any domain. `/api/health` answers without a sessio
 **Public embeds.** Nothing is public by default. The **Share** button in the editor's navbar
 has a "Public link" switch: turning it on makes the project viewable, read-only, at
 `/embed/<id>`, which needs no password and can be put in an `<iframe>` (the panel gives
-the snippet). A new link is walk-only: a visitor can walk through the project and nothing
-else. With the panel's "Walking only" switch off, the page looks like the editor's Preview
+the snippet). A new link is walk-only: a drone view circles the building until the visitor
+presses Start walking, and walking is the only thing they can steer. With the panel's "Walking only" switch off, the page looks like the editor's Preview
 mode, and `/embed/<id>?ui=0` ("Hide controls") shows only the 3D view, without the header,
 the toolbar or the 3D/2D switcher. The server keeps that choice; the address cannot change it. Turning the link off makes that URL a 404 again. Besides the embed page itself,
 `/api/scenes/<id>/public` is the only unauthenticated read of scene data, and it answers

@@ -14,7 +14,14 @@ import {
 } from './build-collider-world'
 
 type Point = [number, number]
-type Room = { polygon: Point[]; holes: Point[][]; level: THREE.Object3D; area: number }
+type Room = {
+  polygon: Point[]
+  holes: Point[][]
+  level: THREE.Object3D
+  area: number
+  /** False for a plain zone, which may be a yard or a parking lot. */
+  isRoom: boolean
+}
 
 const DOWN = new THREE.Vector3(0, -1, 0)
 /** How far a floor finish may sit from its level's base and still be the room's floor. */
@@ -69,7 +76,7 @@ type Cast = (
   far: number,
 ) => THREE.Intersection | null
 
-/** Rooms on each building's ground storey, the largest first. */
+/** Rooms on each building's ground storey, the largest first, then its plain zones. */
 function groundRooms(): Room[] {
   const nodes = useScene.getState().nodes
   const levels = Object.values(nodes).filter(
@@ -94,10 +101,12 @@ function groundRooms(): Room[] {
       if (zone?.type !== 'zone' || zone.visible === false || zone.polygon.length < 3) continue
       const area =
         ringArea(zone.polygon) - zone.holes.reduce((sum, hole) => sum + ringArea(hole), 0)
-      if (area > 0) rooms.push({ polygon: zone.polygon, holes: zone.holes, level: object, area })
+      if (area <= 0) continue
+      const isRoom = zone.spaceRole === 'room'
+      rooms.push({ polygon: zone.polygon, holes: zone.holes, level: object, area, isRoom })
     }
   }
-  return rooms.sort((a, b) => b.area - a.area)
+  return rooms.sort((a, b) => Number(b.isRoom) - Number(a.isRoom) || b.area - a.area)
 }
 
 /** The ground storey first, then the ones above it, then basements from the top down. */

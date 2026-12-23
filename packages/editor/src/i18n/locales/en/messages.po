@@ -2200,10 +2200,6 @@ msgstr "Start walking"
 msgid "app.walkViewer.touchControls"
 msgstr "Drag on the left half of the screen to walk and on the right half to look around."
 
-#: apps/editor/components/walk-viewer.tsx
-msgid "app.walkViewer.viewOnly"
-msgstr "View only. Look around by walking through the project."
-
 #: packages/viewer/src/ui/lib/level-name.ts
 msgid "core.level.basement"
 msgstr "Basement"
