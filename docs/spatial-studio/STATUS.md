@@ -1,5 +1,13 @@
 # Development status and handoff
 
+2026-12-23 drone view on walk-only share links. `/embed/<id>` now opens on a drone view that circles the building by itself, one lap a minute, above a slim bar with the project's name and Start walking; it replaces the still picture and the card over the middle. Start walking goes straight into the walk, and leaving the walk returns to the circle where it left off.
+- **Still nothing to steer but the walk.** Drags, wheel and keys do not move the drone view, and a visitor who asks their system for reduced motion gets it standing still.
+- **Framing.** The circle is fitted once (`orbitAround` in `apps/editor/lib/opening-view.ts`): the building stays whole and above the bar from every side, at any frame size, with no zooming during the lap.
+- **Embeds on phones.** The panel's snippet has `max-width:100%`; its fixed 800 px ran off a phone's screen. Snippets pasted before this need the style added by hand.
+- **Where a walk starts.** Zones marked as rooms come before plain zones, so a front yard zoned larger than the hall no longer takes the start.
+- **Cost.** The page draws continuously while it circles, where the still picture rested. The browser stops it in a hidden tab.
+- **Evidence.** Unit tests of the framing over a whole lap; headless Chromium on copies of four live projects (camera read before and after input, into the walk and back), in an iframe on another site on desktop and on an emulated phone, and with reduced motion. Software rendering only: no real phone or GPU was used.
+
 2026-12-22 walk-only share links. A project's public link (`/embed/<id>`, the Share button in the project's top bar) is now walk-only when it is turned on: the visitor sees a still picture of the building and a Start walking button, and walking is the only thing that moves the view. No orbit, zoom, selection, floor plan or editing.
 - **The choice is the server's.** The share file beside the database holds the view (`walk`, or empty for the full read-only viewer, which is what older shares hold), so nothing in the address widens it. `GET`/`POST /api/scenes/<id>/share` carry `view`; the panel's Walking only switch sets it. The visitor's browser still receives the model's data, as with any embed.
 - **Phones.** The page mounts the viewer's touch controls when the pointer is coarse (left half walks, right half looks); the full viewer's walkthrough still has none.

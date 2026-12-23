@@ -133,7 +133,7 @@ export function SharePanel({ sceneId, anchorRef, onClose }: SharePanelProps) {
     )
 
   const embedUrl = `${window.location.origin}/embed/${sceneId}${hideControls && !walkOnly ? '?ui=0' : ''}`
-  const snippet = `<iframe src="${embedUrl}" width="800" height="500" style="border:0" allow="fullscreen" loading="lazy"></iframe>`
+  const snippet = `<iframe src="${embedUrl}" width="800" height="500" style="border:0;max-width:100%" allow="fullscreen" loading="lazy"></iframe>`
 
   return (
     // Keystrokes in here (Delete, Cmd+A, tool keys) must not reach the editor's shortcuts.

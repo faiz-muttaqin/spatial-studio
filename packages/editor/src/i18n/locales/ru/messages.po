@@ -4673,15 +4673,6 @@ msgstr "Начать прогулку"
 msgid "app.walkViewer.touchControls"
 msgstr "Проведите по левой половине экрана, чтобы идти, и по правой, чтобы осмотреться."
 
-# Source-Hash: 26833b26234e9609
-# Review: required
-# AI-Provider: claude-code
-# English: "View only. Look around by walking through the project."
-#: apps/editor/components/walk-viewer.tsx
-#, fuzzy
-msgid "app.walkViewer.viewOnly"
-msgstr "Только просмотр. Осмотрите проект, прогуливаясь по нему."
-
 # Source-Hash: 8caa959c0ae800c3
 # Review: human
 # English: "Basement"
