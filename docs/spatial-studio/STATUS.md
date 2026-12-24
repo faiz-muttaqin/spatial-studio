@@ -1,5 +1,7 @@
 # Development status and handoff
 
+2026-12-24 walk-only embeds say when they are ready. A page that frames `/embed/<id>` receives `{ type: 'spatial-studio:walk-ready' }` through `postMessage` once Start walking can be pressed, so it can keep its own picture in front while the model loads. The message carries nothing about the project. Listeners should check the origin and that the source is their own frame.
+
 2026-12-23 drone view on walk-only share links. `/embed/<id>` now opens on a drone view that circles the building by itself, one lap a minute, above a slim bar with the project's name and Start walking; it replaces the still picture and the card over the middle. Start walking goes straight into the walk, and leaving the walk returns to the circle where it left off.
 - **Still nothing to steer but the walk.** Drags, wheel and keys do not move the drone view, and a visitor who asks their system for reduced motion gets it standing still.
 - **Framing.** The circle is fitted once (`orbitAround` in `apps/editor/lib/opening-view.ts`): the building stays whole and above the bar from every side, at any frame size, with no zooming during the lap.

@@ -39,6 +39,8 @@ const DRONE_LAP_SECONDS = 60
 /** The most one frame may advance the drone, so a stall does not make it jump. */
 const DRONE_MAX_STEP_SECONDS = 0.1
 const TAU = Math.PI * 2
+/** Sent to the page around the frame, which can keep a picture in front until then. */
+const READY_MESSAGE = { type: 'spatial-studio:walk-ready' }
 const EMPTY_SCENE_POSE: ReturnType<typeof orbitPose> = { position: [30, 30, 30], target: [0, 0, 0] }
 /** The most of the picture's height the building makes room for the start bar in. */
 const MAX_COVERED = 0.45
@@ -75,6 +77,11 @@ export function WalkViewer({ id, name, graph }: { id: string; name: string; grap
       useScene.getState().unloadScene()
     }
   }, [graph])
+
+  useEffect(() => {
+    // Any site may embed a public link, so any may hear this. It says nothing about the project.
+    if (sceneReady && window.parent !== window) window.parent.postMessage(READY_MESSAGE, '*')
+  }, [sceneReady])
 
   const startWalking = () => {
     const viewer = useViewer.getState()
