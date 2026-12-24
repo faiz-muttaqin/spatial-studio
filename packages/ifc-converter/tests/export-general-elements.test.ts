@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'bun:test'
+import { beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -22,6 +22,9 @@ import { GuidRegistry, ifcGuidFromSeed } from '../src/export/guid'
 import { base, colosseumBay, front, rackHall, recipe, tag } from './export-general-fragments'
 import { expectWellFormedStep } from './export-step-check'
 
+// A cold export starts a child process that loads core, nodes and the exporter from source. One has
+// taken almost 3 s on CI, so the 5 s default leaves no room for a test that makes two.
+setDefaultTimeout(20_000)
 const api = new WebIFC.IfcAPI()
 beforeAll(async () => {
   api.SetWasmPath(`${dirname(fileURLToPath(import.meta.resolve('web-ifc')))}/`, true)
