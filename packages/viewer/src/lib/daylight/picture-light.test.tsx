@@ -157,10 +157,6 @@ test('a placed sun and an exposure reach the atmosphere within a frame', async (
 
 test('the light a picture leaves behind goes at once, not eased into the next picture', async () => {
   // The reading follows the light, so a night picture exposes far above a day one.
-  spies.push(
-    spyOn(daylightRooms, 'meter').mockReturnValue(1.6),
-    spyOn(daylightRooms, 'isEnclosedAt').mockImplementation(() => ({ room: -1, inside: false })),
-  )
   ;(daylightRooms.viewedMeter as unknown as ReturnType<typeof spyOn>).mockImplementation(
     (_camera: unknown, sceneE: number) => ({
       sceneE,
