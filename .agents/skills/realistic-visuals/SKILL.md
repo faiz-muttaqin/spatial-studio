@@ -1,6 +1,8 @@
 ---
 name: realistic-visuals
 description: Make a photo-like picture from a Spatial Studio scene, or make a scene look more realistic. Use when asked for a realistic, photographic or presentation render, or for better light and materials.
+metadata:
+  internal: true
 ---
 
 # Realistic visuals
