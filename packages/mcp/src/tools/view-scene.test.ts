@@ -203,6 +203,61 @@ describe('view_scene over the MCP', () => {
     }
   })
 
+  test('the sun and exposure reach the host, and a picture it does not confirm is refused', async () => {
+    const asked: Parameters<SceneViewHost['capture']>[0][] = []
+    let confirms = true
+    const view = await viewWith({
+      capture: async (request) => {
+        asked.push(request)
+        const { sun, exposure } = request
+        return {
+          image: new Uint8Array([1, 2, 3]),
+          mimeType: 'image/webp',
+          width: request.size.w,
+          height: request.size.h,
+          tab: 'tab_1',
+          capturedAt: '2026-12-28T10:00:00.000Z',
+          ...(confirms ? { sun, exposure } : {}),
+        }
+      },
+    })
+    try {
+      const lit = await view.call({ timeOfDay: '16:45', exposure: -0.5, lighting: 'overcast' })
+      expect(lit.isError).toBe(false)
+      expect(asked[0]).toMatchObject({
+        lighting: 'overcast',
+        sun: { minutes: 1005 },
+        exposure: -0.5,
+      })
+      expect(json(lit.content)).toMatchObject({ sun: { minutes: 1005 }, exposure: -0.5 })
+      expect(String(json(lit.content).note)).toContain('records no location')
+
+      const placed = await view.call({ sun: { azimuth: 225, elevation: '18°' } })
+      expect(placed.isError).toBe(false)
+      expect(asked[1]?.sun).toEqual({ azimuth: 225, elevation: 18 })
+
+      const twice = await view.call({ sun: { azimuth: 225, elevation: 18 }, timeOfDay: '09:00' })
+      expect(twice.isError).toBe(true)
+      expect(json(twice.content)).toMatchObject({ code: 'sun_and_time' })
+      const outOfRange = await view.call({ exposure: 9 })
+      expect(outOfRange.isError).toBe(true)
+      expect(outOfRange.content[0]!.text).toContain('exposure')
+      expect(asked).toHaveLength(2)
+
+      confirms = false
+      const ignored = await view.call({ exposure: 1 })
+      expect(ignored.isError).toBe(true)
+      expect(json(ignored.content)).toMatchObject({ code: 'view_light_unconfirmed' })
+      expect(ignored.content.some((part) => part.type === 'image')).toBe(false)
+      // A call that asks for neither needs no confirmation.
+      expect((await view.call({ lighting: 'night' })).isError).toBe(false)
+      expect(asked.at(-1)).not.toHaveProperty('sun')
+      expect(asked.at(-1)).not.toHaveProperty('exposure')
+    } finally {
+      await view.close()
+    }
+  })
+
   // A building standing away from the site's origin was looked for at the origin.
   // The study of 15 Oct: no interior view in 4 of 4 turns. A room is stood in, at a person's
   // height, inside its outline, and the tab's picture comes back as an image.

@@ -282,6 +282,8 @@ type ViewerState = {
   /** Colored appearance: cloud cover preset. */
   weather: Weather
   setWeather: (weather: Weather) => void
+  /** Transient: the light a picture is being taken in (see `temporarilyLightForCapture`). */
+  pictureLight: PictureLight | null
   /** Transient site facts for baked hosts; null reads the scene. */
   daylightSite: DaylightSite | null
   setDaylightSite: (site: DaylightSite | null) => void
@@ -405,6 +407,17 @@ type PersistedViewerState = Partial<
     | 'renderQualityChoice'
   >
 >
+
+/**
+ * While a picture is taken: exposure and white balance take the light at once instead of easing
+ * into it (a capture draws a frame or two).
+ */
+export type PictureLight = {
+  /** A sun placed by hand, on the plan's compass; null leaves it to the time of day. */
+  sun: { azimuth: number; elevation: number } | null
+  /** Stops over (+) or under (-) the metered exposure. */
+  exposure: number
+}
 
 const TIMES_OF_DAY = ['dawn', 'golden', 'midday', 'blue', 'night'] as const
 const WEATHERS = ['clear', 'fair', 'cloudy', 'overcast'] as const
@@ -887,6 +900,7 @@ const useViewer = create<ViewerState>()(
       setSkyLive: (skyLive) => set({ skyLive }),
       weather: 'fair',
       setWeather: (weather) => set({ weather }),
+      pictureLight: null,
       daylightSite: null,
       setDaylightSite: (daylightSite) => set({ daylightSite }),
       deviceLocation: null,

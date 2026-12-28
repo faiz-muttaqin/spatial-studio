@@ -22,7 +22,7 @@ export type HeadlessSceneViewsOptions = {
 export function headlessSceneViews(options: HeadlessSceneViewsOptions): SceneViewHost {
   return {
     rendersSessionScene: true,
-    async capture({ pose, size, interior, presentation, lighting, signal }) {
+    async capture({ pose, size, interior, presentation, lighting, sun, exposure, signal }) {
       const scale = options.maxPx ? Math.min(1, options.maxPx / Math.max(size.w, size.h)) : 1
       const drawn = {
         w: Math.max(64, Math.round(size.w * scale)),
@@ -37,6 +37,8 @@ export function headlessSceneViews(options: HeadlessSceneViewsOptions): SceneVie
             ...(interior ? { interior } : {}),
             ...(presentation ? { presentation } : {}),
             ...(lighting ? { lighting } : {}),
+            ...(sun ? { sun } : {}),
+            ...(exposure ? { exposure } : {}),
           },
           signal,
         )
@@ -48,6 +50,8 @@ export function headlessSceneViews(options: HeadlessSceneViewsOptions): SceneVie
           tab: 'headless-chromium',
           capturedAt: new Date().toISOString(),
           ...(shot.presentation ? { presentation: shot.presentation } : {}),
+          ...(shot.sun ? { sun: shot.sun } : {}),
+          ...(shot.exposure ? { exposure: shot.exposure } : {}),
         }
       } catch (error) {
         if (error instanceof RenderUnavailableError) refuse(error.code, error.message)

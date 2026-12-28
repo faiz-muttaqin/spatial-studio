@@ -36,6 +36,13 @@ export const VIEW_SIDES = [...COMPASS_SIDES, ...STREET_SIDES, 'above'] as const
 /** The light a view is rendered in: the scene's own, or one a reference photo was taken in. */
 export const VIEW_LIGHTING = ['current', 'day', 'overcast', 'sunset', 'dusk', 'night'] as const
 
+/** The lights that are a time of day of their own, so a view gives no sun or time beside them. */
+export const VIEW_TIMED_LIGHTING = ['sunset', 'dusk', 'night'] as const
+
+/** How far a view's sun elevation goes, in degrees, and its exposure compensation, in stops. */
+export const VIEW_SUN_ELEVATION = { min: -18, max: 90 } as const
+export const VIEW_EXPOSURE_STOPS = 3
+
 /** The longest side of a view, in pixels: past it a vision model scales the picture down. */
 export const VIEW_MAX_PX = 1920
 
@@ -43,7 +50,7 @@ export const viewSceneTool = {
   name: 'view_scene',
   title: 'Look at the scene',
   description:
-    "Look at the building in 3D from a viewpoint you pick and get the picture back: the finished house, every storey and the roof by default, or an explicit Solo/Exploded level presentation, whatever view mode the person has on. Use it to compare what you built with a reference and say what differs before you fix it: the facade from the photo's own camera (camera: its position, aim, field of view and aspect), rendered at the photo's aspect to lay beside it; or from the photo's side at street height (from 'street', 'street-left', …, eyeHeight 1.7), in its light (lighting); one face square on (projection orthographic); the massing from above, or an aerial view (elevation 40). The view frames the target (a building, a level, a wall or a zone; the whole building, its roof included, by default) from outside, unless you place the eye yourself with position or camera. To stand inside a room and see its furniture and finishes at a person's height, give interior {zoneId} (a room: an id from get_zones or create_room): the eye stands in the room a step in from a corner, looking across it, with the cut below; from picks the side of the room it stands on, target something in the room to look at it. To see inside a floor, give interior {levelId}: the other floors and that floor's roofs and ceilings are left out of the picture, and everything on it, walls, openings and furniture alike, is cut at 0.65 of the storey's height (about two thirds), so a tall wardrobe or a door head is cut, not short; a roof level has no inside; with no eye given it looks down into the floor, or into the room or zone you target. A level below grade, targeted alone, is looked into the same way (from outside the ground would cover it), the ground over it drawn as a faint veil. The live view is not changed. A door, a window or an item on a floor frames at detail scale, an opening seen from its outside face: a close-up to lay beside the photo's crop of the same element, to see what differs. Where the host keeps the picture it answers its viewId: name it to use that exact frame later (a Studio render of this view) without taking it again. A picture is not a measure: take sizes and counts from the tools.",
+    "Look at the building in 3D from a viewpoint you pick and get the picture back: the finished house, every storey and the roof by default, or an explicit Solo/Exploded level presentation, whatever view mode the person has on. Use it to compare what you built with a reference and say what differs before you fix it: the facade from the photo's own camera (camera: its position, aim, field of view and aspect), rendered at the photo's aspect to lay beside it; or from the photo's side at street height (from 'street', 'street-left', …, eyeHeight 1.7), in its light (lighting, or a sun and exposure of your own); one face square on (projection orthographic); the massing from above, or an aerial view (elevation 40). The view frames the target (a building, a level, a wall or a zone; the whole building, its roof included, by default) from outside, unless you place the eye yourself with position or camera. To stand inside a room and see its furniture and finishes at a person's height, give interior {zoneId} (a room: an id from get_zones or create_room): the eye stands in the room a step in from a corner, looking across it, with the cut below; from picks the side of the room it stands on, target something in the room to look at it. To see inside a floor, give interior {levelId}: the other floors and that floor's roofs and ceilings are left out of the picture, and everything on it, walls, openings and furniture alike, is cut at 0.65 of the storey's height (about two thirds), so a tall wardrobe or a door head is cut, not short; a roof level has no inside; with no eye given it looks down into the floor, or into the room or zone you target. A level below grade, targeted alone, is looked into the same way (from outside the ground would cover it), the ground over it drawn as a faint veil. The live view is not changed. A door, a window or an item on a floor frames at detail scale, an opening seen from its outside face: a close-up to lay beside the photo's crop of the same element, to see what differs. Where the host keeps the picture it answers its viewId: name it to use that exact frame later (a Studio render of this view) without taking it again. A picture is not a measure: take sizes and counts from the tools.",
   surfaceNotes: {
     mcp: "The MCP has no renderer of its own: an editor open on the project renders the picture, the user's own tab or, where the host offers one, an editor on its servers (each view it renders costs credits). A refusal says what to do: editor_tab_required (no editor can render it), editor_tab_hidden (the user's tab is in the background: it must be brought to the front), editor_tab_busy (a tab is open but busy or still loading: call view_scene again in a few seconds, the user need not be asked). A server with its own headless browser draws the scene as it stands, saved or not, and may refuse view_busy (another picture is being drawn: wait, then ask again), view_timeout or view_failed.",
   },
@@ -120,7 +127,43 @@ export const viewSceneTool = {
       .enum(VIEW_LIGHTING)
       .optional()
       .describe(
-        "The light the picture is rendered in: the scene's own (current, the default), or day, overcast, sunset, dusk (twilight, the lights on) or night, as a reference photo was taken in.",
+        'The light the picture is rendered in, as a reference photo was taken in: day, overcast, sunset, dusk (twilight, the lights on) or night. current, the default, draws the same fair midday as day: a scene records no time of day or weather.',
+      ),
+    sun: z
+      .object({
+        azimuth: measurement('angle', 'deg', {
+          min: 0,
+          max: 360,
+          description:
+            "The compass bearing the sun shines from, on the plan's compass as from uses it: 0 north (the plan's top edge), 90 east, 180 south.",
+        }),
+        elevation: measurement('angle', 'deg', {
+          ...VIEW_SUN_ELEVATION,
+          description:
+            'Degrees above the horizon: low for long shadows. Below 1 the sun has set and a dim moon lights the scene; below -2 the lamps come on.',
+        }),
+      })
+      .optional()
+      .describe(
+        "Put the sun where this picture wants it, e.g. to light the face you look at or to match a photo's shadows. Weather stays lighting's: day, overcast or current. Not with timeOfDay, nor with lighting sunset, dusk or night.",
+      ),
+    timeOfDay: z
+      .string()
+      .regex(
+        /^([01]?\d|2[0-3]):[0-5]\d$/,
+        'Give timeOfDay as "HH:MM" on a 24-hour clock, such as "08:30".',
+      )
+      .optional()
+      .describe(
+        'The sun as it stands over the site at this time today, "HH:MM" on a 24-hour clock, in local sun time: about 12:00 the sun is highest, with no time zone or daylight saving. It follows the site\'s location and true north; a site with no location gets an assumed one. Weather stays lighting\'s: day, overcast or current. Not with sun, nor with lighting sunset, dusk or night.',
+      ),
+    exposure: z
+      .number()
+      .min(-VIEW_EXPOSURE_STOPS)
+      .max(VIEW_EXPOSURE_STOPS)
+      .optional()
+      .describe(
+        "Stops brighter (+) or darker (-) than the picture's automatic exposure: +1 doubles the light, -1 halves it. -3 to 3, default 0.",
       ),
     maxPx: z
       .number()

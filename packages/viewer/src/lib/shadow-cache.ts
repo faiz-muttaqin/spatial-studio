@@ -107,6 +107,17 @@ function lightChanged(light: ShadowLight): boolean {
 }
 
 /**
+ * Flags every cached map under `root` for the next render to redraw. For a capture that moves a
+ * light: the walk that would notice does not run while the live frame is held.
+ */
+export function redrawCachedShadows(root: Object3D): void {
+  root.traverse((object) => {
+    const { shadow } = object as ShadowLight
+    if (shadow && !shadow.autoUpdate) shadow.needsUpdate = true
+  })
+}
+
+/**
  * Flags the cached maps of this frame's lights that need a redraw: all of them when the walk saw
  * a caster change or a request is pending, else those whose own light changed. Returns whether
  * any map will draw this frame.

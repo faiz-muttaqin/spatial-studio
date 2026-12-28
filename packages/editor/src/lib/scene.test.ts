@@ -40,7 +40,8 @@ const wall = {
 describe('scene selection synchronization', () => {
   beforeEach(() => {
     useViewer.getState().resetSelection()
-    useEditor.setState({ mode: 'select', phase: 'site', tool: null })
+    // A layout another test file stored counts as a customised editor, which changes where a scene opens.
+    useEditor.setState({ mode: 'select', phase: 'site', tool: null, viewLayouts: {} })
   })
 
   test('enters the first level when a scene graph is rooted at a building', () => {

@@ -2,7 +2,11 @@ import type { ThreeEvent } from '@react-three/fiber'
 import mitt from 'mitt'
 import type { Object3D } from 'three'
 import type { PointAskPin, PointAskStatus } from '../agent-operations/point-context'
-import type { SceneViewInterior, SceneViewPresentation } from '../agent-operations/scene-view'
+import type {
+  SceneViewInterior,
+  SceneViewLight,
+  SceneViewPresentation,
+} from '../agent-operations/scene-view'
 import type {
   BlockNode,
   BoxVentNode,
@@ -229,6 +233,8 @@ export interface SnapshotCapturedEvent {
   width: number
   height: number
   presentation?: SceneViewPresentation
+  /** The sun and exposure the frame was taken in, when the request asked for them. */
+  light?: Pick<SceneViewLight, 'sun' | 'exposure'>
 }
 
 export interface ThumbnailGenerateEvent {
@@ -287,6 +293,8 @@ export interface ThumbnailGenerateEvent {
   interior?: SceneViewInterior
   /** The actual Solo/Exploded/Stacked presentation, without interior clipping. */
   presentation?: SceneViewPresentation
+  /** The light this frame is taken in (view_scene); the canvas' own comes back after it. */
+  light?: SceneViewLight
   /** Render the canvas at this multiple of its size for the frame (print-scale pictures). */
   supersample?: number
 }

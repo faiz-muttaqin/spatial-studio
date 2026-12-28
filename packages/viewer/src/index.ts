@@ -139,6 +139,7 @@ export {
 } from './lib/daylight/location'
 export { type DaylightAtmosphereSource, isDaylightAtmosphere } from './lib/daylight/look'
 export { notifyRoomMaterialsChanged } from './lib/daylight/material-events'
+export { temporarilyLightForCapture } from './lib/daylight/picture-light'
 export { WEATHER_COVER, type Weather } from './lib/daylight/sky'
 export {
   presetInstant,
@@ -383,6 +384,7 @@ export {
 export { SCRIPTED_MODEL_FLAG } from './lib/scripted-opening'
 export { filterSectionHits, type SectionAxis, type SectionShadows } from './lib/section'
 export { sectionBounds } from './lib/section-bounds'
+export { redrawCachedShadows } from './lib/shadow-cache'
 export { sortBatchByGeometryThenDepth } from './lib/shared-batch-builds'
 export {
   SITE_GROUND,
