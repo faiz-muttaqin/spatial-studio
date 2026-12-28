@@ -154,3 +154,45 @@ test('a placed sun and an exposure reach the atmosphere within a frame', async (
     await renderer.unmount()
   }
 })
+
+test('the light a picture leaves behind goes at once, not eased into the next picture', async () => {
+  // The reading follows the light, so a night picture exposes far above a day one.
+  spies.push(
+    spyOn(daylightRooms, 'meter').mockReturnValue(1.6),
+    spyOn(daylightRooms, 'isEnclosedAt').mockImplementation(() => ({ room: -1, inside: false })),
+  )
+  ;(daylightRooms.viewedMeter as unknown as ReturnType<typeof spyOn>).mockImplementation(
+    (_camera: unknown, sceneE: number) => ({
+      sceneE,
+      roomsE: 0,
+      illuminant: new Color(1, 1, 1),
+    }),
+  )
+  let source: DaylightAtmosphereSource | null = null
+  function Probe() {
+    source = useSceneAtmosphere() as DaylightAtmosphereSource | null
+    return null
+  }
+  const renderer = await create(
+    <>
+      <DaylightAtmosphere />
+      <Probe />
+    </>,
+  )
+  try {
+    await renderer.advanceFrames(200, 1 / 30)
+    const day = source!.exposure
+
+    let restore = () => {}
+    await act(async () => {
+      restore = temporarilyLightForCapture({ lighting: 'night' })
+    })
+    await renderer.advanceFrames(2, 1 / 1000)
+    expect(source!.exposure / day).toBeGreaterThan(2)
+    await act(async () => restore())
+    await renderer.advanceFrames(2, 1 / 1000)
+    expect(source!.exposure / day).toBeCloseTo(1, 2)
+  } finally {
+    await renderer.unmount()
+  }
+})

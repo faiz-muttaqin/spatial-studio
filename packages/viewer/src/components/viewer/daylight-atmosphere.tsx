@@ -93,6 +93,16 @@ export function DaylightAtmosphere() {
   const quality = useViewer((s) => s.renderQuality)
   const { location, northRotation } = useDaylightSite()
 
+  // A picture's light also leaves in one frame: eased, it would colour the next picture.
+  const pictureLit = useViewer((s) => s.pictureLight !== null)
+  const settle = useRef(false)
+  useEffect(() => {
+    if (!pictureLit) return
+    return () => {
+      settle.current = true
+    }
+  }, [pictureLit])
+
   const sky = useMemo(() => createDaylightSky(), [])
   // The environment: a PMREM of the visible sky (clouds and aureole, no sun disc — the key light
   // is the sun), re-captured into the same target when the sun or the weather changes, so the
@@ -318,7 +328,8 @@ export function DaylightAtmosphere() {
     try {
       const dt = Math.min(delta, 0.1)
       const picture = useViewer.getState().pictureLight
-      const adaptation = picture ? 1 : daylightAdaptationAlpha(delta)
+      const adaptation = picture || settle.current ? 1 : daylightAdaptationAlpha(delta)
+      settle.current = false
       // The ground must be fully fogged before the far plane clips it (no hard horizon line).
       source.fogEnd = Math.min(FOG_END, camera.far * 0.9)
       source.fogStart = Math.min(FOG_START, source.fogEnd * 0.1)

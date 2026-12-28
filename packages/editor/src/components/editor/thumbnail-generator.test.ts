@@ -835,6 +835,7 @@ test('a view light is on while the editor takes the picture, and off after it, h
   const before = light()
   let during: ReturnType<typeof light> | undefined
   const pipeline = spyOn(viewer, 'createSnapshotPipeline').mockResolvedValue(null)
+  const shadows = spyOn(viewer, 'redrawCachedShadows')
   // The capture stops here: what matters is the light it had by then.
   const settle = spyOn(viewer, 'settleCompiledFrames').mockImplementation(async () => {
     during = light()
@@ -861,9 +862,12 @@ test('a view light is on while the editor takes the picture, and off after it, h
       pictureLight: { sun: null, exposure: 1 },
     })
     expect(light()).toEqual(before)
+    // No live frame notices the sun move, on the way in or back.
+    expect(shadows).toHaveBeenCalledTimes(2)
   } finally {
     await renderer.unmount()
     emitter.off('snapshot:capture-failed', failed)
+    shadows.mockRestore()
     pipeline.mockRestore()
     settle.mockRestore()
     Object.assign(globalThis, {

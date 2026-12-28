@@ -19,6 +19,7 @@ import {
   itemLightsForCapture,
   pendingSceneBuildCount,
   presentLevelsForCapture,
+  redrawCachedShadows,
   refreshIsolation,
   SNAPSHOT_MAX_EDGE,
   SNAPSHOT_MIME,
@@ -822,9 +823,10 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
           try {
             if (event.light) {
               releaseLight = temporarilyLightForCapture(event.light)
-              // The sky turns on React's next commit; exposure and white balance, which the
-              // capture reads below, on the frames after it.
+              // The sky turns on React's next commit; the sun, exposure and white balance, which
+              // the capture reads below, on the frames after it.
               await pumpFrames(advance, clock, 3)
+              redrawCachedShadows(scene)
             }
 
             const edges = edgesOverride ?? (transparent ? 'off' : useViewer.getState().edges)
@@ -1301,7 +1303,14 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
               'The snapshot host never took the frame.',
             )
           } finally {
-            releaseLight?.()
+            if (releaseLight) {
+              releaseLight()
+              // The canvas' own light settles now, though a hidden tab draws no frames of its own.
+              await pumpFrames(advance, clock, 3).catch((error) =>
+                trace('restore-light', String(error)),
+              )
+              redrawCachedShadows(scene)
+            }
             releaseLiveFrame?.()
             // a sheet capture (transparent ground, ink edges, an orthographic
             // camera) sets the environment the live viewer shares; put the
