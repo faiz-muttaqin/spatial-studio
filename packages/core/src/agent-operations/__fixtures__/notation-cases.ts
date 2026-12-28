@@ -281,6 +281,22 @@ export const NOTATION_CASES: NotationCase[] = [
   },
   {
     tool: 'view_scene',
+    field: 'sun.azimuth',
+    readings: [
+      [225, 225],
+      ['0.25 turn', 90],
+    ],
+  },
+  {
+    tool: 'view_scene',
+    field: 'sun.elevation',
+    readings: [
+      [18, 18],
+      ['35°', 35],
+    ],
+  },
+  {
+    tool: 'view_scene',
     field: 'camera.fov',
     readings: [
       [50, 50],
@@ -420,6 +436,7 @@ export const NOT_LENGTHS = new Set([
   'create_room.windows[].t',
   // Ratios, a material's own properties, a duration.
   'view_scene.camera.aspect',
+  'view_scene.exposure',
   'paint.material.properties.roughness',
   'paint.material.properties.metalness',
   'paint.material.properties.opacity',

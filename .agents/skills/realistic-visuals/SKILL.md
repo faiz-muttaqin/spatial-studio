@@ -23,6 +23,7 @@ Geometry, light, material, contact, camera, atmosphere, effects. One change per 
 - Finish surfaces with `paint` and a library material found by `search_materials`. This works on an `add_object` piece too: `role` is the slot name without `slot_` (material `slot_seat` is role `seat`).
 - Not every library texture is stored in the repository. `export-glb.mjs` warns when one is missing; repaint with a finish it can read.
 - `add_object` code cannot carry image textures. Do not try `DataTexture` or canvas; paint the slot instead.
+- Light the check the way the photo will be lit: `view_scene` takes `sun: { azimuth, elevation }` or `timeOfDay`, and `exposure` in stops.
 - Check with `view_scene` and the same `camera` each round. A surface drawn white may mean its texture is not stored where the picture host reads; try another finish.
 
 ## The photo

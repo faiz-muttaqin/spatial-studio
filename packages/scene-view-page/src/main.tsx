@@ -20,6 +20,7 @@ import {
   snapLevelsToTruePositions,
   temporarilyGroundWindowForCapture,
   temporarilyHideNodeTypes,
+  temporarilyLightForCapture,
   temporarilyShowPresentation,
   temporarilyVeilGround,
   temporarilyWithoutAmbiance,
@@ -77,15 +78,6 @@ configureViewer({
     dracoPath: `${ASSET_ORIGIN}/decoders/draco/`,
   },
 })
-
-/** The viewer's own look for each light a view can ask for. */
-const LIGHTING = {
-  day: { timeOfDay: 'midday', weather: 'fair' },
-  overcast: { timeOfDay: 'midday', weather: 'overcast' },
-  sunset: { timeOfDay: 'golden', weather: 'fair' },
-  dusk: { timeOfDay: 'blue', weather: 'fair' },
-  night: { timeOfDay: 'night', weather: 'clear' },
-} as const
 
 /**
  * `full` draws the editor's own snapshot (ambient occlusion and ink edges); `fast` draws the scene
@@ -237,7 +229,7 @@ async function cameraFor(three: Three, request: Omit<RenderRequest, 'scene'>) {
 async function capture(request: Omit<RenderRequest, 'scene'>): Promise<PageCapture> {
   const three = page.three
   if (!three) throw new Error('The viewer is not mounted.')
-  const { size, interior, presentation, lighting } = request
+  const { size, interior, presentation, lighting, sun, exposure } = request
   trace('capture start')
   await untilSceneBuilt()
   trace('scene built')
@@ -258,9 +250,9 @@ async function capture(request: Omit<RenderRequest, 'scene'>): Promise<PageCaptu
     await wait(50)
   }
   trace(`canvas ${three.gl.domElement.width}x${three.gl.domElement.height}`)
-  const light = lighting ? LIGHTING[lighting] : LIGHTING.day
-  viewer.setTimeOfDay(light.timeOfDay)
-  viewer.setWeather(light.weather)
+  // The scene's own light is the fair midday every sheet is drawn in. Nobody's light to put back
+  // here: each picture states all of it, so the sky is only recaptured when that changes.
+  temporarilyLightForCapture({ lighting: lighting ?? 'day', sun, exposure })
   await pumpFrames(three, 2)
   await untilSceneBuilt()
   trace('frames pumped')
@@ -312,6 +304,8 @@ async function capture(request: Omit<RenderRequest, 'scene'>): Promise<PageCaptu
       width: result.outW,
       height: result.outH,
       ...(presentation ? { presentation } : {}),
+      ...(sun ? { sun } : {}),
+      ...(exposure ? { exposure } : {}),
     }
   } finally {
     for (const undo of restores.reverse()) undo()

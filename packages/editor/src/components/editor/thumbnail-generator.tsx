@@ -19,6 +19,7 @@ import {
   itemLightsForCapture,
   pendingSceneBuildCount,
   presentLevelsForCapture,
+  redrawCachedShadows,
   refreshIsolation,
   SNAPSHOT_MAX_EDGE,
   SNAPSHOT_MIME,
@@ -30,6 +31,7 @@ import {
   THUMBNAIL_WIDTH,
   temporarilyGroundWindowForCapture,
   temporarilyHideNodeTypes,
+  temporarilyLightForCapture,
   temporarilyShowPresentation,
   temporarilyShowScanPoints,
   temporarilyShowShadowOnly,
@@ -65,6 +67,7 @@ export interface SnapshotCameraData {
   captureMode?: 'standard' | 'viewport' | 'area'
   resolution?: { w: number; h: number }
   presentation?: ThumbnailGenerateEvent['presentation']
+  light?: Pick<NonNullable<ThumbnailGenerateEvent['light']>, 'sun' | 'exposure'>
 }
 
 interface ThumbnailGeneratorProps {
@@ -815,8 +818,17 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
           // a sheet's capture runs frames by hand in a scene set up for the
           // picture: the viewport keeps its last frame meanwhile
           const releaseLiveFrame = pose ? holdLiveFrame(HOLD_MAX_MS) : null
+          let releaseLight: (() => void) | undefined
 
           try {
+            if (event.light) {
+              releaseLight = temporarilyLightForCapture(event.light)
+              // The sky turns on React's next commit; the sun, exposure and white balance, which
+              // the capture reads below, on the frames after it.
+              await pumpFrames(advance, clock, 3)
+              redrawCachedShadows(scene)
+            }
+
             const edges = edgesOverride ?? (transparent ? 'off' : useViewer.getState().edges)
 
             const wantOrtho = capturesOrthographically(event, mainCamera)
@@ -943,6 +955,13 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
               type: isOrtho ? 'orthographic' : 'perspective',
               ...(isOrtho && { zoom: (mainCamera as THREE.OrthographicCamera).zoom }),
             }
+            // Confirmed only where the daylight look draws: without it no sun or exposure applies.
+            const { sun, exposure } = event.light ?? {}
+            if ((sun || exposure !== undefined) && useViewer.getState().textures)
+              cameraData.light = {
+                ...(sun && { sun }),
+                ...(exposure !== undefined && { exposure }),
+              }
 
             const pending = await untilSceneBuilt()
             trace('scene-built', { pending })
@@ -1284,6 +1303,14 @@ export const ThumbnailGenerator = ({ onThumbnailCapture }: ThumbnailGeneratorPro
               'The snapshot host never took the frame.',
             )
           } finally {
+            if (releaseLight) {
+              releaseLight()
+              // The canvas' own light settles now, though a hidden tab draws no frames of its own.
+              await pumpFrames(advance, clock, 3).catch((error) =>
+                trace('restore-light', String(error)),
+              )
+              redrawCachedShadows(scene)
+            }
             releaseLiveFrame?.()
             // a sheet capture (transparent ground, ink edges, an orthographic
             // camera) sets the environment the live viewer shares; put the

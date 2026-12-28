@@ -454,6 +454,7 @@ describe('an ephemeral capture', () => {
           ...cameraData,
           resolution: { w: 1280, h: 800 },
           presentation: { mode: 'solo', levelId: 'level_upper' },
+          light: { exposure: 1 },
         },
         (frame) => {
           stored.push(frame)
@@ -467,6 +468,7 @@ describe('an ephemeral capture', () => {
           width: 1280,
           height: 800,
           presentation: { mode: 'solo', levelId: 'level_upper' },
+          light: { exposure: 1 },
         },
       ])
     } finally {

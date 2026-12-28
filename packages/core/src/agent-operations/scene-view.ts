@@ -5,6 +5,7 @@ import {
   type VIEW_LIGHTING,
   VIEW_MAX_PX,
   type VIEW_SIDES,
+  VIEW_TIMED_LIGHTING,
 } from '../agent-tools/view-scene'
 import { levelGradeStanding } from '../lib/grade-standing'
 import { buildingGroundBox, levelGroundBox, terrainBetweenEyeAndBox } from '../lib/ground-window'
@@ -19,6 +20,7 @@ import type {
   ItemNode,
   LevelNode,
   RoofNode,
+  SiteNode,
   SlabNode,
   StairNode,
   WallNode,
@@ -44,6 +46,21 @@ type StreetSide = (typeof STREET_SIDES)[number]
 /** The light a host renders a view in; the scene's own when absent. */
 export type SceneViewLighting = Exclude<(typeof VIEW_LIGHTING)[number], 'current'>
 
+/**
+ * Where a picture's sun stands: a direction given outright (azimuth on the plan's compass, 0 its
+ * top edge, 90 east), or the site's own sun at a time of local sun time (720 is about when it is
+ * highest). Degrees and minutes.
+ */
+export type SceneViewSun = { azimuth: number; elevation: number } | { minutes: number }
+
+/** The light a view asks its picture to be taken in; what is absent is the host's usual. */
+export type SceneViewLight = {
+  lighting?: SceneViewLighting
+  sun?: SceneViewSun
+  /** Stops over (+) or under (-) the picture's automatic exposure. */
+  exposure?: number
+}
+
 export type SceneViewInput = {
   target?: string
   interior?: SceneViewInteriorInput
@@ -56,6 +73,10 @@ export type SceneViewInput = {
   projection?: 'perspective' | 'orthographic'
   camera?: 'current' | { position: number[]; target: number[]; fov: number; aspect: number }
   lighting?: (typeof VIEW_LIGHTING)[number]
+  sun?: { azimuth: number; elevation: number }
+  /** "HH:MM" of local sun time at the site. */
+  timeOfDay?: string
+  exposure?: number
   maxPx?: number
   photo?: { source: string; region: number[] }
 }
@@ -872,19 +893,28 @@ const GROUND_IN_THE_WAY_NOTE =
 const ROOM_EYE_NOTE = (name: string) =>
   `The eye stands inside ${name} at a person's height, looking across it: the walls, openings and furniture of its floor are cut at ${INTERIOR_CUT_WORDS} of the storey's height and its ceiling is left out.`
 
+const ASSUMED_PLACE_NOTE =
+  'The site records no location, so the sun of timeOfDay stands where it would over an assumed one, whose latitude decides how high it is: give sun to place it exactly.'
+
 /**
  * What a view comes with, on both surfaces: a picture to compare, not a measure; a floor below grade
  * is seen through the veiled ground. With the picture's `pose`, also the fact of ground standing
- * between that viewpoint and the building, veiled where it would hide it.
+ * between that viewpoint and the building, veiled where it would hide it; and, for a `sun` given
+ * as a time of day, that the site records nowhere to compute it for.
  */
 export function sceneViewNote(
   nodes?: Readonly<Record<string, AnyNode>>,
   interior?: SceneViewInterior,
   pose?: SceneViewPose,
+  sun?: SceneViewSun,
 ) {
   const notes = [
     'A picture to compare with the reference, not a measure: take sizes and counts from the tools.',
   ]
+  if (nodes && sun && 'minutes' in sun) {
+    const [site] = queryNodes<SiteNode>(nodes, { type: 'site' })
+    if (!(site?.parcel?.originLngLat || site?.dossier?.point)) notes.push(ASSUMED_PLACE_NOTE)
+  }
   if (nodes && interior) {
     const standing = levelGradeStanding(nodes as Record<AnyNodeId, AnyNode>, interior.levelId)
     if (standing === 'below-grade') notes.push(BELOW_GRADE_NOTE)
@@ -910,6 +940,56 @@ export function sceneViewNote(
       notes.push(ROOM_EYE_NOTE(room.name || room.id))
   }
   return notes.join(' ')
+}
+
+/**
+ * Older renderers ignore a sun or exposure they do not know and draw their usual light: a picture
+ * in another light than asked is no answer.
+ */
+export function confirmSceneViewLight(
+  requested: Pick<SceneViewLight, 'sun' | 'exposure'>,
+  applied: Pick<SceneViewLight, 'sun' | 'exposure'>,
+): void {
+  const parts = ({ sun, exposure }: Pick<SceneViewLight, 'sun' | 'exposure'>) => {
+    const { azimuth, elevation, minutes } = (sun ?? {}) as Partial<
+      Record<'azimuth' | 'elevation' | 'minutes', number>
+    >
+    return [azimuth, elevation, minutes, exposure]
+  }
+  const got = parts(applied)
+  if (parts(requested).some((value, index) => value !== undefined && got[index] !== value))
+    refuse(
+      'view_light_unconfirmed',
+      'The renderer did not confirm the sun or exposure asked for, so its picture is in another light. Refresh the renderer and retry, or leave sun, timeOfDay and exposure out.',
+      {
+        requested: { sun: requested.sun ?? null, exposure: requested.exposure ?? null },
+        applied: { sun: applied.sun ?? null, exposure: applied.exposure ?? null },
+      },
+    )
+}
+
+/** The light a call asks for, checked: one way of placing the sun, and only one time of day. */
+function sceneViewLight({ lighting, sun, timeOfDay, exposure }: SceneViewInput): SceneViewLight {
+  if (sun && timeOfDay !== undefined)
+    refuse(
+      'sun_and_time',
+      'Give the sun as a direction (sun) or as a time of day at the site (timeOfDay), not both.',
+    )
+  const field = sun ? 'sun' : timeOfDay !== undefined ? 'timeOfDay' : undefined
+  if (field && (VIEW_TIMED_LIGHTING as readonly string[]).includes(lighting ?? ''))
+    refuse(
+      'lighting_has_its_time',
+      `lighting '${lighting}' is a time of day of its own: give ${field} with lighting day, overcast or current.`,
+      { lighting, field },
+    )
+  const [hours = 0, minutes = 0] = timeOfDay?.split(':').map(Number) ?? []
+  return {
+    ...(lighting && lighting !== 'current' ? { lighting } : {}),
+    ...(sun ? { sun: { azimuth: sun.azimuth, elevation: sun.elevation } } : {}),
+    ...(timeOfDay !== undefined ? { sun: { minutes: hours * 60 + minutes } } : {}),
+    // No compensation is the picture as it has always been.
+    ...(exposure ? { exposure } : {}),
+  }
 }
 
 /** A picture of `w` × `h`, made smaller to `maxPx` on its longest side, `VIEW_MAX_PX` at most. */
@@ -1212,8 +1292,11 @@ export function sceneViewPlan(
   interior?: SceneViewInterior
   presentation?: SceneViewPresentation
   lighting?: SceneViewLighting
+  sun?: SceneViewSun
+  exposure?: number
 } {
   const { camera } = input
+  const light = sceneViewLight(input)
   const presentation = input.presentation
   if (presentation && input.interior)
     refuse('presentation_and_interior', 'Choose a level presentation or a clipped interior view.')
@@ -1234,12 +1317,11 @@ export function sceneViewPlan(
   // A level below grade is looked into when none is asked for: from outside, the ground covers it.
   const interior = requested?.interior ?? belowGradeInterior(nodes, target)
   const inside = interior && sceneViewInterior(nodes, interior.levelId)
-  const lighting = input.lighting === 'current' ? undefined : input.lighting
   const extras = {
     ...(crop ? { crop } : {}),
     ...(interior ? { interior } : {}),
     ...(presentation ? { presentation } : {}),
-    ...(lighting ? { lighting } : {}),
+    ...light,
   }
   // An interior view shows this floor alone, without its roofs and ceilings: a target left out of
   // the picture would frame nothing shown.

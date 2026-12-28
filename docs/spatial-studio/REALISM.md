@@ -43,7 +43,7 @@ Change one thing, render the same camera, look at the image, then decide.
 | 2 | Normal maps | Fakes small relief by bending the surface direction | Keeps maps from the GLB; adds fine bump and rounded edges | Library finishes and `paint` with `texture.normalMap` |
 | 3 | Roughness map | Varies gloss across a surface | On by default for flat materials | Library finishes. `paint` materials cannot set a roughness map |
 | 4 | Ambient occlusion | Darkens corners and contact points | Comes from path tracing, no setting | Automatic (screen space) |
-| 5 | HDRI sky | A sky image or model that lights the scene | Physical sky by look, or `--hdri` | Procedural sky that follows the site's location. HDRI files cannot be loaded |
+| 5 | HDRI sky | A sky image or model that lights the scene | Physical sky by look, or `--hdri` | Procedural sky that follows the site's location, with a sun the agent places (see [Light in `view_scene`](#light-in-view_scene)). HDRI files cannot be loaded |
 | 6 | Soft shadows | Shadow edges that soften with distance | Sun size per look | Automatic for the sun |
 | 7 | Planar reflection | Mirror image on a flat surface | Any glossy surface reflects; `--ground wet` | Missing |
 | 8 | Subsurface scattering | Light entering skin, wax or marble | `--sss name` | Missing |
@@ -55,6 +55,17 @@ Change one thing, render the same camera, look at the image, then decide.
 | 14 | Motion blur | Smear from movement during the exposure | `--motion-blur` (camera travel) | Missing |
 
 Path tracing gives 4, 6, 7, 8, 12 (shafts) and 14 without separate systems. That is why the photo route is the shortest way to a realistic still.
+
+## Light in `view_scene`
+
+| Input | What it sets | Values |
+|---|---|---|
+| `lighting` | A preset of time and weather | `current` (default, the same fair midday as `day`), `day`, `overcast`, `sunset`, `dusk`, `night` |
+| `sun` | Where the sun stands | `azimuth` 0 to 360 on the plan's compass (0 north, 90 east), `elevation` -18 to 90 degrees |
+| `timeOfDay` | The site's own sun today, instead of `sun` | `"HH:MM"` in local sun time (about 12:00 the sun is highest) |
+| `exposure` | Stops over or under the automatic exposure | -3 to 3, default 0 |
+
+`sun` and `timeOfDay` cannot be given together, nor with `sunset`, `dusk` or `night`, which are times of their own; `day` and `overcast` set the weather beside them. A site with no recorded location gets an assumed one for `timeOfDay`, and the answer says so. A renderer that does not confirm a sun or exposure is refused (`view_light_unconfirmed`) instead of returning a picture in another light.
 
 ## What was checked
 
@@ -85,7 +96,7 @@ Which effects pay for their cost depends on what moves:
 
 Proposals, not commitments. Ordered by how much each helps an agent make a realistic picture.
 
-1. **Light control in `view_scene`:** time of day, weather and exposure per picture. Today it offers five presets, and headless `current` draws midday.
+1. **Weather and lamp control in `view_scene`:** clear or cloudy beside a chosen sun, and lamps on or off by choice. Today weather follows `lighting` (fair or overcast) and lamps follow the sun.
 2. **Library finishes from `add_object` code,** so authored furniture gets real roughness and normal maps.
 3. **`export_glb` over MCP,** using the headless page as `tools/realism/export-glb.mjs` does.
 4. **Roughness and occlusion maps in `paint` materials.**

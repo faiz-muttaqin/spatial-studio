@@ -28,6 +28,7 @@ import {
 import { VIEW_SCENE_CASES, viewSceneCaseProblems } from './__fixtures__/view-scene-cases'
 import { pointInPolygon } from './plan-geometry'
 import {
+  confirmSceneViewLight,
   photoCropSize,
   type SceneViewBox,
   sceneViewBounds,
@@ -1500,5 +1501,98 @@ describe('a look from inside a room', () => {
     expect(contract.safeParse({ interior: { levelId: 'level_0' } }).success).toBe(true)
     expect(viewSceneTool.description).toContain('interior {zoneId}')
     expect(furnishRoomTool.description).toContain('view_scene with interior { zoneId }')
+  })
+})
+
+describe('the light of a view', () => {
+  const nodes = building()
+  const sunOf = (input: Parameters<typeof sceneViewPlan>[1]) => sceneViewPlan(nodes, input).sun
+
+  test('a sun is placed as given, or at a time of day in minutes', () => {
+    expect(sunOf({ sun: { azimuth: 225, elevation: 18 } })).toEqual({ azimuth: 225, elevation: 18 })
+    expect(sunOf({ timeOfDay: '07:30' })).toEqual({ minutes: 450 })
+    expect(sunOf({ timeOfDay: '8:05' })).toEqual({ minutes: 485 })
+    expect(sunOf({ timeOfDay: '00:00' })).toEqual({ minutes: 0 })
+    expect(sceneViewPlan(nodes, { lighting: 'overcast', timeOfDay: '12:00' })).toMatchObject({
+      lighting: 'overcast',
+      sun: { minutes: 720 },
+    })
+    expect(sceneViewPlan(nodes, { lighting: 'sunset', exposure: -1 })).toMatchObject({
+      lighting: 'sunset',
+      exposure: -1,
+    })
+  })
+
+  test('a call without the new inputs plans what it always did', () => {
+    for (const input of [{}, { lighting: 'current' as const }, { exposure: 0 }]) {
+      const plan = sceneViewPlan(nodes, input)
+      expect(plan).not.toHaveProperty('sun')
+      expect(plan).not.toHaveProperty('exposure')
+      expect(plan).not.toHaveProperty('lighting')
+    }
+  })
+
+  test('one way of placing the sun, and only one time of day', () => {
+    const sun = { azimuth: 90, elevation: 20 }
+    expect(refusalOf(() => sceneViewPlan(nodes, { sun, timeOfDay: '09:00' }))).toBe('sun_and_time')
+    for (const lighting of ['sunset', 'dusk', 'night'] as const) {
+      expect(refusalOf(() => sceneViewPlan(nodes, { lighting, sun }))).toBe('lighting_has_its_time')
+      expect(refusalOf(() => sceneViewPlan(nodes, { lighting, timeOfDay: '09:00' }))).toBe(
+        'lighting_has_its_time',
+      )
+    }
+    for (const lighting of ['current', 'day', 'overcast'] as const)
+      expect(refusalOf(() => sceneViewPlan(nodes, { lighting, sun }))).toBeUndefined()
+  })
+
+  test('values out of range are refused by the contract, saying what would do', () => {
+    const contract = z.object(viewSceneTool.input)
+    for (const good of [
+      { timeOfDay: '23:59' },
+      { sun: { azimuth: 0, elevation: -18 } },
+      { sun: { azimuth: '0.25 turn', elevation: '35°' } },
+      { exposure: -3 },
+    ])
+      expect(contract.safeParse(good).success).toBe(true)
+    for (const bad of [
+      { timeOfDay: '24:00' },
+      { timeOfDay: '8h30' },
+      { timeOfDay: '12:60' },
+      { sun: { azimuth: 361, elevation: 10 } },
+      { sun: { azimuth: -1, elevation: 10 } },
+      { sun: { azimuth: 90, elevation: 91 } },
+      { sun: { azimuth: 90, elevation: -30 } },
+      { sun: { azimuth: 90 } },
+      { exposure: 3.5 },
+      { exposure: 'bright' },
+    ])
+      expect({ bad, ok: contract.safeParse(bad).success }).toEqual({ bad, ok: false })
+    expect(contract.safeParse({ timeOfDay: 'noon' }).error?.issues[0]?.message).toContain('"HH:MM"')
+  })
+
+  test('a renderer that does not say it applied the light has drawn another', () => {
+    const sun = { azimuth: 90, elevation: 20 }
+    const code = (requested: object, applied: object) =>
+      refusalOf(() => confirmSceneViewLight(requested, applied))
+    expect(code({}, {})).toBeUndefined()
+    expect(code({ sun, exposure: 1 }, { sun: { ...sun }, exposure: 1 })).toBeUndefined()
+    expect(code({ sun: { minutes: 450 } }, { sun: { minutes: 450 } })).toBeUndefined()
+    expect(code({ sun }, {})).toBe('view_light_unconfirmed')
+    expect(code({ sun }, { sun: { minutes: 450 } })).toBe('view_light_unconfirmed')
+    expect(code({ sun }, { sun: { azimuth: 90, elevation: 21 } })).toBe('view_light_unconfirmed')
+    expect(code({ exposure: 1 }, {})).toBe('view_light_unconfirmed')
+    expect(code({ exposure: 1 }, { exposure: -1 })).toBe('view_light_unconfirmed')
+  })
+
+  test('a time of day on a site with no location says whose sun it is', () => {
+    const note = (site: Record<string, unknown>, sun?: Parameters<typeof sceneViewNote>[3]) => {
+      const node = SiteNode.parse({ id: 'site_light', ...site })
+      return sceneViewNote({ ...nodes, [node.id]: node }, undefined, undefined, sun)
+    }
+    const morning = { minutes: 450 }
+    expect(note({}, morning)).toContain('records no location')
+    expect(note({ parcel: { originLngLat: [103.82, 1.35] } }, morning)).not.toContain('location')
+    expect(note({}, { azimuth: 90, elevation: 20 })).not.toContain('location')
+    expect(note({})).not.toContain('location')
   })
 })

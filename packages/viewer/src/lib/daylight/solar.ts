@@ -83,7 +83,15 @@ export function solarLight(
   northRotation: number,
   out?: SolarLight,
 ): SolarLight {
-  const { azimuth, elevation } = solarPosition(date, lat, lng)
+  return sunLightAt(solarPosition(date, lat, lng), northRotation, out)
+}
+
+/** The light of a sun standing at this bearing and elevation, wherever and whenever that is. */
+export function sunLightAt(
+  { azimuth, elevation }: { azimuth: number; elevation: number },
+  northRotation: number,
+  out?: SolarLight,
+): SolarLight {
   const s = out ?? {
     azimuth: 0,
     elevation: 0,

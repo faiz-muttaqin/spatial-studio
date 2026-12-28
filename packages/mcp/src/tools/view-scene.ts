@@ -1,11 +1,13 @@
 import type { McpServer } from '@modelcontextprotocol/server'
 import {
+  confirmSceneViewLight,
   confirmSceneViewPresentation,
   type SceneViewCrop,
   type SceneViewInterior,
   type SceneViewLighting,
   type SceneViewPose,
   type SceneViewPresentation,
+  type SceneViewSun,
   sceneViewNote,
   sceneViewPlan,
 } from '@pascal-app/core/agent-operations'
@@ -26,6 +28,9 @@ export type SceneViewCapture = {
   tab: string
   capturedAt: string
   presentation?: SceneViewPresentation
+  /** The sun and exposure the host applied, when they were asked for. */
+  sun?: SceneViewSun
+  exposure?: number
   /** The host's id of the picture it kept, these exact pixels: a later call can name the frame. */
   viewId?: string
 }
@@ -48,8 +53,12 @@ export type SceneViewHost = {
     /** A look inside this floor: the editor leaves the rest out and cuts everything on it. */
     interior?: SceneViewInterior
     presentation?: SceneViewPresentation
-    /** The light to render it in; the scene's own when absent. */
+    /** The light to render it in; the host's usual when absent. */
     lighting?: SceneViewLighting
+    /** The sun placed for this picture; answer with it once applied. */
+    sun?: SceneViewSun
+    /** Stops over (+) or under (-) the automatic exposure; answer with it once applied. */
+    exposure?: number
     /** Aborted when the client gives up on the call: a host that can stops drawing. */
     signal?: AbortSignal
   }): Promise<SceneViewCapture>
@@ -83,7 +92,7 @@ export function registerViewScene(
         if (!projectId && !views!.rendersSessionScene)
           refuse('no_project', 'This session has no project open to look at: load or create one.')
         // No view of the person's here: core refuses camera 'current' without one.
-        const { pose, size, crop, interior, presentation, lighting } = sceneViewPlan(
+        const { pose, size, crop, interior, presentation, lighting, sun, exposure } = sceneViewPlan(
           operations.getNodes() as Record<string, AnyNode>,
           input,
         )
@@ -100,11 +109,14 @@ export function registerViewScene(
             ...(interior ? { interior } : {}),
             ...(presentation ? { presentation } : {}),
             ...(lighting ? { lighting } : {}),
+            ...(sun ? { sun } : {}),
+            ...(exposure ? { exposure } : {}),
             signal: context.mcpReq.signal,
           }),
           crop ? views!.crop!(crop) : undefined,
         ])
         confirmSceneViewPresentation(presentation, shot.presentation)
+        confirmSceneViewLight({ sun, exposure }, shot)
         const payload = {
           status: 'viewed',
           camera: pose,
@@ -113,7 +125,14 @@ export function registerViewScene(
           capturedAt: shot.capturedAt,
           ...(shot.viewId ? { viewId: shot.viewId } : {}),
           ...(shot.presentation ? { presentation: shot.presentation } : {}),
-          note: sceneViewNote(operations.getNodes() as Record<string, AnyNode>, interior, pose),
+          ...(shot.sun ? { sun: shot.sun } : {}),
+          ...(shot.exposure ? { exposure: shot.exposure } : {}),
+          note: sceneViewNote(
+            operations.getNodes() as Record<string, AnyNode>,
+            interior,
+            pose,
+            sun,
+          ),
           ...(crop && cropped
             ? {
                 photoRegion: crop.region,
