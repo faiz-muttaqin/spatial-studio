@@ -104,7 +104,9 @@ def import_model(path):
 
 
 def drop_coincident_faces(meshes):
-    """Exports can hold two-sided surfaces twice; Cycles is two-sided already and draws copies black."""
+    """Drop the second face where a surface is built with both (code-authored objects, some roof
+    parts, lawns, and every two-sided surface in an older export). Cycles is two-sided already and
+    can draw such a pair black."""
     for data in {obj.data for obj in meshes}:
         mesh = bmesh.new()
         mesh.from_mesh(data)

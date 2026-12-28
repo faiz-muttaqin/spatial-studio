@@ -59,5 +59,5 @@ By default the renderer adds varying roughness, fine relief and rounded edges to
 - A GLB holds no lights. Room lamps are placed at the middle of each room zone.
 - The export needs zones for room lamps; a scene without them has none.
 - Particles are still copies, not a simulation.
-- Some exports hold two-sided furniture surfaces twice. The renderer drops the copies; other programs may draw them black or flickering.
+- Some geometry holds both faces, such as code-authored objects, and so do two-sided surfaces in GLBs exported before 28 December 2026. The renderer drops the copies; other programs may draw them black or flickering.
 - A GPU is used when Blender finds one. On an Apple M4 Pro the painted demo house took 13 s at 1600 x 1000 on the GPU and 22 s at 800 x 500 on the CPU. Only the Metal GPU route has been run.

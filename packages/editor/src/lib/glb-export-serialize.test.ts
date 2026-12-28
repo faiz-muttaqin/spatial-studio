@@ -223,6 +223,30 @@ describe('exportSceneToGlb', () => {
     expect(disposals).toBe(0)
   })
 
+  test('writes a two-sided surface once, with its material flagged double sided', async () => {
+    installExporterDom({ reads: 0, failAt: Number.POSITIVE_INFINITY })
+    const root = new THREE.Group()
+    root.add(
+      new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }),
+      ),
+    )
+
+    const glb = await exportSceneToGlb(
+      root,
+      {},
+      { textureUtils: passthroughUtils(), timeoutMs: 5_000 },
+    )
+
+    const jsonLength = new DataView(glb).getUint32(12, true)
+    const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength)))
+    expect(json.meshes).toHaveLength(1)
+    const [primitive] = json.meshes[0].primitives
+    expect(json.accessors[primitive.indices].count).toBe(6)
+    expect(json.materials[primitive.material].doubleSided).toBe(true)
+  })
+
   test('rejects at the deadline when a plugin bake hook never settles', async () => {
     installExporterDom({ reads: 0, failAt: Number.POSITIVE_INFINITY })
     const restoreRegistry = nodeRegistry._snapshot()

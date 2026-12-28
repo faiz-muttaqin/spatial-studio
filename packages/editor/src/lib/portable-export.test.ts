@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { strFromU8, unzipSync } from 'fflate'
 import {
+  BackSide,
   Box3,
   BoxGeometry,
   BufferGeometry,
@@ -16,6 +17,7 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  PlaneGeometry,
   Quaternion,
   Texture,
   Vector3,
@@ -253,6 +255,49 @@ describe('portable geometry normalization', () => {
     for (const reference of geometryReferences) {
       expect(files[reference]).toBeDefined()
     }
+  })
+
+  test('writes a two-sided surface once for GLB and both faces for USDZ', () => {
+    const normalized = (format: 'glb' | 'usdz') => {
+      const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshStandardMaterial({ side: DoubleSide }))
+      const root = new Group()
+      root.add(mesh)
+      normalizePortableScene(root, { format })
+      const { index, attributes } = mesh.geometry
+      return {
+        triangles: (index?.count ?? attributes.position!.count) / 3,
+        side: (mesh.material as MeshStandardMaterial).side,
+      }
+    }
+
+    expect(normalized('glb')).toEqual({ triangles: 2, side: DoubleSide })
+    expect(normalized('usdz')).toEqual({ triangles: 4, side: FrontSide })
+  })
+
+  test('turns around only the back-face-only group of a mixed GLB mesh', () => {
+    const geometry = new BufferGeometry()
+    geometry.setAttribute(
+      'position',
+      new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1], 3),
+    )
+    geometry.computeVertexNormals()
+    geometry.addGroup(0, 3, 0)
+    geometry.addGroup(3, 3, 1)
+    const twoSided = new MeshStandardMaterial({ side: DoubleSide })
+    const mesh = new Mesh(geometry, [twoSided, new MeshStandardMaterial({ side: BackSide })])
+    const root = new Group()
+    root.add(mesh)
+
+    normalizePortableScene(root, { format: 'glb' })
+
+    const position = mesh.geometry.getAttribute('position')
+    const normal = mesh.geometry.getAttribute('normal')
+    const materials = mesh.material as MeshStandardMaterial[]
+    expect(position.count).toBe(6)
+    expect(materials[0]).toBe(twoSided)
+    expect(materials[1]!.side).toBe(FrontSide)
+    expect([normal.getZ(0), normal.getZ(3)]).toEqual([1, -1])
+    expect([position.getX(4), position.getY(4)]).toEqual([0, 1])
   })
 
   test('retains RGBA and back-face visibility without prescribing GLB representation', () => {
