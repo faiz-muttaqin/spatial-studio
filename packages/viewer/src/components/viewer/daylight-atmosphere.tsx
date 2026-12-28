@@ -23,6 +23,7 @@ import {
   type SolarLight,
   solarClockInstant,
   solarLight,
+  sunLightAt,
 } from '../../lib/daylight/solar'
 import { useDaylightSite } from '../../lib/daylight/use-daylight-site'
 import { pendingPerfWork } from '../../lib/perf-pending-work'
@@ -87,6 +88,7 @@ export function DaylightAtmosphere() {
   const timeOfDayMinutes = useViewer((s) => s.timeOfDayMinutes)
   const skyLive = useViewer((s) => s.skyLive)
   const weather = useViewer((s) => s.weather)
+  const placedSun = useViewer((s) => s.pictureLight?.sun ?? null)
   const transparent = useViewer((s) => s.transparentBackground)
   const quality = useViewer((s) => s.renderQuality)
   const { location, northRotation } = useDaylightSite()
@@ -206,13 +208,12 @@ export function DaylightAtmosphere() {
         : timeOfDayMinutes !== null
           ? solarClockInstant(today, location.lng, timeOfDayMinutes)
           : presetInstant(today, location.lat, location.lng, timeOfDay)
-    const sun = solarLight(
-      when,
-      location.lat,
-      location.lng,
-      northRotation,
-      solar.current ?? undefined,
-    )
+    const out = solar.current ?? undefined
+    // A sun placed by hand is read on the plan's compass, so the site's true north plays no part.
+    const sun =
+      placedSun && !transparent
+        ? sunLightAt(placedSun, 0, out)
+        : solarLight(when, location.lat, location.lng, northRotation, out)
     solar.current = sun
     sky.update(sun, cover)
     source.elevation = sun.elevation
@@ -273,6 +274,7 @@ export function DaylightAtmosphere() {
     location,
     northRotation,
     environment,
+    placedSun,
     skyLive,
     sky,
     source,
@@ -315,7 +317,8 @@ export function DaylightAtmosphere() {
   useFrame(({ camera, invalidate }, delta) => {
     try {
       const dt = Math.min(delta, 0.1)
-      const adaptation = daylightAdaptationAlpha(delta)
+      const picture = useViewer.getState().pictureLight
+      const adaptation = picture ? 1 : daylightAdaptationAlpha(delta)
       // The ground must be fully fogged before the far plane clips it (no hard horizon line).
       source.fogEnd = Math.min(FOG_END, camera.far * 0.9)
       source.fogStart = Math.min(FOG_START, source.fogEnd * 0.1)
@@ -341,10 +344,12 @@ export function DaylightAtmosphere() {
       const indoorEV = (E: number) => meterEV(E, INTERIOR_EV, INTERIOR_BIAS_EV)
       const target = inside ? indoorEV(viewed.sceneE) : meterEV(viewed.sceneE, 2.2)
       meter.current.ev += (target - meter.current.ev) * adaptation
-      source.exposure = 2 ** meter.current.ev
+      const metered = 2 ** meter.current.ev
+      // A picture's compensation is a camera's: lamps and unlit surfaces brighten or darken too.
+      source.exposure = metered * 2 ** (picture?.exposure ?? 0)
       // Glows (window panes, lamp shades) stay out of the night exposure lift.
       daylightUniforms.glowComp.value = 1 / 2 ** Math.max(0, meter.current.ev - 0.5)
-      daylightUniforms.emitterExpInv.value = 1 / source.exposure
+      daylightUniforms.emitterExpInv.value = 1 / metered
       // Lamp light seen from outside gives back most of the exposure it gets above what those rooms
       // meter at from inside (back to 1 indoors), so lit rooms look from out there as they do in them.
       const lampView =

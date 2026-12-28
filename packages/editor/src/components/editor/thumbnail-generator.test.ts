@@ -817,3 +817,60 @@ test.each([
     })
   }
 })
+
+test('a view light is on while the editor takes the picture, and off after it, however it ends', async () => {
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  const previousRaf = globalThis.requestAnimationFrame
+  const previousCancel = globalThis.cancelAnimationFrame
+  Object.assign(globalThis, { requestAnimationFrame: () => 0, cancelAnimationFrame() {} })
+  Object.assign(globalThis, {
+    window: { requestAnimationFrame: () => 0, cancelAnimationFrame() {} },
+    document: undefined,
+  })
+  const light = () => {
+    const { timeOfDay, timeOfDayMinutes, weather, pictureLight } = useViewer.getState()
+    return { timeOfDay, timeOfDayMinutes, weather, pictureLight }
+  }
+  const before = light()
+  let during: ReturnType<typeof light> | undefined
+  const pipeline = spyOn(viewer, 'createSnapshotPipeline').mockResolvedValue(null)
+  // The capture stops here: what matters is the light it had by then.
+  const settle = spyOn(viewer, 'settleCompiledFrames').mockImplementation(async () => {
+    during = light()
+    throw new Error('stop here')
+  })
+  const failures: unknown[] = []
+  const failed = (failure: unknown) => {
+    failures.push(failure)
+  }
+  emitter.on('snapshot:capture-failed', failed)
+  const renderer = await create(createElement(ThumbnailGenerator, { onThumbnailCapture: () => {} }))
+  try {
+    emitter.emit('camera-controls:generate-thumbnail', {
+      projectId: 'test',
+      requestId: 'lit',
+      light: { lighting: 'overcast', sun: { minutes: 450 }, exposure: 1 },
+    })
+    for (let i = 0; i < 200 && !failures.length; i++)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+    expect(during).toEqual({
+      timeOfDay: 'midday',
+      timeOfDayMinutes: 450,
+      weather: 'overcast',
+      pictureLight: { sun: null, exposure: 1 },
+    })
+    expect(light()).toEqual(before)
+  } finally {
+    await renderer.unmount()
+    emitter.off('snapshot:capture-failed', failed)
+    pipeline.mockRestore()
+    settle.mockRestore()
+    Object.assign(globalThis, {
+      window: previousWindow,
+      document: previousDocument,
+      requestAnimationFrame: previousRaf,
+      cancelAnimationFrame: previousCancel,
+    })
+  }
+})

@@ -416,6 +416,8 @@ export function createChromiumSceneRenderer(
         width: shot.width,
         height: shot.height,
         ...(shot.presentation ? { presentation: shot.presentation } : {}),
+        ...(shot.sun ? { sun: shot.sun } : {}),
+        ...(shot.exposure ? { exposure: shot.exposure } : {}),
       }
     } catch (error) {
       // A page that failed, timed out or was left mid-capture may be mid-frame: the next picture

@@ -139,6 +139,7 @@ export {
 } from './lib/daylight/location'
 export { type DaylightAtmosphereSource, isDaylightAtmosphere } from './lib/daylight/look'
 export { notifyRoomMaterialsChanged } from './lib/daylight/material-events'
+export { temporarilyLightForCapture } from './lib/daylight/picture-light'
 export { WEATHER_COVER, type Weather } from './lib/daylight/sky'
 export {
   presetInstant,

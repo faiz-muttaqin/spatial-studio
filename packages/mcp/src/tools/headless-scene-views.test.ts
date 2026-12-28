@@ -97,7 +97,8 @@ function recordingRenderer(): SceneRenderer & {
     render: async (request, signal) => {
       requests.push(request)
       signals.push(signal)
-      return { png: PNG, width: request.size.w, height: request.size.h }
+      const { sun, exposure } = request
+      return { png: PNG, width: request.size.w, height: request.size.h, sun, exposure }
     },
     close: async () => {},
   }
@@ -174,6 +175,25 @@ describe('view_scene with a headless renderer', () => {
     }
   })
 
+  test('the sun and exposure of a call reach the page, and its confirmation comes back', async () => {
+    const renderer = recordingRenderer()
+    const view = await session(renderer)
+    try {
+      const { isError, content } = await view.call({
+        sun: { azimuth: 90, elevation: 12 },
+        exposure: 1,
+      })
+      expect(isError).toBe(false)
+      expect(renderer.requests[0]).toMatchObject({
+        sun: { azimuth: 90, elevation: 12 },
+        exposure: 1,
+      })
+      expect(json(content)).toMatchObject({ sun: { azimuth: 90, elevation: 12 }, exposure: 1 })
+    } finally {
+      await view.close()
+    }
+  })
+
   test('a browser that is missing or fails is refused with a code the agent can act on', async () => {
     const view = await session({
       render: async () => {
@@ -220,6 +240,27 @@ describe.skipIf(!chromium)('view_scene in Chromium', () => {
       expect(outside.content.find((part) => part.type === 'image')!.data).not.toBe(
         inside.content.find((part) => part.type === 'image')!.data,
       )
+    } finally {
+      await view.close()
+    }
+  }, 240_000)
+
+  test('one view in two suns and two exposures gives different pictures, each confirmed', async () => {
+    const view = await session(renderer, 480)
+    const camera = { from: 'south-east', elevation: 35 }
+    try {
+      const pictures: string[] = []
+      for (const light of [
+        { sun: { azimuth: 90, elevation: 20 } },
+        { sun: { azimuth: 225, elevation: 20 } },
+        { timeOfDay: '12:00', exposure: -2 },
+        { timeOfDay: '12:00', exposure: 2 },
+      ]) {
+        const result = await view.call({ ...camera, ...light })
+        expect(result.isError).toBe(false)
+        pictures.push(result.content.find((part) => part.type === 'image')!.data!)
+      }
+      expect(new Set(pictures).size).toBe(pictures.length)
     } finally {
       await view.close()
     }

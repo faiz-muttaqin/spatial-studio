@@ -157,6 +157,7 @@ export function deliverSnapshot<
   T extends object & {
     resolution?: { w: number; h: number }
     presentation?: ThumbnailGenerateEvent['presentation']
+    light?: ThumbnailGenerateEvent['light']
   },
 >(
   event: Pick<ThumbnailGenerateEvent, 'requestId' | 'ephemeral'>,
@@ -173,6 +174,7 @@ export function deliverSnapshot<
         width: cameraData.resolution?.w ?? 0,
         height: cameraData.resolution?.h ?? 0,
         ...(cameraData.presentation ? { presentation: cameraData.presentation } : {}),
+        ...(cameraData.light ? { light: cameraData.light } : {}),
       })
     return
   }
