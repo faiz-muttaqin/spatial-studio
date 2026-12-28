@@ -82,6 +82,8 @@ describe('progressive wall budget', () => {
 })
 
 // Isolate source aliases from Bun's process-global mocks while live dists stay untouched.
+// The probes keep their own fake clocks; the time goes on starting three child processes that load
+// core and the viewer from source, which together have taken from 4.7 s to over 10 s on CI.
 test('initial wall drain lifecycle and scheduling against source packages', () => {
   const sourcePath = (path: string) =>
     JSON.stringify(resolve(import.meta.dir, '../../../../..', path))
@@ -819,4 +821,4 @@ test('canvas and live-state owner precede the lazy wall consumer; remount retain
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
-}, 10_000)
+}, 30_000)

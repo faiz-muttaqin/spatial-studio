@@ -2212,7 +2212,9 @@ describe('deleting a floor or a room deconstructs it', () => {
 
   test('a big floor is planned in one frame’s budget', async () => {
     level = 'framing'
-    // Warm up on the first floor, then take the best of three to discount scheduler pauses.
+    // Warm up on the first floor, then take the best of three to discount garbage collections. The
+    // cost is this thread's CPU time: CI runs the packages' suites side by side, and the wall clock
+    // also counts the time the runner gives to the others.
     const levelIds = loadLevels(4)
     await mount(levelIds)
     start({ deletes: () => true })
@@ -2229,9 +2231,10 @@ describe('deleting a floor or a room deconstructs it', () => {
         120000,
         200,
       )
-      const began = performance.now()
+      const began = process.threadCpuUsage()
       await removeLevels([levelId])
-      const planned = performance.now() - began
+      const spent = process.threadCpuUsage(began)
+      const planned = (spent.user + spent.system) / 1000
       expect(getRetractTurn(walls[0]!.id)).not.toBeNull()
       if (levelId !== levelIds[0]) best = Math.min(best, planned)
       const ends = nodes.map((node) => {
