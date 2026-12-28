@@ -217,7 +217,10 @@ profiles, scene JSON, or floor-plan PDFs. GLB and USDZ additionally accept
 live presentation subtrees remain outside `scene-renderer` and are never cloned.
 
 Portable GLB/USDZ outputs freeze instancing and deformation and normalize
-material textures, vertex colors, sidedness, and reflected geometry. Saved-viewer
+material textures, vertex colors, sidedness, and reflected geometry. A two-sided
+material stays `doubleSided` over single triangles in GLB; only back-face-only
+surfaces are turned around there, and USDZ, whose exporter writes no sidedness,
+gets both faces in its geometry. Saved-viewer
 artifacts retain their authored animation clips. Preparation captures the source
 synchronously, restores viewer state before asynchronous work, and returns an
 owned artifact that callers must dispose after serialization or failure.

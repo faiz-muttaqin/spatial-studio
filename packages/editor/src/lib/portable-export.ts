@@ -922,9 +922,9 @@ function materialIndexForTriangle(geometry: THREE.BufferGeometry, triangleOffset
 
 function expandPortableSidedGeometry(
   geometry: THREE.BufferGeometry,
-  materials: THREE.Material[],
+  sides: THREE.Side[],
 ): THREE.BufferGeometry | null {
-  if (materials.every((material) => material.side === THREE.FrontSide)) return null
+  if (sides.every((side) => side === THREE.FrontSide)) return null
   const source = geometry.index ? geometry.toNonIndexed() : geometry.clone()
   const position = source.getAttribute('position')
   if (!position || position.count % 3 !== 0) {
@@ -935,7 +935,7 @@ function expandPortableSidedGeometry(
   const triangles: Array<{ offset: number; materialIndex: number; reverse: boolean }> = []
   for (let offset = 0; offset < position.count; offset += 3) {
     const materialIndex = materialIndexForTriangle(source, offset)
-    const side = materials[materialIndex]?.side ?? THREE.FrontSide
+    const side = sides[materialIndex] ?? THREE.FrontSide
     if (side !== THREE.BackSide) triangles.push({ offset, materialIndex, reverse: false })
     if (side !== THREE.FrontSide) triangles.push({ offset, materialIndex, reverse: true })
   }
@@ -975,24 +975,24 @@ function expandPortableSidedGeometry(
   return output
 }
 
-function bakeDoubleSidedMeshes(root: THREE.Object3D, options: PortableNormalizeOptions): void {
+// glTF marks a two-sided material `doubleSided`, so its triangles are written once. It has no
+// back-face-only mode, and USDZExporter writes neither, so those are baked into the triangles.
+function bakeUnsupportedSides(root: THREE.Object3D, options: PortableNormalizeOptions): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh
     if (!mesh.isMesh) return
     const materials = materialsOf(mesh)
-    // The retained mapped COLOR_0 primitive can also use glTF's native doubleSided flag.
-    if (
-      options.format === 'glb' &&
-      mesh.geometry.hasAttribute('color') &&
-      materials.every((m) => m.side !== THREE.BackSide)
+    const sides = materials.map((material) =>
+      material.side === THREE.DoubleSide && options.format !== 'usdz'
+        ? THREE.FrontSide
+        : material.side,
     )
-      return
-    const geometry = expandPortableSidedGeometry(mesh.geometry, materials)
+    const geometry = expandPortableSidedGeometry(mesh.geometry, sides)
     if (!geometry) return
     const original = mesh.geometry
     mesh.geometry = geometry
-    const converted = materials.map((material) => {
-      if (material.side === THREE.FrontSide) return material
+    const converted = materials.map((material, index) => {
+      if (sides[index] === THREE.FrontSide) return material
       const clone = material.clone()
       clone.side = THREE.FrontSide
       rememberDiscarded(root, material)
@@ -1002,6 +1002,7 @@ function bakeDoubleSidedMeshes(root: THREE.Object3D, options: PortableNormalizeO
     rememberDiscarded(root, original)
   })
 }
+
 const PORTABLE_COLOR_PROPERTIES = [
   'color',
   'emissive',
@@ -1051,7 +1052,7 @@ export function normalizePortableScene(
   const clampedHdr = clampedMaterialColors || clampedVertexColors || mappedColors.clampedHdr
   canonicalizeAlphaMaps(root)
   canonicalizeNormalMaps(root, options)
-  bakeDoubleSidedMeshes(root, options)
+  bakeUnsupportedSides(root, options)
   root.updateMatrixWorld(true)
   const warnings = clampedHdr
     ? [

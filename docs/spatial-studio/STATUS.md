@@ -1,5 +1,7 @@
 # Development status and handoff
 
+2026-12-28 a GLB export writes each two-sided surface once. The portable export added a reversed, exactly coincident copy of every two-sided triangle and marked the material single-sided, a step GLB shared with USDZ; path tracers drew such pairs black. GLB now keeps the triangles single and marks the material `doubleSided`; back-face-only surfaces are still turned around, and USDZ is unchanged. Evidence on the demo house, exported by the editor's own button (`bun dev`, built-in browser): 13,110 triangles before and 8,722 after, the file 3.17 MB then 2.40 MB. Old and new files rendered with three.js differ by at most 40 of 960,000 pixels in any view. Not run: Blender, USDZ on a device. Geometry that a renderer itself builds two-sided (for example some roof faces) still holds both faces.
+
 2026-12-24 walk-only embeds say when they are ready. A page that frames `/embed/<id>` receives `{ type: 'spatial-studio:walk-ready' }` through `postMessage` once Start walking can be pressed, so it can keep its own picture in front while the model loads. The message carries nothing about the project. Listeners should check the origin and that the source is their own frame.
 
 2026-12-23 drone view on walk-only share links. `/embed/<id>` now opens on a drone view that circles the building by itself, one lap a minute, above a slim bar with the project's name and Start walking; it replaces the still picture and the card over the middle. Start walking goes straight into the walk, and leaving the walk returns to the circle where it left off.
