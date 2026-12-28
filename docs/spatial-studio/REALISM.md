@@ -64,7 +64,7 @@ On 28 December 2026 with the Blender 5.3.1 app on an Apple M4 Pro.
 - The demo house, painted with finishes stored in the repository: 13 s at 1600 x 1000 on the GPU and 22 s at 800 x 500 on the CPU, both including start-up.
 - One camera in `view_scene` and in the photo gave the same framing.
 - The looks and effect switches ran and changed the picture. Subsurface scattering is subtle: on a sphere of 1 m radius it changed 7.6% of the pixels by more than 8 levels of 255.
-- A GLB export writes some two-sided furniture surfaces twice. The cause in the export is not traced; the renderer drops the copies, which otherwise render black.
+- Some geometry is built with both faces (code-authored objects, some roof parts, lawns). The renderer drops the copies; without that a code-authored curtain and shade rendered black. The export no longer adds copies of its own: it marks a two-sided material `doubleSided`.
 
 Not checked: the `bpy` module route, Linux and Windows, a photographed HDRI sky (only a generated one), and every real-time technique below.
 
