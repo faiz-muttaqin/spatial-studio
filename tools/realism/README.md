@@ -16,7 +16,7 @@ Get the scene as JSON with the MCP tool `export_json`, or the editor's JSON expo
 node tools/realism/export-glb.mjs scene.json scene.glb
 ```
 
-The editor's own GLB export gives the same kind of file, so skip this step if you already have one.
+The editor's own GLB export uses the same exporter, so a file from it should work too and lets you skip this step; that has not been tried.
 
 Furniture made with `add_object` is stored beside the MCP server's database. The command finds it from `PASCAL_DATA_DIR` or `PASCAL_DB_PATH`, or from `PASCAL_VIEW_ARTIFACTS_DIR`, and stops if a piece is missing. For a scene on a remote server, use the editor's export.
 
